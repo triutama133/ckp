@@ -63,7 +63,9 @@ class DashboardScreen extends HookWidget {
         final holdings = await DBService.instance.getGoldHoldings(
           groupId: selectedGroupId.value,
         );
-        final types = await DBService.instance.getGoldTypes();
+        // Prices are looked up by type id, so load every type: a group
+        // holding's type is not in the personal-only default list.
+        final types = await DBService.instance.getGoldTypes(groupId: 'all');
         goldHoldings.value = holdings;
         goldTypes.value = types;
       } catch (e) {
