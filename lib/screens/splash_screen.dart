@@ -21,7 +21,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 400),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
@@ -40,7 +40,9 @@ class _SplashScreenState extends State<SplashScreen>
 
     _animationController.forward();
 
-    _checkAuthState();
+    // Route as soon as the first frame is up; auth state is already loaded
+    // by Supabase.initialize in main(), so there is nothing to wait for.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAuthState());
   }
 
   @override
@@ -52,9 +54,6 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _checkAuthState() async {
     try {
       print('🔍 Starting auth state check...');
-
-      // Wait for animation to complete
-      await Future.delayed(const Duration(milliseconds: 2000));
 
       if (!mounted) {
         print('❌ Not mounted, returning');

@@ -620,7 +620,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardScreen(key: ValueKey('dashboard_$_dashboardRefreshKey')),
+      DashboardScreen(
+        refreshTick: _dashboardRefreshKey,
+        onNavigateTab: (i) => setState(() => _selected = i),
+      ),
       ChatScreen(),
       const ManualTransactionScreen(),
       _buildMoreScreen(),

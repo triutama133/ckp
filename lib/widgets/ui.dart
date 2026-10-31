@@ -1,0 +1,260 @@
+import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+
+/// Shared building blocks for a consistent, theme-aware look.
+/// Prefer these over hand-built Containers with white fills and shadows.
+
+/// Flat surface card: no shadow, soft tonal fill, 16px radius.
+class AppCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final Color? color;
+
+  const AppCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.onTap,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: color ?? cs.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
+}
+
+/// Section title with an optional trailing action ("Lihat semua").
+class SectionHeader extends StatelessWidget {
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const SectionHeader(this.title, {super.key, this.actionLabel, this.onAction});
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (actionLabel != null)
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 36),
+              ),
+              child: Text(actionLabel!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rupiah amount with tabular figures so columns line up.
+class MoneyText extends StatelessWidget {
+  final num amount;
+  final TextStyle? style;
+  final Color? color;
+  final bool signed;
+
+  const MoneyText(
+    this.amount, {
+    super.key,
+    this.style,
+    this.color,
+    this.signed = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final base = style ?? Theme.of(context).textTheme.bodyLarge;
+    final text = signed && amount > 0
+        ? '+${formatRupiah(amount)}'
+        : formatRupiah(amount);
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: base?.copyWith(
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+}
+
+/// Small round icon badge used in list rows and stat tiles.
+class IconBadge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  const IconBadge(this.icon, {super.key, required this.color, this.size = 40});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(size / 3),
+      ),
+      child: Icon(icon, color: color, size: size * 0.5),
+    );
+  }
+}
+
+/// Compact stat: icon, label and amount.
+class StatTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final num amount;
+  final Color color;
+  final String? caption;
+  final VoidCallback? onTap;
+
+  const StatTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.amount,
+    required this.color,
+    this.caption,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IconBadge(icon, color: color, size: 32),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 2),
+          MoneyText(
+            amount,
+            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (caption != null)
+            Text(
+              caption!,
+              style: tt.bodySmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Friendly empty state with an optional call to action.
+class EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconBadge(icon, color: cs.primary, size: 64),
+            const SizedBox(height: 16),
+            Text(title, style: tt.titleMedium, textAlign: TextAlign.center),
+            if (message != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                message!,
+                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (actionLabel != null) ...[
+              const SizedBox(height: 20),
+              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shimmering placeholder block for loading states (instead of spinners).
+class Skeleton extends StatelessWidget {
+  final double height;
+  final double? width;
+  final double radius;
+
+  const Skeleton({
+    super.key,
+    required this.height,
+    this.width,
+    this.radius = 16,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Shimmer.fromColors(
+      baseColor: cs.surfaceContainerHigh,
+      highlightColor: cs.surfaceContainerLowest,
+      child: Container(
+        height: height,
+        width: width,
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      ),
+    );
+  }
+}

@@ -3,13 +3,23 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class DashboardScreen extends HookWidget {
-  const DashboardScreen({super.key});
+  /// Bumped by HomeScreen when the tab is re-entered: data refreshes in place
+  /// (no rebuild, no full-screen spinner).
+  final int refreshTick;
+
+  /// Switches HomeScreen's bottom tab (e.g. 2 = Manual input).
+  final ValueChanged<int>? onNavigateTab;
+
+  const DashboardScreen({super.key, this.refreshTick = 0, this.onNavigateTab});
 
   @override
   Widget build(BuildContext context) {
@@ -21,6 +31,7 @@ class DashboardScreen extends HookWidget {
     final groups = useState<List<Group>>([]);
     final selectedGroupId = useState<String?>(null);
     final insights = useState<List<SmartInsight>>([]);
+    final recent = useState<List<TransactionModel>>([]);
     final isLoading = useState(true);
     final selectedPeriod = useState('month'); // day, week, month, year, custom
     final chosenStart = useState<DateTime?>(null);
@@ -155,6 +166,10 @@ class DashboardScreen extends HookWidget {
           groupId: selectedGroupId.value,
         );
         stats.value = data;
+        recent.value = await DBService.instance.getRecentTransactions(
+          5,
+          groupId: selectedGroupId.value,
+        );
 
         // Load previous period for comparison
         await loadComparisonStats(start, end);
@@ -178,14 +193,22 @@ class DashboardScreen extends HookWidget {
       }
     }
 
-    useEffect(() {
-      loadGroupsAndPrefs();
-      loadStats();
-      loadInsights();
-      loadGoldData();
-      loadGoals();
-      return null;
-    }, [selectedPeriod.value, selectedGroupId.value, comparisonMode.value]);
+    useEffect(
+      () {
+        loadGroupsAndPrefs();
+        loadStats();
+        loadInsights();
+        loadGoldData();
+        loadGoals();
+        return null;
+      },
+      [
+        selectedPeriod.value,
+        selectedGroupId.value,
+        comparisonMode.value,
+        refreshTick,
+      ],
+    );
 
     Future<void> _pickPeriodDate(String period) async {
       // Simply set the period and clear custom dates — loadStats will compute the range
@@ -209,12 +232,12 @@ class DashboardScreen extends HookWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // === Quick Presets ===
-                const Text(
+                Text(
                   'Periode Cepat',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
-                    color: Colors.grey,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -252,12 +275,12 @@ class DashboardScreen extends HookWidget {
                 const Divider(height: 24),
 
                 // === Comparison Modes ===
-                const Text(
+                Text(
                   'Bandingkan Periode',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
-                    color: Colors.grey,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -635,15 +658,34 @@ class DashboardScreen extends HookWidget {
     }
 
     if (stats.value == null) {
+      // Skeleton mirrors the real layout so the first paint feels instant.
       return Scaffold(
-        backgroundColor: Colors.grey.shade50,
-        body: const Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            physics: const NeverScrollableScrollPhysics(),
+            children: const [
+              Skeleton(height: 28, width: 160, radius: 8),
               SizedBox(height: 16),
-              Text('Memuat dashboard...'),
+              Skeleton(height: 44),
+              SizedBox(height: 16),
+              Skeleton(height: 168, radius: 24),
+              SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(child: Skeleton(height: 104)),
+                  SizedBox(width: 12),
+                  Expanded(child: Skeleton(height: 104)),
+                ],
+              ),
+              SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: Skeleton(height: 104)),
+                  SizedBox(width: 12),
+                  Expanded(child: Skeleton(height: 104)),
+                ],
+              ),
             ],
           ),
         ),
@@ -651,6 +693,7 @@ class DashboardScreen extends HookWidget {
     }
 
     final data = stats.value!;
+    final periodEmpty = _isEmptyStats(data);
     final income = (data['income'] as num?)?.toDouble() ?? 0;
     final expense = (data['expense'] as num?)?.toDouble() ?? 0;
     final balance = income - expense;
@@ -707,7 +750,6 @@ class DashboardScreen extends HookWidget {
     );
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
       body: RefreshIndicator(
         onRefresh: () async {
           await Future.wait([
@@ -725,30 +767,7 @@ class DashboardScreen extends HookWidget {
               '${selectedGroupId.value}-${selectedPeriod.value}-${comparisonMode.value}',
             ),
             slivers: [
-              // AppBar with gradient
-              SliverAppBar(
-                expandedHeight: 100,
-                pinned: true,
-                backgroundColor: Theme.of(context).colorScheme.primary,
-                flexibleSpace: FlexibleSpaceBar(
-                  title: const Text(
-                    'Dashboard',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  background: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Theme.of(context).colorScheme.primary,
-                          Theme.of(context).colorScheme.secondary,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              SliverAppBar(pinned: true, title: const Text('Ringkasan')),
 
               SliverToBoxAdapter(
                 child: Padding(
@@ -787,6 +806,7 @@ class DashboardScreen extends HookWidget {
 
                       // Quick Stats Grid
                       _buildQuickStatsGrid(
+                        context,
                         income,
                         expense,
                         saving,
@@ -799,32 +819,65 @@ class DashboardScreen extends HookWidget {
 
                       const SizedBox(height: 12),
 
-                      // Transaction History Shortcut
-                      ElevatedButton.icon(
-                        onPressed: () {
+                      if (periodEmpty) ...[
+                        const SizedBox(height: 4),
+                        _EmptyPeriodCard(
+                          onAdd: onNavigateTab == null
+                              ? null
+                              : () => onNavigateTab!(2),
+                          onShowYear: selectedPeriod.value == 'year'
+                              ? null
+                              : () {
+                                  chosenStart.value = null;
+                                  chosenEnd.value = null;
+                                  comparisonMode.value = null;
+                                  selectedPeriod.value = 'year';
+                                },
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Recent transactions
+                      SectionHeader(
+                        'Transaksi terbaru',
+                        actionLabel: recent.value.isEmpty
+                            ? null
+                            : 'Lihat semua',
+                        onAction: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => const TransactionHistoryScreen(),
                             ),
                           );
                         },
-                        icon: const Icon(Icons.history),
-                        label: const Text('Lihat Riwayat Transaksi'),
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 14,
-                            horizontal: 20,
+                      ),
+                      if (recent.value.isEmpty)
+                        AppCard(
+                          child: Text(
+                            'Belum ada transaksi. Catat lewat Chat atau Manual.',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                        )
+                      else
+                        AppCard(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
+                            children: [
+                              for (final tx in recent.value) _RecentTxRow(tx),
+                            ],
                           ),
                         ),
-                      ),
-
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 24),
 
                       // Comparison with Previous Period
-                      if (previousStats.value != null) ...[
+                      if (previousStats.value != null &&
+                          !(periodEmpty &&
+                              _isEmptyStats(previousStats.value!))) ...[
                         _buildSectionHeader(
                           comparisonMode.value == 'month'
                               ? 'Bulan Ini vs Bulan Lalu'
@@ -893,11 +946,16 @@ class DashboardScreen extends HookWidget {
                       // Category Breakdown Pie Chart
                       if (topCategories.isNotEmpty) ...[
                         _buildSectionHeader(
-                          '📊 Kategori Pengeluaran',
+                          'Kategori pengeluaran',
                           Icons.pie_chart,
                         ),
                         const SizedBox(height: 12),
-                        _buildCategoryPieChart(topCategories, expense, nf),
+                        _buildCategoryPieChart(
+                          context,
+                          topCategories,
+                          expense,
+                          nf,
+                        ),
                         const SizedBox(height: 20),
                       ],
 
@@ -924,114 +982,71 @@ class DashboardScreen extends HookWidget {
     String Function() rangeLabel,
     Function() loadStats,
   ) {
-    return Column(
-      children: [
-        // Group Selector
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade300),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
+    String scopeName = 'Personal';
+    for (final g in groups.value) {
+      if (g.id == selectedGroupId.value) scopeName = g.name;
+    }
+
+    Future<void> pickScope() async {
+      final picked = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: const Text('Personal'),
+                trailing: selectedGroupId.value == null
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, ''),
               ),
+              ...groups.value.map(
+                (g) => ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: Text(g.name),
+                  trailing: selectedGroupId.value == g.id
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () => Navigator.pop(sheetContext, g.id),
+                ),
+              ),
+              const SizedBox(height: 8),
             ],
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String?>(
-              value: selectedGroupId.value,
-              isExpanded: true,
-              icon: const Icon(Icons.arrow_drop_down),
-              items: [
-                const DropdownMenuItem(
-                  value: null,
-                  child: Row(
-                    children: [
-                      Icon(Icons.person, size: 20),
-                      SizedBox(width: 8),
-                      Text('Personal'),
-                    ],
-                  ),
-                ),
-                ...groups.value.map(
-                  (g) => DropdownMenuItem(
-                    value: g.id,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.group, size: 20),
-                        const SizedBox(width: 8),
-                        Text(g.name),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              onChanged: (v) async {
-                selectedGroupId.value = v;
-                final prefs = await SharedPreferences.getInstance();
-                if (v == null) {
-                  await prefs.remove('selectedGroupId');
-                } else {
-                  await prefs.setString('selectedGroupId', v);
-                }
-                await loadStats();
-              },
-            ),
+        ),
+      );
+      if (picked == null) return;
+      final v = picked.isEmpty ? null : picked;
+      selectedGroupId.value = v;
+      final prefs = await SharedPreferences.getInstance();
+      if (v == null) {
+        await prefs.remove('selectedGroupId');
+      } else {
+        await prefs.setString('selectedGroupId', v);
+      }
+      await loadStats();
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: _FilterPill(
+            icon: selectedGroupId.value == null
+                ? Icons.person_outline
+                : Icons.groups_outlined,
+            label: scopeName,
+            onTap: groups.value.isEmpty ? null : pickScope,
           ),
         ),
-
-        const SizedBox(height: 12),
-
-        // Period Selector — single button that opens the dialog
-        InkWell(
-          onTap: () => pickCustomRange(),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: Theme.of(
-                  context,
-                ).colorScheme.primary.withValues(alpha: 0.5),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.calendar_month,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    rangeLabel(),
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Icons.arrow_drop_down,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ],
-            ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _FilterPill(
+            icon: Icons.calendar_today_outlined,
+            label: rangeLabel(),
+            onTap: () => pickCustomRange(),
           ),
         ),
       ],
@@ -1050,191 +1065,125 @@ class DashboardScreen extends HookWidget {
     double saving,
     NumberFormat nf,
   ) {
-    final savingRate = income > 0 ? (saving / income * 100) : 0;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Solid brand green in light mode; a deep tonal green in dark mode so
+    // the card doesn't glare.
+    final bg = isDark ? cs.primaryContainer : cs.primary;
+    final on = isDark ? cs.onPrimaryContainer : cs.onPrimary;
+    final savingRate = income > 0 ? (saving / income * 100) : 0.0;
+
+    Widget flow(IconData icon, String label, double amount) {
+      return Expanded(
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: on.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 16, color: on),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: tt.labelSmall?.copyWith(
+                      color: on.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  MoneyText(
+                    amount,
+                    style: tt.titleSmall?.copyWith(
+                      color: on,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [const Color(0xFF667eea), const Color(0xFF764ba2)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF667eea).withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        color: bg,
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.account_balance_wallet,
-                  color: Colors.white,
-                  size: 24,
+              Text(
+                'Total aset',
+                style: tt.labelLarge?.copyWith(
+                  color: on.withValues(alpha: 0.8),
                 ),
               ),
-              const SizedBox(width: 12),
-              const Text(
-                'Total Portfolio',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
+              const Spacer(),
+              if (income > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: on.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Menabung ${savingRate.toStringAsFixed(0)}%',
+                    style: tt.labelSmall?.copyWith(
+                      color: on,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
-
-          const SizedBox(height: 16),
-
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              totalPortfolio,
+              style: tt.headlineLarge?.copyWith(
+                color: on,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
           Text(
-            'Rp ${nf.format(totalPortfolio)}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 36,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.5,
-            ),
+            goldValue > 0
+                ? 'Kas ${formatRupiah(cashBalance)} · Emas ${goldGrams.toStringAsFixed(2)} g'
+                : 'Kas ${formatRupiah(cashBalance)}',
+            style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.75)),
           ),
-
-          const SizedBox(height: 16),
-
-          // Breakdown
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                _buildPortfolioRow(
-                  Icons.account_balance,
-                  'Cash Balance',
-                  'Rp ${nf.format(cashBalance)}',
-                  percentage:
-                      cashBalance /
-                      (totalPortfolio > 0 ? totalPortfolio : 1) *
-                      100,
-                ),
-                if (goldValue > 0) ...[
-                  const SizedBox(height: 12),
-                  Divider(
-                    color: Colors.white.withValues(alpha: 0.3),
-                    height: 1,
-                  ),
-                  const SizedBox(height: 12),
-                  _buildPortfolioRow(
-                    Icons.stars,
-                    'Emas (${goldGrams.toStringAsFixed(2)}g)',
-                    'Rp ${nf.format(goldValue)}',
-                    percentage:
-                        goldValue /
-                        (totalPortfolio > 0 ? totalPortfolio : 1) *
-                        100,
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // Saving Rate Badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: savingRate > 20
-                  ? Colors.green.withValues(alpha: 0.3)
-                  : savingRate > 10
-                  ? Colors.blue.withValues(alpha: 0.3)
-                  : Colors.orange.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  savingRate > 20
-                      ? Icons.trending_up
-                      : savingRate > 0
-                      ? Icons.show_chart
-                      : Icons.trending_down,
-                  color: Colors.white,
-                  size: 16,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'Saving Rate: ${savingRate.toStringAsFixed(1)}%',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              flow(Icons.south_west_rounded, 'Pemasukan', income),
+              const SizedBox(width: 12),
+              flow(Icons.north_east_rounded, 'Pengeluaran', expense),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPortfolioRow(
-    IconData icon,
-    String label,
-    String value, {
-    required double percentage,
-  }) {
-    return Row(
-      children: [
-        Icon(icon, color: Colors.white70, size: 18),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              '${percentage.toStringAsFixed(0)}%',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.7),
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   // Helper: Build Quick Stats Grid
   Widget _buildQuickStatsGrid(
+    BuildContext context,
     double income,
     double expense,
     double saving,
@@ -1244,72 +1193,52 @@ class DashboardScreen extends HookWidget {
     double goldGrams,
     NumberFormat nf,
   ) {
-    return GridView.count(
+    final f = context.finance;
+    final tiles = <Widget>[
+      _MiniStat(
+        icon: Icons.account_balance_wallet_outlined,
+        label: 'Saldo bersih',
+        amount: balance,
+        color: balance >= 0 ? f.income : f.expense,
+      ),
+      _MiniStat(
+        icon: Icons.savings_outlined,
+        label: 'Tabungan',
+        amount: saving,
+        color: f.saving,
+      ),
+      _MiniStat(
+        icon: Icons.trending_up_rounded,
+        label: 'Investasi',
+        amount: investment,
+        color: f.investment,
+      ),
+      if (goldGrams > 0)
+        _MiniStat(
+          icon: Icons.workspace_premium_outlined,
+          label: 'Emas ${goldGrams.toStringAsFixed(2)} g',
+          amount: goldValue,
+          color: f.gold,
+          caption: goldValue == 0 ? 'Harga belum diatur' : null,
+        ),
+    ];
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 2,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.4,
-      children: [
-        _QuickStatCard(
-          icon: Icons.arrow_downward,
-          label: 'Pemasukan',
-          value: 'Rp ${nf.format(income)}',
-          color: Colors.green,
-          trend: income > 0 ? '+' : '',
-        ),
-        _QuickStatCard(
-          icon: Icons.arrow_upward,
-          label: 'Pengeluaran',
-          value: 'Rp ${nf.format(expense)}',
-          color: Colors.red,
-          trend: expense > 0 ? '-' : '',
-        ),
-        _QuickStatCard(
-          icon: Icons.savings,
-          label: 'Tabungan',
-          value: 'Rp ${nf.format(saving)}',
-          color: Colors.blue,
-        ),
-        _QuickStatCard(
-          icon: Icons.trending_up,
-          label: 'Investasi',
-          value: 'Rp ${nf.format(investment)}',
-          color: Colors.purple,
-        ),
-        _QuickStatCard(
-          icon: Icons.stars,
-          label: 'Emas (${goldGrams.toStringAsFixed(2)}g)',
-          value: 'Rp ${nf.format(goldValue)}',
-          color: Colors.amber.shade700,
-        ),
-        _QuickStatCard(
-          icon: Icons.account_balance,
-          label: 'Saldo Bersih',
-          value: 'Rp ${nf.format(balance)}',
-          color: balance >= 0 ? Colors.teal : Colors.red.shade700,
-        ),
-      ],
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        mainAxisExtent: 76,
+      ),
+      children: tiles,
     );
   }
 
   // Helper: Build Section Header
   Widget _buildSectionHeader(String title, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: Colors.grey.shade700),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.grey.shade800,
-          ),
-        ),
-      ],
-    );
+    return SectionHeader(title);
   }
 
   // Helper: Build Insight Card
@@ -1324,16 +1253,9 @@ class DashboardScreen extends HookWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: color.withValues(alpha: 0.3), width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1364,7 +1286,7 @@ class DashboardScreen extends HookWidget {
                   message,
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey.shade700,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                     height: 1.4,
                   ),
                 ),
@@ -1403,24 +1325,18 @@ class DashboardScreen extends HookWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Income Comparison
           _buildComparisonRow(
+            context,
             'Pendapatan',
             Icons.arrow_downward,
-            Colors.green,
+            context.finance.income,
             currentIncome,
             prevIncome,
             incomeChange,
@@ -1430,9 +1346,10 @@ class DashboardScreen extends HookWidget {
 
           // Expense Comparison
           _buildComparisonRow(
+            context,
             'Pengeluaran',
             Icons.arrow_upward,
-            Colors.red,
+            context.finance.expense,
             currentExpense,
             prevExpense,
             expenseChange,
@@ -1442,9 +1359,10 @@ class DashboardScreen extends HookWidget {
 
           // Saving Comparison
           _buildComparisonRow(
+            context,
             'Tabungan',
             Icons.savings,
-            Colors.blue,
+            context.finance.saving,
             currentSaving,
             prevSaving,
             savingChange,
@@ -1456,6 +1374,7 @@ class DashboardScreen extends HookWidget {
   }
 
   Widget _buildComparisonRow(
+    BuildContext context,
     String label,
     IconData icon,
     Color color,
@@ -1467,8 +1386,10 @@ class DashboardScreen extends HookWidget {
     final isPositive = changePercent > 0;
     final isNegative = changePercent < 0;
     final changeColor = isPositive
-        ? Colors.green
-        : (isNegative ? Colors.red : Colors.grey);
+        ? context.finance.income
+        : (isNegative
+              ? context.finance.expense
+              : Theme.of(context).colorScheme.onSurfaceVariant);
 
     return Row(
       children: [
@@ -1480,7 +1401,10 @@ class DashboardScreen extends HookWidget {
             children: [
               Text(
                 label,
-                style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1538,18 +1462,11 @@ class DashboardScreen extends HookWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Colors.amber.shade600, Colors.amber.shade400],
+          colors: [const Color(0xFFB45309), const Color(0xFFD97706)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.amber.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1698,15 +1615,8 @@ class DashboardScreen extends HookWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1716,10 +1626,14 @@ class DashboardScreen extends HookWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
+                  color: context.finance.saving.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(Icons.flag, color: Colors.blue.shade700, size: 20),
+                child: Icon(
+                  Icons.flag,
+                  color: context.finance.saving,
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1740,7 +1654,9 @@ class DashboardScreen extends HookWidget {
                             : 'Target terlewat',
                         style: TextStyle(
                           fontSize: 12,
-                          color: daysRemaining > 0 ? Colors.green : Colors.red,
+                          color: daysRemaining > 0
+                              ? context.finance.income
+                              : context.finance.expense,
                         ),
                       ),
                   ],
@@ -1751,7 +1667,9 @@ class DashboardScreen extends HookWidget {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: progress >= 1 ? Colors.green : Colors.blue,
+                  color: progress >= 1
+                      ? context.finance.income
+                      : context.finance.saving,
                 ),
               ),
             ],
@@ -1764,9 +1682,11 @@ class DashboardScreen extends HookWidget {
             child: LinearProgressIndicator(
               value: (progress > 1 ? 1 : progress).toDouble(),
               minHeight: 8,
-              backgroundColor: Colors.grey.shade200,
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest,
               valueColor: AlwaysStoppedAnimation<Color>(
-                progress >= 1 ? Colors.green : Colors.blue,
+                progress >= 1 ? context.finance.income : context.finance.saving,
               ),
             ),
           ),
@@ -1781,7 +1701,10 @@ class DashboardScreen extends HookWidget {
                 children: [
                   Text(
                     'Terkumpul',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   Text(
                     'Rp ${nf.format(goal.currentAmount)}',
@@ -1797,14 +1720,19 @@ class DashboardScreen extends HookWidget {
                 children: [
                   Text(
                     remaining > 0 ? 'Kurang' : 'Target',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   Text(
                     'Rp ${nf.format(remaining > 0 ? remaining : goal.targetAmount)}',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: remaining > 0 ? Colors.orange : Colors.green,
+                      color: remaining > 0
+                          ? context.finance.gold
+                          : context.finance.income,
                     ),
                   ),
                 ],
@@ -1818,6 +1746,7 @@ class DashboardScreen extends HookWidget {
 
   // Helper: Build Category Pie Chart
   Widget _buildCategoryPieChart(
+    BuildContext context,
     List<dynamic> topCategories,
     double totalExpense,
     NumberFormat nf,
@@ -1834,15 +1763,8 @@ class DashboardScreen extends HookWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         children: [
@@ -1958,13 +1880,17 @@ class _PeriodDialogOption extends StatelessWidget {
                       subtitle!,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey.shade600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right, size: 20, color: Colors.grey.shade400),
+            Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: Theme.of(context).colorScheme.outline,
+            ),
           ],
         ),
       ),
@@ -1972,80 +1898,242 @@ class _PeriodDialogOption extends StatelessWidget {
   }
 }
 
-class _QuickStatCard extends StatelessWidget {
+class _FilterPill extends StatelessWidget {
   final IconData icon;
   final String label;
-  final String value;
-  final Color color;
-  final String? trend;
+  final VoidCallback? onTap;
 
-  const _QuickStatCard({
+  const _FilterPill({required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              if (onTap != null)
+                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+bool _isEmptyStats(Map<String, dynamic> d) {
+  double v(String k) => ((d[k] as num?) ?? 0).toDouble();
+  return v('income') == 0 &&
+      v('expense') == 0 &&
+      v('saving') == 0 &&
+      v('investment') == 0;
+}
+
+class _MiniStat extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final double amount;
+  final Color color;
+  final String? caption;
+
+  const _MiniStat({
     required this.icon,
     required this.label,
-    required this.value,
+    required this.amount,
     required this.color,
-    this.trend,
+    this.caption,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          IconBadge(icon, color: color, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                caption != null
+                    ? Text(
+                        caption!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelMedium?.copyWith(color: color),
+                      )
+                    : MoneyText(
+                        amount,
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EmptyPeriodCard extends StatelessWidget {
+  final VoidCallback? onAdd;
+  final VoidCallback? onShowYear;
+
+  const _EmptyPeriodCard({this.onAdd, this.onShowYear});
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
+              IconBadge(Icons.event_note_outlined, color: cs.primary, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Belum ada transaksi di periode ini',
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'Catat pemasukan atau pengeluaran pertamamu.',
+                      style: tt.bodySmall,
+                    ),
+                  ],
                 ),
-                child: Icon(icon, color: color, size: 20),
               ),
-              if (trend != null) ...[
-                const Spacer(),
-                Text(
-                  trend!,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (onAdd != null)
+                Expanded(
+                  child: FilledButton(
+                    onPressed: onAdd,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                    ),
+                    child: const Text('Catat transaksi'),
+                  ),
+                ),
+              if (onAdd != null && onShowYear != null) const SizedBox(width: 8),
+              if (onShowYear != null)
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: onShowYear,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    child: const Text('Lihat tahun ini'),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentTxRow extends StatelessWidget {
+  final TransactionModel tx;
+
+  const _RecentTxRow(this.tx);
+
+  static const _icons = {
+    'income': Icons.south_west_rounded,
+    'saving': Icons.savings_outlined,
+    'investment': Icons.trending_up_rounded,
+    'transfer': Icons.swap_horiz_rounded,
+    'transfer_in': Icons.swap_horiz_rounded,
+    'transfer_out': Icons.swap_horiz_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final color = context.finance.forType(tx.type, isIncome: tx.isIncome);
+    final icon =
+        _icons[tx.type] ??
+        (tx.isIncome ? Icons.south_west_rounded : Icons.north_east_rounded);
+    final title = (tx.description?.trim().isNotEmpty ?? false)
+        ? tx.description!.trim()
+        : (tx.category ?? 'Transaksi');
+    final subtitle = [
+      if (tx.category != null && tx.category != title) tx.category!,
+      DateFormat('d MMM', 'id').format(tx.date),
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconBadge(icon, color: color, size: 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
             ),
+          ),
+          const SizedBox(width: 8),
+          MoneyText(
+            tx.isIncome ? tx.amount : -tx.amount,
+            signed: true,
+            color: tx.isIncome ? context.finance.income : cs.onSurface,
+            style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
         ],
       ),

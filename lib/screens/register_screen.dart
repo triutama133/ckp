@@ -68,7 +68,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             content: Text(
               'Registrasi gagal: ${_getErrorMessage(e.toString())}',
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
       }
@@ -100,7 +100,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             content: Text(
               'Registrasi Google gagal: ${_getErrorMessage(e.toString())}',
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
         setState(() => _isLoading = false);
@@ -160,11 +160,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       labelText: 'Nama Lengkap',
                       hintText: 'Masukkan nama lengkap',
                       prefixIcon: const Icon(Icons.person_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
@@ -187,11 +182,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       labelText: 'Email',
                       hintText: 'nama@email.com',
                       prefixIcon: const Icon(Icons.email_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
@@ -224,11 +214,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           setState(() => _obscurePassword = !_obscurePassword);
                         },
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
@@ -264,11 +249,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           );
                         },
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey.shade50,
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
@@ -306,7 +286,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           child: Text.rich(
                             TextSpan(
                               text: 'Saya setuju dengan ',
-                              style: TextStyle(color: Colors.grey.shade700),
+                              style: TextStyle(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
                               children: [
                                 TextSpan(
                                   text: 'Syarat & Ketentuan',
@@ -335,16 +319,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       backgroundColor: Theme.of(context).colorScheme.primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     ),
                     child: _isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.white,
+                                Theme.of(context).colorScheme.onPrimary,
                               ),
                             ),
                           )
@@ -362,15 +346,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   // Divider
                   Row(
                     children: [
-                      Expanded(child: Divider(color: Colors.grey.shade300)),
+                      Expanded(child: Divider(color: Theme.of(context).colorScheme.outlineVariant)),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text(
                           'atau',
-                          style: TextStyle(color: Colors.grey.shade600),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                       ),
-                      Expanded(child: Divider(color: Colors.grey.shade300)),
+                      Expanded(child: Divider(color: Theme.of(context).colorScheme.outlineVariant)),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -383,7 +367,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      side: BorderSide(color: Colors.grey.shade300),
+                      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
                     ),
                     icon: Image.asset(
                       'assets/google_logo.png',
@@ -408,7 +392,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     children: [
                       Text(
                         'Sudah punya akun? ',
-                        style: TextStyle(color: Colors.grey.shade700),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                       GestureDetector(
                         onTap: _isLoading
