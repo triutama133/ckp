@@ -7,7 +7,10 @@ import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 
 class TransactionHistoryScreen extends HookWidget {
-  const TransactionHistoryScreen({super.key});
+  /// 'personal', 'all', or a group id. Defaults to every pocket.
+  final String initialPocket;
+
+  const TransactionHistoryScreen({super.key, this.initialPocket = 'all'});
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +24,7 @@ class TransactionHistoryScreen extends HookWidget {
       'all',
     ); // all, income, expense, saving, investment
     final selectedGroupId = useState<String?>(
-      'personal',
+      initialPocket,
     ); // personal, all, or group ID
     final groups = useState<List<Group>>([]);
     final categories = useState<List<Category>>([]);
@@ -62,13 +65,14 @@ class TransactionHistoryScreen extends HookWidget {
       isLoading.value = true;
       try {
         final now = DateTime.now();
-        final start = startDate.value ?? DateTime(now.year, now.month, 1);
+        // Default window: the last 3 months, through the end of today.
+        final start = startDate.value ?? DateTime(now.year, now.month - 2, 1);
         final end =
             endDate.value ??
             DateTime(
               now.year,
-              now.month + 1,
-              1,
+              now.month,
+              now.day + 1,
             ).subtract(const Duration(milliseconds: 1));
 
         // Group filter
@@ -79,9 +83,11 @@ class TransactionHistoryScreen extends HookWidget {
           groupFilter = selectedGroupId.value;
         }
 
+        // 'all' = every pocket; without it the query returns personal only.
         final allTx = await DBService.instance.getTransactionsBetween(
           start,
           end,
+          groupId: 'all',
         );
         final scopedTx = selectedGroupId.value == 'all'
             ? allTx
@@ -572,7 +578,7 @@ class TransactionHistoryScreen extends HookWidget {
     final expense = getTotalExpense();
     final rangeText = startDate.value != null && endDate.value != null
         ? '${DateFormat('d MMM', 'id').format(startDate.value!)} – ${DateFormat('d MMM yy', 'id').format(endDate.value!)}'
-        : 'Semua waktu';
+        : '3 bulan terakhir';
 
     // Flatten into day headers + rows.
     final items = <Object>[];

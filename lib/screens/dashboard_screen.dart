@@ -846,7 +846,10 @@ class DashboardScreen extends HookWidget {
                         onAction: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (_) => const TransactionHistoryScreen(),
+                              builder: (_) => TransactionHistoryScreen(
+                                initialPocket:
+                                    selectedGroupId.value ?? 'personal',
+                              ),
                             ),
                           );
                         },

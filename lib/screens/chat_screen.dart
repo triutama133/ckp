@@ -708,17 +708,25 @@ class ChatScreen extends HookWidget {
 
         if (mode == 'last') {
           final count = (deleteSpec['count'] as int?) ?? 1;
-          txs = await DBService.instance.getRecentTransactions(count);
+          txs = await DBService.instance.getRecentTransactions(
+            count,
+            groupId: selectedGroupId.value,
+          );
         } else if (mode == 'range') {
           final start =
               (deleteSpec['start'] as DateTime?) ??
               DateTime.fromMillisecondsSinceEpoch(0);
           final end = (deleteSpec['end'] as DateTime?) ?? DateTime.now();
-          txs = await DBService.instance.getTransactionsBetween(start, end);
+          txs = await DBService.instance.getTransactionsBetween(
+            start,
+            end,
+            groupId: selectedGroupId.value,
+          );
         } else if (mode == 'all') {
           txs = await DBService.instance.getTransactionsBetween(
             DateTime.fromMillisecondsSinceEpoch(0),
             DateTime.now(),
+            groupId: selectedGroupId.value,
           );
         }
 
@@ -890,10 +898,17 @@ class ChatScreen extends HookWidget {
               period['end'] != null;
 
           if (periodProvided) {
-            txs = await DBService.instance.getTransactionsBetween(start, end);
+            txs = await DBService.instance.getTransactionsBetween(
+              start,
+              end,
+              groupId: selectedGroupId.value,
+            );
           } else {
             final count = (intent['count'] as int?) ?? 10;
-            txs = await DBService.instance.getRecentTransactions(count);
+            txs = await DBService.instance.getRecentTransactions(
+              count,
+              groupId: selectedGroupId.value,
+            );
           }
 
           if (txs.isEmpty) {
