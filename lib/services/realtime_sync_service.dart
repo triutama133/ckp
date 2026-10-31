@@ -1,0 +1,514 @@
+import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+
+/// Realtime sync service: listens to Supabase Postgres changes for all group tables.
+/// When any group member makes changes, all other members get instant updates.
+class RealtimeSyncService {
+  RealtimeSyncService._();
+  static final RealtimeSyncService instance = RealtimeSyncService._();
+
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  // Active channels per group
+  final Map<String, RealtimeChannel> _groupChannels = {};
+
+  // Global channel for personal data
+  RealtimeChannel? _personalChannel;
+
+  // Broadcast channel for outbox messages (fallback when replication unavailable)
+  RealtimeChannel? _broadcastChannel;
+
+  // Stream controller to notify UI of data changes
+  final _changeController = StreamController<RealtimeChangeEvent>.broadcast();
+  Stream<RealtimeChangeEvent> get onChange => _changeController.stream;
+
+  /// Emit local data-change event so screens can refresh even without cloud roundtrip.
+  void notifyLocalChange({
+    required String table,
+    required String id,
+    String eventType = 'LOCAL',
+  }) {
+    _changeController.add(
+      RealtimeChangeEvent(table: table, eventType: eventType, id: id),
+    );
+  }
+
+  // Track IDs recently applied from realtime to prevent re-upload during sync
+  final Set<String> _recentRealtimeIds = {};
+  static const _maxRealtimeIdCache = 500;
+
+  /// Check if an ID was recently received from realtime (prevent re-upload)
+  bool wasRecentlyReceivedFromRealtime(String id) =>
+      _recentRealtimeIds.contains(id);
+
+  /// Tables that should be synced in realtime for group data
+  static const _groupTables = [
+    'transactions',
+    'accounts',
+    'categories',
+    'goals',
+    'messages',
+    'gold_types',
+    'gold_holdings',
+    'gold_transactions',
+    'group_members',
+  ];
+
+  /// Initialize: subscribe to all groups the user is a member of
+  Future<void> initialize() async {
+    final userId = AuthService.instance.userId;
+    if (userId.isEmpty || userId == 'local_user') return;
+
+    // Get user's groups
+    final groups = await DBService.instance.getGroups();
+    for (final g in groups) {
+      await subscribeToGroup(g.id);
+    }
+
+    // Personal data is local-only by product decision.
+    // Keep realtime subscriptions only for group-scoped collaboration data.
+
+    // Listen to broadcast channel for outbox messages
+    await _subscribeBroadcast();
+
+    print('📡 RealtimeSyncService initialized: ${groups.length} group(s)');
+  }
+
+  /// Subscribe to all table changes for a specific group
+  Future<void> subscribeToGroup(String groupId) async {
+    // Already subscribed
+    if (_groupChannels.containsKey(groupId)) return;
+
+    final channelName = 'group_sync:$groupId';
+    final channel = _supabase.channel(channelName);
+
+    for (final table in _groupTables) {
+      // Listen to INSERT
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'group_id',
+          value: groupId,
+        ),
+        callback: (payload) => _handleChange(table, 'INSERT', payload),
+      );
+
+      // Listen to UPDATE
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'group_id',
+          value: groupId,
+        ),
+        callback: (payload) => _handleChange(table, 'UPDATE', payload),
+      );
+
+      // Listen to DELETE
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'group_id',
+          value: groupId,
+        ),
+        callback: (payload) => _handleChange(table, 'DELETE', payload),
+      );
+    }
+
+    channel.subscribe((status, [error]) {
+      print('📡 Realtime group $groupId: $status ${error ?? ""}');
+    });
+
+    _groupChannels[groupId] = channel;
+  }
+
+  /// Subscribe to broadcast channel for outbox messages
+  Future<void> _subscribeBroadcast() async {
+    await _broadcastChannel?.unsubscribe();
+
+    _broadcastChannel = _supabase.channel('outbox:messages');
+
+    _broadcastChannel!.onBroadcast(
+      event: 'insert',
+      callback: (payload) {
+        _handleBroadcastMessage('INSERT', payload);
+      },
+    );
+
+    _broadcastChannel!.onBroadcast(
+      event: 'update',
+      callback: (payload) {
+        _handleBroadcastMessage('UPDATE', payload);
+      },
+    );
+
+    _broadcastChannel!.onBroadcast(
+      event: 'delete',
+      callback: (payload) {
+        _handleBroadcastMessage('DELETE', payload);
+      },
+    );
+
+    _broadcastChannel!.subscribe((status, [error]) {
+      print('📡 Realtime broadcast (outbox:messages): $status ${error ?? ""}');
+    });
+  }
+
+  /// Handle broadcast message from outbox
+  Future<void> _handleBroadcastMessage(
+    String eventType,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      // payload from broadcast is: { "event": "update", "payload": { message_data } }
+      // Extract the actual message data
+      final msgData = payload['payload'] as Map<String, dynamic>?;
+      if (msgData == null) {
+        print('⚠️  Broadcast payload missing message data');
+        return;
+      }
+
+      final msgId = msgData['id']?.toString();
+      print('📡 Broadcast message [$msgId] eventType=$eventType');
+      if (msgId == null) {
+        print('⚠️  Broadcast message missing id');
+        return;
+      }
+
+      // Skip if message is from current user (don't echo back)
+      final msgUserId = msgData['user_id']?.toString();
+      final userId = AuthService.instance.userId;
+      if (msgUserId == userId) {
+        print('💬 Skipping own message $msgId');
+        return;
+      }
+
+      _trackRealtimeId(msgId);
+
+      final db = await DBService.instance.database;
+
+      if (eventType == 'DELETE') {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await db.update(
+          'messages',
+          {'deletedAt': now, 'updatedAt': now},
+          where: 'id = ?',
+          whereArgs: [msgId],
+        );
+      } else {
+        // Convert snake_case to camelCase
+        final localMsg = _fromRemote('messages', msgData);
+        print(
+          '   📝 Converted to localMsg: id=${localMsg['id']}, groupId=${localMsg['groupId']}, text=${localMsg['text']?.toString().substring(0, 30)}...',
+        );
+
+        final existing = await db.query(
+          'messages',
+          where: 'id = ?',
+          whereArgs: [msgId],
+          limit: 1,
+        );
+
+        if (existing.isEmpty) {
+          print('   ➕ New message, inserting to DB...');
+          await db.insert(
+            'messages',
+            localMsg,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          print('   ✅ Inserted msgId=$msgId to database');
+        } else {
+          // last_write_wins
+          final localUpdated = (existing.first['updatedAt'] as int?) ?? 0;
+          final remoteUpdated = (localMsg['updatedAt'] as int?) ?? 0;
+          if (remoteUpdated >= localUpdated) {
+            print(
+              '   🔄 Message exists, updating (remote=$remoteUpdated >= local=$localUpdated)',
+            );
+            await db.update(
+              'messages',
+              localMsg,
+              where: 'id = ?',
+              whereArgs: [msgId],
+            );
+            print('   ✅ Updated msgId=$msgId in database');
+          } else {
+            print('   ⏭️  Skipping update: local is newer');
+          }
+        }
+      }
+
+      // Notify UI
+      _changeController.add(
+        RealtimeChangeEvent(table: 'messages', eventType: eventType, id: msgId),
+      );
+    } catch (e) {
+      print('⚠️ Broadcast handle error: $e');
+    }
+  }
+
+  /// Subscribe to personal data changes (non-group tables like gold_types, gold_holdings)
+  Future<void> _subscribePersonal(String userId) async {
+    await _personalChannel?.unsubscribe();
+
+    final channel = _supabase.channel('personal_sync:$userId');
+
+    // Gold tables and other personal-only tables
+    for (final table in ['gold_types', 'gold_holdings', 'gold_transactions']) {
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: table,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'user_id',
+          value: userId,
+        ),
+        callback: (payload) {
+          final eventType = payload.eventType == PostgresChangeEvent.insert
+              ? 'INSERT'
+              : payload.eventType == PostgresChangeEvent.update
+              ? 'UPDATE'
+              : 'DELETE';
+          _handleChange(table, eventType, payload);
+        },
+      );
+    }
+
+    channel.subscribe((status, [error]) {
+      print('📡 Realtime personal: $status ${error ?? ""}');
+    });
+
+    _personalChannel = channel;
+  }
+
+  /// Handle incoming realtime change
+  Future<void> _handleChange(
+    String table,
+    String eventType,
+    PostgresChangePayload payload,
+  ) async {
+    try {
+      final userId = AuthService.instance.userId;
+      final data = eventType == 'DELETE'
+          ? payload.oldRecord
+          : payload.newRecord;
+      if (data.isEmpty) return;
+
+      final id = data['id']?.toString();
+      if (id == null) return;
+
+      // Skip changes made by this user (already in local DB)
+      final changeUserId =
+          data['user_id']?.toString() ?? data['created_by']?.toString();
+      if (changeUserId == userId) return;
+
+      print('📡 Realtime [$table] $eventType from $changeUserId (id: $id)');
+
+      // Track this ID to prevent re-upload during sync
+      _trackRealtimeId(id);
+
+      final db = await DBService.instance.database;
+      String? changedGroupId = data['group_id']?.toString();
+
+      if (eventType == 'DELETE') {
+        // Soft delete locally
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await db.update(
+          table,
+          {'deletedAt': now, 'updatedAt': now},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      } else {
+        // Convert remote snake_case to local camelCase
+        final localData = _fromRemote(table, Map<String, dynamic>.from(data));
+        changedGroupId = localData['groupId'] as String?;
+
+        final existing = await db.query(
+          table,
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          await db.insert(
+            table,
+            localData,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } else {
+          // last_write_wins: only update if remote is newer
+          final localUpdated = (existing.first['updatedAt'] as int?) ?? 0;
+          final remoteUpdated = (localData['updatedAt'] as int?) ?? 0;
+          if (remoteUpdated >= localUpdated) {
+            await db.update(table, localData, where: 'id = ?', whereArgs: [id]);
+          }
+        }
+      }
+
+      if (table == 'categories') {
+        await DBService.instance.dedupeCategories(groupId: changedGroupId);
+      }
+
+      // Notify UI
+      _changeController.add(
+        RealtimeChangeEvent(table: table, eventType: eventType, id: id),
+      );
+    } catch (e) {
+      print('⚠️ Realtime handle error [$table/$eventType]: $e');
+    }
+  }
+
+  void _trackRealtimeId(String id) {
+    _recentRealtimeIds.add(id);
+    // Prevent unbounded growth
+    if (_recentRealtimeIds.length > _maxRealtimeIdCache) {
+      final toRemove = _recentRealtimeIds
+          .take(_recentRealtimeIds.length - _maxRealtimeIdCache)
+          .toList();
+      _recentRealtimeIds.removeAll(toRemove);
+    }
+  }
+
+  /// Unsubscribe from a group
+  Future<void> unsubscribeFromGroup(String groupId) async {
+    final channel = _groupChannels.remove(groupId);
+    await channel?.unsubscribe();
+  }
+
+  /// Refresh subscriptions (call after group changes)
+  Future<void> refreshSubscriptions() async {
+    final groups = await DBService.instance.getGroups();
+    final currentGroupIds = _groupChannels.keys.toSet();
+    final newGroupIds = groups.map((g) => g.id).toSet();
+
+    // Unsubscribe from groups we left
+    for (final gid in currentGroupIds.difference(newGroupIds)) {
+      await unsubscribeFromGroup(gid);
+    }
+
+    // Subscribe to new groups
+    for (final gid in newGroupIds.difference(currentGroupIds)) {
+      await subscribeToGroup(gid);
+    }
+  }
+
+  /// Dispose all resources
+  Future<void> dispose() async {
+    for (final channel in _groupChannels.values) {
+      await channel.unsubscribe();
+    }
+    _groupChannels.clear();
+    await _personalChannel?.unsubscribe();
+    _personalChannel = null;
+    await _broadcastChannel?.unsubscribe();
+    _broadcastChannel = null;
+    _recentRealtimeIds.clear();
+    await _changeController.close();
+  }
+
+  // ── Column conversion (same logic as SyncService) ──
+
+  Map<String, Object?> _fromRemote(String table, Map<String, dynamic> remote) {
+    final out = <String, Object?>{};
+    final excludeRemoteColumns = <String, Set<String>>{
+      'categories': {'account_id'},
+    };
+    final exclude = excludeRemoteColumns[table] ?? {};
+
+    remote.forEach((key, value) {
+      if (exclude.contains(key)) return;
+      final localKey = _toCamelKey(key);
+      if (table == 'categories' && localKey == 'accountId') return;
+      if (_isDateField(localKey)) {
+        if (value == null) {
+          out[localKey] = null;
+        } else {
+          // Parse and ensure UTC interpretation for correct epoch
+          var dt = DateTime.parse(value.toString());
+          if (!dt.isUtc) dt = dt.toUtc();
+          out[localKey] = dt.millisecondsSinceEpoch;
+        }
+      } else if (localKey == 'isIncome' ||
+          localKey == 'isSystem' ||
+          localKey == 'isActive') {
+        out[localKey] = (value == true) ? 1 : 0;
+      } else {
+        out[localKey] = value;
+      }
+    });
+    return out;
+  }
+
+  bool _isDateField(String key) {
+    return key == 'createdAt' ||
+        key == 'updatedAt' ||
+        key == 'deletedAt' ||
+        key == 'completedAt' ||
+        key == 'joinedAt' ||
+        key == 'usedAt' ||
+        key == 'expiresAt' ||
+        key == 'targetDate' ||
+        key == 'date';
+  }
+
+  String _toCamelKey(String key) {
+    const mapping = {
+      'created_at': 'createdAt',
+      'updated_at': 'updatedAt',
+      'deleted_at': 'deletedAt',
+      'is_income': 'isIncome',
+      'is_system': 'isSystem',
+      'is_active': 'isActive',
+      'message_id': 'messageId',
+      'account_id': 'accountId',
+      'goal_id': 'goalId',
+      'group_id': 'groupId',
+      'user_id': 'userId',
+      'target_amount': 'targetAmount',
+      'current_amount': 'currentAmount',
+      'target_date': 'targetDate',
+      'completed_at': 'completedAt',
+      'created_by': 'createdBy',
+      'joined_at': 'joinedAt',
+      'used_at': 'usedAt',
+      'expires_at': 'expiresAt',
+      'type_id': 'typeId',
+      'price_per_gram': 'pricePerGram',
+      'tx_type': 'txType',
+      'total_value': 'totalValue',
+      'purchase_price': 'purchasePrice',
+      'image_url': 'imageUrl',
+      'voice_url': 'voiceUrl',
+    };
+    return mapping[key] ?? key;
+  }
+}
+
+/// Event emitted when realtime data changes
+class RealtimeChangeEvent {
+  final String table;
+  final String eventType; // INSERT, UPDATE, DELETE
+  final String id;
+
+  RealtimeChangeEvent({
+    required this.table,
+    required this.eventType,
+    required this.id,
+  });
+
+  @override
+  String toString() => 'RealtimeChange($table/$eventType/$id)';
+}

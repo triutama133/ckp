@@ -1,0 +1,93 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:catatan_keuangan_pintar/services/parser_utils.dart';
+
+void main() {
+  group('parseAmount', () {
+    final cases = <String, double?>{
+      'makan siang 35rb': 35000,
+      'makan 35 ribu': 35000,
+      'kopi 25k': 25000,
+      'gaji 7,5jt': 7500000,
+      'gaji 7.5 juta': 7500000,
+      'bonus 2 miliar': 2000000000,
+      'parkir Rp 5.000': 5000,
+      'listrik 1.250.000': 1250000,
+      'bensin 25,000': 25000,
+      'beli 2x 15rb': 30000,
+      'beli 3 x 12.000': 36000,
+      // regressions: words starting with a suffix letter
+      'beli 3 kopi 25000': 25000,
+      'beli 2 mangga 30000': 30000,
+      'beli 2 botol air 8000': 8000,
+      // largest plain number wins
+      'beli 2 roti 15000': 15000,
+      // dates are not amounts
+      '15/10 makan 50000': 50000,
+      'tidak ada angka': null,
+    };
+    cases.forEach((input, expected) {
+      test('"$input" -> $expected', () {
+        expect(parseAmount(input), expected);
+      });
+    });
+  });
+
+  group('parseDate', () {
+    // Wednesday 2026-10-28
+    final now = DateTime(2026, 10, 28, 15, 30);
+
+    test('relative words', () {
+      expect(parseDate('makan hari ini', now: now), DateTime(2026, 10, 28));
+      expect(parseDate('makan kemarin', now: now), DateTime(2026, 10, 27));
+      expect(parseDate('kmrn jajan', now: now), DateTime(2026, 10, 27));
+      expect(parseDate('bayar besok', now: now), DateTime(2026, 10, 29));
+      expect(parseDate('bayar lusa', now: now), DateTime(2026, 10, 30));
+    });
+
+    test('bare weekday means the most recent one, today included', () {
+      expect(parseDate('makan senin', now: now), DateTime(2026, 10, 26));
+      expect(parseDate('makan rabu', now: now), DateTime(2026, 10, 28));
+      expect(parseDate('makan kamis', now: now), DateTime(2026, 10, 22));
+      expect(parseDate('makan minggu', now: now), DateTime(2026, 10, 25));
+    });
+
+    test('"<day> depan" is the upcoming one', () {
+      expect(
+        parseDate('bayar kos senin depan', now: now),
+        DateTime(2026, 11, 2),
+      );
+    });
+
+    test('words containing day abbreviations do not trigger dates', () {
+      expect(parseDate('beli satu kopi', now: now), isNull);
+      expect(parseDate('es lemon tea', now: now), isNull);
+      expect(parseDate('wedang jahe', now: now), isNull);
+      expect(parseDate('fried chicken', now: now), isNull);
+      expect(parseDate('beli jajan', now: now), isNull);
+      expect(parseDate('tdk jadi', now: now), isNull);
+    });
+
+    test('"minggu ini/lalu" is a week, not Sunday', () {
+      expect(parseDate('belanja minggu lalu', now: now), isNull);
+    });
+
+    test('numeric and named dates', () {
+      expect(parseDate('makan 15/10', now: now), DateTime(2026, 10, 15));
+      expect(parseDate('makan 15-10-2024', now: now), DateTime(2024, 10, 15));
+      expect(parseDate('tgl 3 okt', now: now), DateTime(2026, 10, 3));
+      expect(parseDate('15 oktober 2025', now: now), DateTime(2025, 10, 15));
+      expect(parseDate('oktober 5', now: now), DateTime(2026, 10, 5));
+    });
+
+    test('amounts are not dates', () {
+      expect(parseDate('parkir 5.000', now: now), isNull);
+      expect(parseDate('makan 35rb', now: now), isNull);
+    });
+  });
+
+  group('similarity', () {
+    test('identical strings', () => expect(similarity('Makan', 'makan'), 1.0));
+    test('one edit', () => expect(levenshtein('kopi', 'kopo'), 1));
+    test('empty strings', () => expect(similarity('', ''), 1.0));
+  });
+}

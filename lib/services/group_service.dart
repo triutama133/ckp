@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/push_service.dart';
 
 /// GroupService abstracts group membership and invite operations.
 /// It supports local DB, VPS (HTTP) and Supabase providers and can be
@@ -31,7 +33,9 @@ class GroupService {
     String? groupName,
   }) async {
     if (!useRemote || provider != 'supabase') {
-      throw Exception('Invite via email hanya tersedia untuk Supabase');
+      throw Exception(
+        'Undang pengguna dengan email hanya tersedia untuk Supabase',
+      );
     }
 
     final client = Supabase.instance.client;
@@ -40,14 +44,39 @@ class GroupService {
       throw Exception('Email tidak boleh kosong');
     }
 
-    final user = await client
-        .from('users')
-        .select('id,email,full_name')
-        .eq('email', normEmail)
-        .maybeSingle();
+    // CRITICAL: Ensure group exists in Supabase first
+    try {
+      final groupExists = await client
+          .from('groups')
+          .select('id')
+          .eq('id', groupId)
+          .maybeSingle();
+
+      if (groupExists == null) {
+        print('⚠️  Group $groupId not in Supabase yet, syncing...');
+        try {
+          await SyncService.instance.syncAll();
+          print('✅ Sync completed, group should now exist in Supabase');
+        } catch (syncErr) {
+          throw Exception(
+            'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Settings → Sinkronisasi',
+          );
+        }
+      }
+    } catch (e) {
+      if (e.toString().contains('23503') ||
+          e.toString().contains('foreign key')) {
+        throw Exception(
+          'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Settings → Sinkronisasi kemudian coba lagi',
+        );
+      }
+      rethrow;
+    }
+
+    final user = await _findUserByEmail(client, normEmail);
 
     if (user == null) {
-      throw Exception('Email belum terdaftar');
+      throw Exception('Email belum terdaftar atau belum pernah login');
     }
 
     final userId = user['id']?.toString();
@@ -73,12 +102,15 @@ class GroupService {
       if (status == 'accepted') {
         throw Exception('User sudah menjadi anggota');
       }
-      await client.from('group_members').update({
-        'status': 'invited',
-        'role': 'member',
-        'joined_at': null,
-        'updated_at': now,
-      }).eq('id', memberId);
+      await client
+          .from('group_members')
+          .update({
+            'status': 'invited',
+            'role': 'member',
+            'joined_at': null,
+            'updated_at': now,
+          })
+          .eq('id', memberId);
     } else {
       memberId = 'gm_${groupId}_$userId';
       await client.from('group_members').insert({
@@ -95,12 +127,17 @@ class GroupService {
 
     String? resolvedGroupName = groupName;
     if (resolvedGroupName == null || resolvedGroupName.isEmpty) {
-      final g = await client.from('groups').select('name').eq('id', groupId).maybeSingle();
+      final g = await client
+          .from('groups')
+          .select('name')
+          .eq('id', groupId)
+          .maybeSingle();
       resolvedGroupName = g?['name']?.toString() ?? 'Grup';
     }
 
-    await client.from('notifications').insert({
-      'id': 'notif_${DateTime.now().millisecondsSinceEpoch}_${_rng.nextInt(999999)}',
+    final notif = {
+      'id':
+          'notif_${DateTime.now().millisecondsSinceEpoch}_${_rng.nextInt(999999)}',
       'user_id': userId,
       'title': 'Undangan Grup',
       'body': 'Anda diundang ke grup "$resolvedGroupName"',
@@ -113,23 +150,28 @@ class GroupService {
       },
       'is_read': false,
       'created_at': now,
-    });
+    };
+    await client.from('notifications').insert(notif);
+    await PushService.instance.sendPushToUser(
+      userId: userId,
+      title: notif['title']!.toString(),
+      body: notif['body']!.toString(),
+    );
   }
 
   Future<void> respondToInvite(String memberId, {required bool accept}) async {
     if (!useRemote || provider != 'supabase') {
-      throw Exception('Respons invite hanya tersedia untuk Supabase');
+      throw Exception('Respons undangan hanya tersedia untuk Supabase');
     }
 
     final client = Supabase.instance.client;
     final now = DateTime.now().toIso8601String();
 
     if (accept) {
-      await client.from('group_members').update({
-        'status': 'accepted',
-        'joined_at': now,
-        'updated_at': now,
-      }).eq('id', memberId);
+      await client
+          .from('group_members')
+          .update({'status': 'accepted', 'joined_at': now, 'updated_at': now})
+          .eq('id', memberId);
     } else {
       await client.from('group_members').delete().eq('id', memberId);
     }
@@ -139,29 +181,107 @@ class GroupService {
   Future<List<GroupMember>> getMembers(String groupId) async {
     if (useRemote && provider == 'supabase') {
       try {
+        print('  🔍 Getting members for group: $groupId from Supabase');
         final client = Supabase.instance.client;
         final data = await client
             .from('group_members')
-            .select('*, users!inner(email)')
-            .eq('groupId', groupId)
-            .order('joinedAt', ascending: false);
-        
+            .select('*, users!inner(email, full_name)')
+            .eq('group_id', groupId) // FIX: use snake_case untuk Supabase
+            .order('joined_at', ascending: false); // FIX: use snake_case
+
         final rows = (data as List).cast<Map<String, dynamic>>();
-        return rows.map((m) {
-          final userEmail = m['users'] != null && m['users'] is Map 
+        print('  📥 Fetched ${rows.length} members from Supabase');
+
+        // If Supabase returns empty, fallback to local DB (may not be synced yet)
+        if (rows.isEmpty) {
+          print('  ⚠️  No members from Supabase, falling back to local DB');
+          final localMembers = await DBService.instance.getGroupMembers(
+            groupId,
+          );
+          return await _enrichMembersWithProfiles(localMembers);
+        }
+
+        final members = rows.map((m) {
+          final userEmail = m['users'] != null && m['users'] is Map
               ? m['users']['email'] as String?
+              : null;
+          final userFullName = m['users'] != null && m['users'] is Map
+              ? m['users']['full_name'] as String?
               : null;
           return GroupMember.fromMap({
             ...m,
             'email': userEmail,
+            'full_name': userFullName,
           });
         }).toList();
+
+        for (final m in members) {
+          print('     - ${m.email ?? m.userId}: ${m.role} (${m.status})');
+        }
+
+        return members;
       } catch (e) {
-        throw Exception('Gagal mengambil anggota grup: $e');
+        print(
+          '  ⚠️  Error fetching members from Supabase: $e, falling back to local DB',
+        );
+        // Fallback to local DB on error
+        final localMembers = await DBService.instance.getGroupMembers(groupId);
+        return await _enrichMembersWithProfiles(localMembers);
       }
     }
     // For VPS remote we currently fall back to local DB (or implement HTTP list if desired)
-    return DBService.instance.getGroupMembers(groupId);
+    print('  🔍 Getting members for group: $groupId from local DB');
+    final members = await DBService.instance.getGroupMembers(groupId);
+    print('  📥 Fetched ${members.length} members from local DB');
+    return members;
+  }
+
+  Future<List<GroupMember>> _enrichMembersWithProfiles(
+    List<GroupMember> members,
+  ) async {
+    if (!useRemote || provider != 'supabase') return members;
+
+    final ids = members.map((m) => m.userId).toSet().toList();
+    if (ids.isEmpty) return members;
+
+    try {
+      final data = await Supabase.instance.client
+          .from('users')
+          .select('id,email,full_name')
+          .inFilter('id', ids);
+
+      if (data is! List) return members;
+
+      final byId = <String, Map<String, dynamic>>{};
+      for (final row in data) {
+        final map = Map<String, dynamic>.from(row as Map);
+        final id = map['id']?.toString();
+        if (id != null) {
+          byId[id] = map;
+        }
+      }
+
+      return members.map((m) {
+        final profile = byId[m.userId];
+        final email = profile?['email'] as String?;
+        final fullName = profile?['full_name'] as String?;
+        if (profile == null || (email == null && fullName == null)) return m;
+
+        return GroupMember(
+          id: m.id,
+          groupId: m.groupId,
+          userId: m.userId,
+          fullName: m.fullName ?? fullName,
+          email: m.email ?? email,
+          role: m.role,
+          status: m.status,
+          joinedAt: m.joinedAt,
+        );
+      }).toList();
+    } catch (e) {
+      print('  ⚠️  Failed to enrich members: $e');
+      return members;
+    }
   }
 
   Future<void> promoteMember(String memberId, String role) async {
@@ -184,10 +304,7 @@ class GroupService {
     if (useRemote && provider == 'supabase') {
       try {
         final client = Supabase.instance.client;
-        await client
-            .from('group_members')
-            .delete()
-            .eq('id', memberId);
+        await client.from('group_members').delete().eq('id', memberId);
         return;
       } catch (e) {
         throw Exception('Gagal menghapus member: $e');
@@ -197,33 +314,51 @@ class GroupService {
   }
 
   // ============ INVITES ============
-  Future<GroupInvite> generateInvite(String groupId, String createdBy, {Duration? ttl}) async {
-    final id = 'inv_${DateTime.now().millisecondsSinceEpoch}_${_rng.nextInt(999999)}';
-    final token = 't_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${_rng.nextInt(9999)}';
+  Future<GroupInvite> generateInvite(
+    String groupId,
+    String createdBy, {
+    Duration? ttl,
+  }) async {
+    final id =
+        'inv_${DateTime.now().millisecondsSinceEpoch}_${_rng.nextInt(999999)}';
+    final token =
+        't_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${_rng.nextInt(9999)}';
     final now = DateTime.now();
-    final expires = ttl != null ? now.add(ttl) : now.add(const Duration(days: 7));
+    final expires = ttl != null
+        ? now.add(ttl)
+        : now.add(const Duration(days: 7));
 
     if (useRemote) {
       if (provider == 'supabase') {
         try {
           final client = Supabase.instance.client;
-          final data = await client.from('group_invites').insert({
-            'id': id,
-            'groupId': groupId,
-            'token': token,
-            'createdBy': createdBy,
-            'createdAt': now.toIso8601String(),
-            'expiresAt': expires.toIso8601String(),
-          }).select().single();
-          
+          final data = await client
+              .from('group_invites')
+              .insert({
+                'id': id,
+                'groupId': groupId,
+                'token': token,
+                'createdBy': createdBy,
+                'createdAt': now.toIso8601String(),
+                'expiresAt': expires.toIso8601String(),
+              })
+              .select()
+              .single();
+
           return GroupInvite.fromMap({
             'id': data['id'],
             'groupId': data['groupId'],
             'token': data['token'],
             'createdBy': data['createdBy'],
-            'createdAt': DateTime.parse(data['createdAt']).millisecondsSinceEpoch,
-            'expiresAt': data['expiresAt'] != null ? DateTime.parse(data['expiresAt']).millisecondsSinceEpoch : null,
-            'usedAt': data['usedAt'] != null ? DateTime.parse(data['usedAt']).millisecondsSinceEpoch : null,
+            'createdAt': DateTime.parse(
+              data['createdAt'],
+            ).millisecondsSinceEpoch,
+            'expiresAt': data['expiresAt'] != null
+                ? DateTime.parse(data['expiresAt']).millisecondsSinceEpoch
+                : null,
+            'usedAt': data['usedAt'] != null
+                ? DateTime.parse(data['usedAt']).millisecondsSinceEpoch
+                : null,
           });
         } catch (e) {
           throw Exception('Gagal membuat invite: $e');
@@ -233,7 +368,15 @@ class GroupService {
       return await createInviteRemote(groupId, createdBy, ttl: ttl);
     }
 
-    final invite = GroupInvite(id: id, groupId: groupId, token: token, createdBy: createdBy, createdAt: now, expiresAt: expires, usedAt: null);
+    final invite = GroupInvite(
+      id: id,
+      groupId: groupId,
+      token: token,
+      createdBy: createdBy,
+      createdAt: now,
+      expiresAt: expires,
+      usedAt: null,
+    );
     await DBService.instance.insertGroupInvite(invite);
     return invite;
   }
@@ -243,17 +386,15 @@ class GroupService {
       if (provider == 'supabase') {
         try {
           final client = Supabase.instance.client;
-          await client
-              .from('group_invites')
-              .delete()
-              .eq('id', inviteId);
+          await client.from('group_invites').delete().eq('id', inviteId);
           return;
         } catch (e) {
           throw Exception('Gagal revoke invite: $e');
         }
       }
       // vps
-      if (remoteBaseUrl == null) throw Exception('remoteBaseUrl not configured');
+      if (remoteBaseUrl == null)
+        throw Exception('remoteBaseUrl not configured');
       final url = Uri.parse('$remoteBaseUrl/groups/invites/$inviteId/revoke');
       final res = await http.post(url, headers: _jsonHeaders);
       if (res.statusCode >= 400) throw Exception('remote revoke failed: $res');
@@ -262,10 +403,17 @@ class GroupService {
     await DBService.instance.deleteInvite(inviteId);
   }
 
-  Future<GroupInvite> createInviteRemote(String groupId, String createdBy, {Duration? ttl}) async {
+  Future<GroupInvite> createInviteRemote(
+    String groupId,
+    String createdBy, {
+    Duration? ttl,
+  }) async {
     if (remoteBaseUrl == null) throw Exception('remoteBaseUrl not configured');
     final url = Uri.parse('$remoteBaseUrl/groups/$groupId/invites');
-    final body = jsonEncode({'createdBy': createdBy, 'ttlSeconds': ttl?.inSeconds});
+    final body = jsonEncode({
+      'createdBy': createdBy,
+      'ttlSeconds': ttl?.inSeconds,
+    });
     final res = await http.post(url, headers: _jsonHeaders, body: body);
     if (res.statusCode != 200) throw Exception('createInviteRemote failed');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -275,54 +423,138 @@ class GroupService {
       'token': data['token'],
       'createdBy': data['createdBy'],
       'createdAt': DateTime.parse(data['createdAt']).millisecondsSinceEpoch,
-      'expiresAt': data['expiresAt'] != null ? DateTime.parse(data['expiresAt']).millisecondsSinceEpoch : null,
-      'usedAt': data['usedAt'] != null ? DateTime.parse(data['usedAt']).millisecondsSinceEpoch : null,
+      'expiresAt': data['expiresAt'] != null
+          ? DateTime.parse(data['expiresAt']).millisecondsSinceEpoch
+          : null,
+      'usedAt': data['usedAt'] != null
+          ? DateTime.parse(data['usedAt']).millisecondsSinceEpoch
+          : null,
     });
+  }
+
+  /// True when the RPC is not deployed (secure RLS migration not applied).
+  bool _isMissingRpc(PostgrestException e) =>
+      e.code == 'PGRST202' || e.code == '42883';
+
+  Future<Map<String, dynamic>?> _findUserByEmail(
+    SupabaseClient client,
+    String normEmail,
+  ) async {
+    try {
+      final found = await client.rpc(
+        'find_user_by_email',
+        params: {'p_email': normEmail},
+      );
+      return (found is List && found.isNotEmpty)
+          ? Map<String, dynamic>.from(found.first as Map)
+          : null;
+    } on PostgrestException catch (e) {
+      if (!_isMissingRpc(e)) rethrow;
+      // Pre-migration fallback: direct read of the users table.
+      return await client
+          .from('users')
+          .select('id,email,full_name')
+          .eq('email', normEmail)
+          .maybeSingle();
+    }
+  }
+
+  /// Pre-migration fallback for accepting an invite link without the
+  /// accept_group_invite() RPC.
+  Future<GroupMember?> _acceptInviteDirect(
+    SupabaseClient client,
+    String token,
+    String userId,
+  ) async {
+    final invData = await client
+        .from('group_invites')
+        .select()
+        .eq('token', token)
+        .single();
+
+    final usedAt = invData['usedAt'] ?? invData['used_at'];
+    if (usedAt != null) return null;
+    final expiresAt = invData['expiresAt'] ?? invData['expires_at'];
+    if (expiresAt != null &&
+        DateTime.parse(expiresAt).isBefore(DateTime.now())) {
+      return null;
+    }
+
+    final groupId = (invData['groupId'] ?? invData['group_id']) as String;
+    final nowIso = DateTime.now().toIso8601String();
+
+    final existing = await client
+        .from('group_members')
+        .select('id')
+        .eq('group_id', groupId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    final memberData = existing != null
+        ? await client
+              .from('group_members')
+              .update({
+                'status': 'accepted',
+                'role': 'member',
+                'joined_at': nowIso,
+                'updated_at': nowIso,
+              })
+              .eq('id', existing['id'])
+              .select()
+              .single()
+        : await client
+              .from('group_members')
+              .insert({
+                'id':
+                    'gm_${groupId}_${userId}_${DateTime.now().millisecondsSinceEpoch}',
+                'group_id': groupId,
+                'user_id': userId,
+                'role': 'member',
+                'status': 'accepted',
+                'joined_at': nowIso,
+                'created_at': nowIso,
+                'updated_at': nowIso,
+              })
+              .select()
+              .single();
+
+    await client
+        .from('group_invites')
+        .update({'used_at': DateTime.now().toIso8601String()})
+        .eq('id', invData['id']);
+
+    return GroupMember.fromMap(memberData);
   }
 
   Future<GroupMember?> acceptInviteRemote(String token, String userId) async {
     if (useRemote && provider == 'supabase') {
       try {
         final client = Supabase.instance.client;
-        final invData = await client
-            .from('group_invites')
-            .select()
-            .eq('token', token)
-            .single();
-        
-        if (invData['usedAt'] != null) return null;
-        if (invData['expiresAt'] != null && 
-            DateTime.parse(invData['expiresAt']).isBefore(DateTime.now())) return null;
-        
-        final memberId = 'gm_${invData['groupId']}_${userId}_${DateTime.now().millisecondsSinceEpoch}';
-        final joinedAt = DateTime.now().toIso8601String();
-        
-        final memberData = await client.from('group_members').insert({
-          'id': memberId,
-          'groupId': invData['groupId'],
-          'userId': userId,
-          'role': 'member',
-          'status': 'accepted',
-          'joinedAt': joinedAt,
-        }).select().single();
-        
-        await client
-            .from('group_invites')
-            .update({'usedAt': DateTime.now().toIso8601String()})
-            .eq('id', invData['id']);
-        
-        return GroupMember.fromMap({
-          'id': memberData['id'],
-          'groupId': memberData['groupId'],
-          'userId': memberData['userId'],
-          'role': memberData['role'],
-          'status': memberData['status'],
-          'joinedAt': memberData['joinedAt'] != null 
-              ? DateTime.parse(memberData['joinedAt']).millisecondsSinceEpoch 
-              : null,
-        });
+        try {
+          // Token is validated server-side (unused, unexpired); the caller is
+          // joined as an accepted member. See accept_group_invite() in
+          // supabase/migrations/20261031000000_secure_rls.sql.
+          final memberData = await client.rpc(
+            'accept_group_invite',
+            params: {'p_token': token},
+          );
+          if (memberData is! Map) return null;
+          return GroupMember.fromMap(Map<String, Object?>.from(memberData));
+        } on PostgrestException catch (e) {
+          if (_isMissingRpc(e)) {
+            return await _acceptInviteDirect(client, token, userId);
+          }
+          final msg = e.message.toLowerCase();
+          if (msg.contains('invite not found') ||
+              msg.contains('already used') ||
+              msg.contains('expired')) {
+            return null;
+          }
+          rethrow;
+        }
       } catch (e) {
-        return null;
+        print('❌ acceptInviteRemote error: $e');
+        rethrow;
       }
     }
 
@@ -339,7 +571,9 @@ class GroupService {
       'userId': data['userId'],
       'role': data['role'],
       'status': data['status'],
-      'joinedAt': data['joinedAt'] != null ? DateTime.parse(data['joinedAt']).millisecondsSinceEpoch : null,
+      'joinedAt': data['joinedAt'] != null
+          ? DateTime.parse(data['joinedAt']).millisecondsSinceEpoch
+          : null,
     });
   }
 
@@ -352,8 +586,9 @@ class GroupService {
     if (inv == null) return null;
     final now = DateTime.now();
     if (inv.expiresAt != null && inv.expiresAt!.isBefore(now)) return null;
-    
-    final memberId = 'gm_${inv.groupId}_${userId}_${now.millisecondsSinceEpoch}';
+
+    final memberId =
+        'gm_${inv.groupId}_${userId}_${now.millisecondsSinceEpoch}';
     final member = GroupMember(
       id: memberId,
       groupId: inv.groupId,
@@ -362,7 +597,7 @@ class GroupService {
       status: 'accepted',
       joinedAt: now,
     );
-    
+
     await DBService.instance.insertGroupMember(member);
     await DBService.instance.markInviteUsed(inv.id);
     return member;

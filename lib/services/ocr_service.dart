@@ -6,7 +6,7 @@ class OCRService {
   static final OCRService instance = OCRService._();
 
   final _picker = ImagePicker();
-  final _textRecognizer = TextRecognizer();
+  final _textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
   /// Scan receipt from camera
   Future<ReceiptData?> scanFromCamera() async {
@@ -15,9 +15,9 @@ class OCRService {
         source: ImageSource.camera,
         imageQuality: 85,
       );
-      
+
       if (image == null) return null;
-      
+
       return await _processImage(image.path);
     } catch (e) {
       print('Error scanning from camera: $e');
@@ -32,9 +32,9 @@ class OCRService {
         source: ImageSource.gallery,
         imageQuality: 85,
       );
-      
+
       if (image == null) return null;
-      
+
       return await _processImage(image.path);
     } catch (e) {
       print('Error scanning from gallery: $e');
@@ -45,7 +45,9 @@ class OCRService {
   /// Process image and extract receipt data
   Future<ReceiptData> _processImage(String imagePath) async {
     final inputImage = InputImage.fromFilePath(imagePath);
-    final RecognizedText recognizedText = await _textRecognizer.processImage(inputImage);
+    final RecognizedText recognizedText = await _textRecognizer.processImage(
+      inputImage,
+    );
 
     // Extract text lines
     final List<String> lines = [];
@@ -60,25 +62,38 @@ class OCRService {
   }
 
   /// Parse text lines to extract receipt information
-  Future<ReceiptData> _parseReceiptLines(List<String> lines, String imagePath) async {
+  Future<ReceiptData> _parseReceiptLines(
+    List<String> lines,
+    String imagePath,
+  ) async {
     String? merchantName;
     String? date;
     double? totalAmount;
     final List<ReceiptItem> items = [];
 
     // Common patterns
-    final amountPattern = RegExp(r'(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)');
+    final amountPattern = RegExp(
+      r'(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)',
+    );
     final datePattern = RegExp(r'(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})');
-    
+
     // Keywords for identifying total
-    final totalKeywords = ['total', 'grand total', 'sub total', 'jumlah', 'amount'];
-    
+    final totalKeywords = [
+      'total',
+      'grand total',
+      'sub total',
+      'jumlah',
+      'amount',
+    ];
+
     for (int i = 0; i < lines.length; i++) {
       final line = lines[i].toLowerCase();
       final originalLine = lines[i];
 
       // Extract merchant name (usually first non-empty line)
-      if (merchantName == null && originalLine.length > 3 && !_isNumericLine(originalLine)) {
+      if (merchantName == null &&
+          originalLine.length > 3 &&
+          !_isNumericLine(originalLine)) {
         merchantName = originalLine;
       }
 
@@ -165,8 +180,10 @@ class OCRService {
       final lastSep = cleaned.lastIndexOf(hasComma ? ',' : '.');
       final frac = cleaned.substring(lastSep + 1);
       if (frac.length == 2) {
-        final withoutThousands = cleaned.substring(0, lastSep).replaceAll(RegExp(r'[.,]'), '');
-        return double.tryParse('$withoutThousands.${frac}');
+        final withoutThousands = cleaned
+            .substring(0, lastSep)
+            .replaceAll(RegExp(r'[.,]'), '');
+        return double.tryParse('$withoutThousands.$frac');
       }
     }
     final digits = cleaned.replaceAll(RegExp(r'[.,]'), '');

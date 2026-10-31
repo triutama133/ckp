@@ -62,7 +62,8 @@ class InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cardColor = color ?? Theme.of(context).primaryColor.withValues(alpha: 0.1);
+    final cardColor =
+        color ?? Theme.of(context).primaryColor.withValues(alpha: 0.1);
 
     return Card(
       color: cardColor,
@@ -88,15 +89,12 @@ class InfoCard extends StatelessWidget {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: color ?? Theme.of(context).primaryColor,
-                        ),
+                      fontWeight: FontWeight.bold,
+                      color: color ?? Theme.of(context).primaryColor,
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    message,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
+                  Text(message, style: Theme.of(context).textTheme.bodyMedium),
                 ],
               ),
             ),
@@ -152,8 +150,8 @@ class FeatureGuideSheet {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -203,16 +201,14 @@ class FeatureGuideSheet {
                             children: [
                               Text(
                                 step.title,
-                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 step.description,
-                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                      color: Colors.grey.shade700,
-                                    ),
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: Colors.grey.shade700),
                               ),
                             ],
                           ),
@@ -236,9 +232,5 @@ class GuideStep {
   final String description;
   final IconData? icon;
 
-  const GuideStep({
-    required this.title,
-    required this.description,
-    this.icon,
-  });
+  const GuideStep({required this.title, required this.description, this.icon});
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -20,12 +20,42 @@ class FastTextService {
     return '${dir.path}/fasttext_model.bin';
   }
 
+  // If the model isn't present in application documents dir, try copying a bundled asset
+  // placed at `assets/fasttext/rules.model` or `assets/fasttext/fasttext_model.bin`.
+  Future<void> _ensureModelFromAssets() async {
+    final p = await modelPath();
+    final f = File(p);
+    if (await f.exists()) return;
+
+    try {
+      // prefer rules.model asset
+      final List<String> assetCandidates = [
+        'assets/fasttext/rules.model',
+        'assets/fasttext/fasttext_model.bin',
+      ];
+
+      for (final asset in assetCandidates) {
+        try {
+          final data = await rootBundle.load(asset);
+          final bytes = data.buffer.asUint8List();
+          await f.writeAsBytes(bytes, flush: true);
+          return;
+        } catch (_) {
+          // asset not found — try next
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<bool> isModelPresent() async {
     final p = await modelPath();
     return File(p).exists();
   }
 
-  Future<void> downloadModel(String url, {Function(int, int)? onProgress}) async {
+  Future<void> downloadModel(
+    String url, {
+    Function(int, int)? onProgress,
+  }) async {
     final res = await http.Client().send(http.Request('GET', Uri.parse(url)));
     final total = res.contentLength ?? 0;
     final path = await modelPath();
@@ -49,6 +79,7 @@ class FastTextService {
   }
 
   Future<void> loadModel() async {
+    await _ensureModelFromAssets();
     final path = await modelPath();
     await _channel.invokeMethod('loadModel', {'path': path});
   }

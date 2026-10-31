@@ -1,0 +1,32 @@
+{
+  "name": "ckp_temp",
+  "version": "1.0.0",
+  "description": "Catatan Keuangan Pintar - Flutter app with realtime",
+  "type": "module",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "lib": "lib",
+    "test": "test"
+  },
+  "scripts": {
+    "start:worker": "node tools/realtime_outbox_worker.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/triutama133/ckp.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/triutama133/ckp/issues"
+  },
+  "homepage": "https://github.com/triutama133/ckp#readme",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.95.3",
+    "dotenv": "^17.3.1",
+    "prompts": "^2.4.2"
+  }
+}

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
-import 'package:catatan_keuangan_pintar/screens/login_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -10,7 +9,8 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
@@ -18,7 +18,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    
+
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
@@ -39,7 +39,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     );
 
     _animationController.forward();
-    
+
     _checkAuthState();
   }
 
@@ -50,25 +50,42 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   Future<void> _checkAuthState() async {
-    // Wait for animation to complete
-    await Future.delayed(const Duration(milliseconds: 2000));
+    try {
+      print('🔍 Starting auth state check...');
 
-    if (!mounted) return;
+      // Wait for animation to complete
+      await Future.delayed(const Duration(milliseconds: 2000));
 
-    // Check if user is logged in
-    final isLoggedIn = AuthService.instance.isLoggedIn;
+      if (!mounted) {
+        print('❌ Not mounted, returning');
+        return;
+      }
 
-    if (mounted) {
-      if (isLoggedIn) {
-        // User is logged in, go to home
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+      print('🔍 Checking if user is logged in...');
+      // Check if user is logged in
+      final isLoggedIn = AuthService.instance.isLoggedIn;
+      print('🔍 isLoggedIn: $isLoggedIn');
+
+      if (mounted) {
+        if (isLoggedIn) {
+          print('🔍 User is logged in, navigating to HomeScreen');
+          // User is logged in, go to home
+          context.go('/home');
+        } else {
+          print('🔍 User not logged in, navigating to LoginScreen');
+          // User not logged in, go to login
+          context.go('/login');
+        }
       } else {
-        // User not logged in, go to login
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
-        );
+        print('❌ Not mounted after auth check');
+      }
+    } catch (e, stackTrace) {
+      print('❌ Error in _checkAuthState: $e');
+      print('Stack trace: $stackTrace');
+
+      // Navigate to login on error
+      if (mounted) {
+        context.go('/login');
       }
     }
   }
@@ -151,7 +168,9 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                         height: 40,
                         child: CircularProgressIndicator(
                           strokeWidth: 3,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
                         ),
                       ),
                     ],

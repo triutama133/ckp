@@ -8,31 +8,53 @@ class VoiceService {
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isInitialized = false;
   bool _isListening = false;
+  String? _preferredLocaleId;
+  String? _lastInitError;
 
   bool get isListening => _isListening;
   bool get isInitialized => _isInitialized;
+  String? get lastInitError => _lastInitError;
 
   /// Initialize speech recognition
   Future<bool> initialize() async {
     if (_isInitialized) return true;
 
     try {
+      _lastInitError = null;
       // Request microphone permission
-      final status = await Permission.microphone.request();
-      if (!status.isGranted) {
-        print('Microphone permission denied');
+      final micStatus = await Permission.microphone.request();
+      final speechStatus = await Permission.speech.request();
+      if (!micStatus.isGranted || !speechStatus.isGranted) {
+        _lastInitError =
+            'Izin mikrofon/speech belum diberikan. Buka Settings > App > Microphone & Speech Recognition.';
+        print('Microphone/Speech permission denied');
         return false;
       }
 
       // Initialize speech to text
       _isInitialized = await _speech.initialize(
-        onError: (error) => print('Speech recognition error: $error'),
-        onStatus: (status) => print('Speech recognition status: $status'),
+        onError: (error) {
+          print('Speech recognition error: $error');
+          _isListening = false;
+        },
+        onStatus: (status) {
+          print('Speech recognition status: $status');
+          if (status == 'notListening' || status == 'done') {
+            _isListening = false;
+          }
+        },
       );
+      if (_isInitialized) {
+        _preferredLocaleId = await _resolvePreferredLocale();
+      } else {
+        _lastInitError =
+            'Speech recognition tidak tersedia di device ini saat ini.';
+      }
 
       return _isInitialized;
     } catch (e) {
       print('Error initializing speech recognition: $e');
+      _lastInitError = 'Gagal inisialisasi speech: $e';
       return false;
     }
   }
@@ -45,7 +67,9 @@ class VoiceService {
     if (!_isInitialized) {
       final initialized = await initialize();
       if (!initialized) {
-        throw Exception('Failed to initialize speech recognition');
+        throw Exception(
+          _lastInitError ?? 'Failed to initialize speech recognition',
+        );
       }
     }
 
@@ -55,10 +79,14 @@ class VoiceService {
     }
 
     try {
+      final localeId = _preferredLocaleId ?? await _resolvePreferredLocale();
       await _speech.listen(
         onResult: (result) {
           if (result.finalResult) {
-            onResult(result.recognizedWords);
+            final text = result.recognizedWords.trim();
+            if (text.isNotEmpty) {
+              onResult(text);
+            }
             _isListening = false;
           } else if (onPartialResult != null) {
             onPartialResult(result.recognizedWords);
@@ -66,12 +94,12 @@ class VoiceService {
         },
         listenFor: const Duration(seconds: 30),
         pauseFor: const Duration(seconds: 3),
-        localeId: 'id_ID', // Indonesian locale
+        localeId: localeId,
         onSoundLevelChange: null,
         listenOptions: stt.SpeechListenOptions(
           partialResults: onPartialResult != null,
           cancelOnError: true,
-          listenMode: stt.ListenMode.confirmation,
+          listenMode: stt.ListenMode.dictation,
         ),
       );
 
@@ -108,7 +136,9 @@ class VoiceService {
   }
 
   /// Quick voice to text conversion
-  Future<String?> listenOnce({Duration timeout = const Duration(seconds: 10)}) async {
+  Future<String?> listenOnce({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
     if (!_isInitialized) {
       final initialized = await initialize();
       if (!initialized) return null;
@@ -153,10 +183,30 @@ class VoiceService {
     return await _speech.initialize();
   }
 
+  Future<String?> _resolvePreferredLocale() async {
+    try {
+      final locales = await _speech.locales();
+      if (locales.isEmpty) return null;
+      for (final l in locales) {
+        if (l.localeId == 'id_ID') return l.localeId;
+      }
+      for (final l in locales) {
+        if (l.localeId.toLowerCase().startsWith('id')) return l.localeId;
+      }
+      return locales.first.localeId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Dispose resources
   void dispose() {
     if (_isListening) {
       _speech.stop();
     }
+  }
+
+  Future<bool> openSystemSettings() async {
+    return openAppSettings();
   }
 }

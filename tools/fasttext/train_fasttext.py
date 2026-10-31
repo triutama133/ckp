@@ -22,6 +22,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import shutil
 
 try:
     import fasttext
@@ -105,7 +106,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--db', help='Path to SQLite DB to extract labeled examples from')
     p.add_argument('--csv', help='Alternative: labeled CSV with header label,text')
+    p.add_argument('--input-file', help='Existing fastText-formatted training file (lines starting with __label__)')
     p.add_argument('--out', default='./models', help='Output directory for trained model')
+    p.add_argument('--deploy-to-assets', help='Optional: copy trained model to this assets dir (e.g. assets/fasttext)')
     p.add_argument('--epoch', type=int, default=8)
     p.add_argument('--lr', type=float, default=1.0)
     p.add_argument('--dim', type=int, default=128)
@@ -114,7 +117,16 @@ def main():
 
     tmpfile = os.path.join(tempfile.gettempdir(), 'fasttext_train.txt')
     count = 0
-    if args.db:
+    if args.input_file:
+        # Use provided fastText-formatted file directly
+        tmpfile = args.input_file
+        try:
+            with open(tmpfile, 'r', encoding='utf-8') as f:
+                count = sum(1 for _ in f)
+        except Exception as e:
+            print('Failed to read input file:', e, file=sys.stderr)
+            sys.exit(5)
+    elif args.db:
         print(f"Attempting to extract training data from DB: {args.db}")
         try:
             count = extract_from_db(args.db, tmpfile, max_examples=(args.max_examples or None))
@@ -134,6 +146,20 @@ def main():
 
     print(f"Extracted {count} examples, training...")
     model_path = train(tmpfile, args.out, epoch=args.epoch, lr=args.lr, dim=args.dim)
+
+    # Optionally deploy the trained model into the Flutter assets path
+    if getattr(args, 'deploy_to_assets', None):
+        assets_dir = args.deploy_to_assets if args.deploy_to_assets else os.path.join(os.getcwd(), 'assets', 'fasttext')
+        try:
+            os.makedirs(assets_dir, exist_ok=True)
+            dest_rules = os.path.join(assets_dir, 'rules.model')
+            dest_bin = os.path.join(assets_dir, 'fasttext_model.bin')
+            shutil.copyfile(model_path, dest_rules)
+            # also copy to a generic name
+            shutil.copyfile(model_path, dest_bin)
+            print(f"Deployed trained model to assets: {dest_rules}")
+        except Exception as e:
+            print("Failed to deploy model into assets:", e, file=sys.stderr)
     print("Done. Example inference:")
     try:
         import fasttext

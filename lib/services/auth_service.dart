@@ -1,6 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/sync_service.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 /// AuthService handles all authentication operations including
 /// email/password auth and Google Sign-In via Supabase
@@ -9,7 +12,7 @@ class AuthService {
   static final AuthService instance = AuthService._();
 
   final SupabaseClient _supabase = Supabase.instance.client;
-  
+
   // Initialize GoogleSignIn lazily to avoid web platform issues
   GoogleSignIn? _googleSignIn;
   GoogleSignIn get googleSignIn {
@@ -30,7 +33,9 @@ class AuthService {
   String? get userEmail => currentUser?.email;
 
   /// Get current user display name
-  String? get userName => currentUser?.userMetadata?['full_name'] ?? currentUser?.email?.split('@')[0];
+  String? get userName =>
+      currentUser?.userMetadata?['full_name'] ??
+      currentUser?.email?.split('@')[0];
 
   /// Listen to auth state changes
   Stream<AuthState> get authStateChanges => _supabase.auth.onAuthStateChange;
@@ -64,10 +69,7 @@ class AuthService {
   /// Resend email confirmation
   Future<void> resendEmailConfirmation(String email) async {
     try {
-      await _supabase.auth.resend(
-        type: OtpType.signup,
-        email: email,
-      );
+      await _supabase.auth.resend(type: OtpType.signup, email: email);
     } catch (e) {
       rethrow;
     }
@@ -79,15 +81,43 @@ class AuthService {
     required String password,
   }) async {
     try {
+      // Check if switching to a different user
+      final previousUserId = await getLocalUserId();
+
       final response = await _supabase.auth.signInWithPassword(
         email: email,
         password: password,
       );
 
       if (response.user != null) {
-        await _saveUserIdLocally(response.user!.id);
+        final newUserId = response.user!.id;
+
+        // CRITICAL: Clear local DB if switching to different user
+        if (previousUserId != null && previousUserId != newUserId) {
+          AppLogger.info(
+            '🔄 Detected user switch: $previousUserId -> $newUserId',
+          );
+          AppLogger.info('🗑️  Clearing local data from previous user...');
+          await DBService.instance.clearAllLocalData();
+          // CRITICAL: Reset lastSync when switching users to force full sync
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('sync_last_at');
+          AppLogger.info('🔄 Reset lastSync for full re-sync');
+        }
+
+        await _saveUserIdLocally(newUserId);
         // Ensure public.users row exists (in case signup happened before we added this)
-        await _ensureUserProfile(response.user!.id, email, null);
+        await _ensureUserProfile(newUserId, email, null);
+
+        // CRITICAL: Trigger sync immediately after login to fetch user data
+        AppLogger.info('🔄 Syncing user data from cloud...');
+        try {
+          await SyncService.instance.syncAll();
+          AppLogger.info('✅ Initial sync completed');
+        } catch (e) {
+          AppLogger.info('⚠️  Initial sync failed: $e');
+          // Don't block login if sync fails
+        }
       }
 
       return response;
@@ -99,6 +129,9 @@ class AuthService {
   /// Sign in with Google
   Future<AuthResponse?> signInWithGoogle() async {
     try {
+      // Check if switching to a different user
+      final previousUserId = await getLocalUserId();
+
       // Sign out first to ensure clean state
       await googleSignIn.signOut();
 
@@ -110,7 +143,8 @@ class AuthService {
       }
 
       // Get Google Auth tokens
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
       final String? idToken = googleAuth.idToken;
       final String? accessToken = googleAuth.accessToken;
 
@@ -126,13 +160,38 @@ class AuthService {
       );
 
       if (response.user != null) {
-        await _saveUserIdLocally(response.user!.id);
+        final newUserId = response.user!.id;
+
+        // CRITICAL: Clear local DB if switching to different user
+        if (previousUserId != null && previousUserId != newUserId) {
+          AppLogger.info(
+            '🔄 Detected user switch: $previousUserId -> $newUserId',
+          );
+          AppLogger.info('🗑️  Clearing local data from previous user...');
+          await DBService.instance.clearAllLocalData();
+          // CRITICAL: Reset lastSync when switching users to force full sync
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('sync_last_at');
+          AppLogger.info('🔄 Reset lastSync for full re-sync');
+        }
+
+        await _saveUserIdLocally(newUserId);
         // Ensure public.users row exists for Google sign-in too
         await _ensureUserProfile(
-          response.user!.id,
+          newUserId,
           response.user!.email,
           response.user!.userMetadata?['full_name'] as String?,
         );
+
+        // CRITICAL: Trigger sync immediately after login to fetch user data
+        AppLogger.info('🔄 Syncing user data from cloud...');
+        try {
+          await SyncService.instance.syncAll();
+          AppLogger.info('✅ Initial sync completed');
+        } catch (e) {
+          AppLogger.info('⚠️  Initial sync failed: $e');
+          // Don't block login if sync fails
+        }
       }
 
       return response;
@@ -146,13 +205,31 @@ class AuthService {
   /// Sign out
   Future<void> signOut() async {
     try {
+      // Attempt best-effort sync before signing out so local changes are pushed
+      try {
+        AppLogger.info('🔄 Attempting final sync before sign out...');
+        await SyncService.instance.syncAll().timeout(
+          const Duration(seconds: 8),
+        );
+        AppLogger.info('✅ Final sync completed');
+      } catch (syncErr) {
+        AppLogger.info('⚠️  Final sync failed (continuing sign out): $syncErr');
+      }
+
       // Sign out from Google if signed in via Google
       if (await googleSignIn.isSignedIn()) {
         await googleSignIn.signOut();
       }
-
       // Sign out from Supabase
       await _supabase.auth.signOut();
+
+      // CRITICAL: Clear all local data on logout
+      AppLogger.info('🗑️  Clearing all local data on logout...');
+      await DBService.instance.clearAllLocalData();
+
+      // Reset sync timestamp so re-login triggers a fresh full download
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('sync_last_at', 0);
 
       // Clear local storage
       await _clearUserIdLocally();
@@ -209,12 +286,16 @@ class AuthService {
       await prefs.setString('current_user_id', userId);
     } catch (e) {
       // Non-critical error, just log
-      print('Failed to save user ID locally: $e');
+      AppLogger.info('Failed to save user ID locally: $e');
     }
   }
 
   /// Ensure user profile row exists in public.users table
-  Future<void> _ensureUserProfile(String userId, String? email, String? fullName) async {
+  Future<void> _ensureUserProfile(
+    String userId,
+    String? email,
+    String? fullName,
+  ) async {
     try {
       // Upsert so it works for both new signups and existing users
       await _supabase.from('users').upsert({
@@ -225,7 +306,7 @@ class AuthService {
       }, onConflict: 'id');
     } catch (e) {
       // Non-critical: don't block auth flow
-      print('Failed to ensure user profile: $e');
+      AppLogger.info('Failed to ensure user profile: $e');
     }
   }
 
@@ -235,7 +316,7 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('current_user_id');
     } catch (e) {
-      print('Failed to clear user ID locally: $e');
+      AppLogger.info('Failed to clear user ID locally: $e');
     }
   }
 
@@ -256,7 +337,7 @@ class AuthService {
       // You need to implement this via Supabase Function or RPC call
       // For now, just sign out
       await signOut();
-      
+
       // TODO: Call Supabase function to delete user data
       // await _supabase.functions.invoke('delete-user');
     } catch (e) {
@@ -265,13 +346,36 @@ class AuthService {
   }
 
   /// Check if email is available (not already registered)
+  /// Update password using reset token (from email link)
+  Future<void> updatePasswordWithToken({
+    required String token,
+    required String newPassword,
+  }) async {
+    try {
+      // Verify the token and update password
+      final response = await _supabase.auth.verifyOTP(
+        token: token,
+        type: OtpType.recovery,
+      );
+
+      if (response.session == null) {
+        throw Exception('Token tidak valid atau kadaluarsa');
+      }
+
+      // Update the password with verified session
+      await _supabase.auth.updateUser(UserAttributes(password: newPassword));
+    } catch (e) {
+      rethrow;
+    }
+  }
+
   Future<bool> isEmailAvailable(String email) async {
     try {
       // This is a workaround - try to sign in with wrong password
       // If email doesn't exist, we'll get "Invalid login credentials"
       // If email exists, we'll get the same error but that's expected
       // A better way is to use Supabase Function
-      
+
       // For now, return true (let signup handle the error)
       return true;
     } catch (e) {

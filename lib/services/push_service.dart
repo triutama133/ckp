@@ -1,59 +1,238 @@
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'dart:async';
+import 'dart:convert';
 
 class PushService {
   PushService._();
   static final PushService instance = PushService._();
 
-  final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _local =
+      FlutterLocalNotificationsPlugin();
+  final AndroidNotificationChannel _channel = const AndroidNotificationChannel(
+    'push_notifications',
+    'Push Notifications',
+    description: 'Notifikasi push',
+    importance: Importance.high,
+  );
+  bool _initialized = false;
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<AuthState>? _authStateSub;
+  StreamSubscription<RemoteMessage>? _onMessageSub;
+  StreamSubscription<RemoteMessage>? _onMessageOpenedSub;
+  String? _lastKnownToken;
+
+  /// Callback for when user taps a notification. The map contains the data payload.
+  /// Typically includes 'group_id' for chat notifications.
+  void Function(Map<String, dynamic> data)? onNotificationTap;
 
   Future<void> initialize() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    if (_initialized) return;
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const iosSettings = DarwinInitializationSettings();
-    const settings = InitializationSettings(android: androidSettings, iOS: iosSettings);
-    await _local.initialize(settings);
+    const settings = InitializationSettings(
+      android: androidSettings,
+      iOS: iosSettings,
+    );
+    await _local.initialize(
+      settings,
+      onDidReceiveNotificationResponse: _onLocalNotificationTap,
+    );
+
+    await _local
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.createNotificationChannel(_channel);
 
     final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission();
+    await messaging.requestPermission(alert: true, badge: true, sound: true);
+    await FirebaseMessaging.instance
+        .setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
 
-    final token = await messaging.getToken();
-    if (token != null) {
-      await _registerToken(token);
+    await _syncCurrentToken();
+
+    _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((
+      token,
+    ) async {
+      _lastKnownToken = token;
+      await _registerTokenIfAuthenticated(token);
+    });
+
+    _onMessageSub?.cancel();
+    _onMessageSub = FirebaseMessaging.onMessage.listen((
+      RemoteMessage message,
+    ) async {
+      final title = message.notification?.title ?? 'Notifikasi';
+      final body =
+          message.notification?.body ?? message.data['body']?.toString() ?? '';
+      await _showLocal(title, body, data: message.data);
+    });
+
+    _onMessageOpenedSub?.cancel();
+    _onMessageOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen((
+      message,
+    ) {
+      debugPrint('🔔 Notification opened: ${message.messageId}');
+      _handleNotificationTap(message.data);
+    });
+
+    // Handle notification that launched the app from terminated state
+    final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+    if (initialMessage != null) {
+      debugPrint(
+        '🔔 App launched from notification: ${initialMessage.messageId}',
+      );
+      _handleNotificationTap(initialMessage.data);
     }
 
-    FirebaseMessaging.instance.onTokenRefresh.listen(_registerToken);
-
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
-      final title = message.notification?.title ?? 'Notifikasi';
-      final body = message.notification?.body ?? '';
-      await _showLocal(title, body);
+    _authStateSub?.cancel();
+    _authStateSub = Supabase.instance.client.auth.onAuthStateChange.listen((
+      state,
+    ) async {
+      if (state.session?.user != null) {
+        await _syncCurrentToken();
+      } else {
+        await _unregisterCurrentToken();
+      }
     });
+
+    _initialized = true;
   }
 
-  Future<void> _registerToken(String token) async {
+  void _handleNotificationTap(Map<String, dynamic> data) {
+    if (data.isEmpty) return;
+    debugPrint('🔔 Notification tap data: $data');
+    onNotificationTap?.call(data);
+  }
+
+  void _onLocalNotificationTap(NotificationResponse response) {
+    final payload = response.payload;
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final data = jsonDecode(payload) as Map<String, dynamic>;
+      _handleNotificationTap(data);
+    } catch (e) {
+      debugPrint('⚠️ Failed to parse notification payload: $e');
+    }
+  }
+
+  Future<void> _syncCurrentToken() async {
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null || token.isEmpty) return;
+    _lastKnownToken = token;
+    await _registerTokenIfAuthenticated(token);
+  }
+
+  Future<void> _registerTokenIfAuthenticated(String token) async {
+    final uid = AuthService.instance.userId;
+    if (uid.isEmpty || uid == 'local_user') return;
+    await _registerToken(uid, token);
+  }
+
+  Future<void> _registerToken(String userId, String token) async {
     try {
       await Supabase.instance.client.from('device_tokens').upsert({
-        'id': '${AuthService.instance.userId}_${token.substring(0, 8)}',
-        'user_id': AuthService.instance.userId,
+        'id': '${userId}_${token.substring(0, 8)}',
+        'user_id': userId,
         'token': token,
         'platform': 'mobile',
-        'updated_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
+      debugPrint('📲 FCM token registered for user=$userId');
     } catch (_) {}
   }
 
-  Future<void> _showLocal(String title, String body) async {
-    const androidDetails = AndroidNotificationDetails(
-      'push_notifications',
-      'Push Notifications',
-      channelDescription: 'Notifikasi push',
+  Future<void> _unregisterCurrentToken() async {
+    final token = _lastKnownToken;
+    if (token == null || token.isEmpty) return;
+    try {
+      await Supabase.instance.client
+          .from('device_tokens')
+          .delete()
+          .eq('token', token);
+    } catch (_) {}
+  }
+
+  Future<void> sendPushToUser({
+    required String userId,
+    required String title,
+    required String body,
+  }) async {
+    try {
+      if (userId.isEmpty || title.isEmpty || body.isEmpty) return;
+
+      // Ensure the access token is still valid before invoking Edge Function
+      final session = Supabase.instance.client.auth.currentSession;
+      if (session == null) {
+        debugPrint('⚠️ send_push skipped: no active session');
+        return;
+      }
+      if (session.isExpired) {
+        debugPrint('🔄 send_push: refreshing expired session…');
+        await Supabase.instance.client.auth.refreshSession();
+      }
+
+      final res = await Supabase.instance.client.functions.invoke(
+        'send_push',
+        method: HttpMethod.post,
+        body: {'user_id': userId, 'title': title, 'body': body},
+      );
+      debugPrint(
+        '📤 send_push ok user=$userId status=${res.status} data=${res.data}',
+      );
+    } on FunctionException catch (e) {
+      debugPrint(
+        '❌ send_push FunctionException user=$userId status=${e.status} details=${e.details}',
+      );
+    } catch (e) {
+      debugPrint('❌ send_push unexpected user=$userId err=$e');
+    }
+  }
+
+  Future<void> sendPushToUsers(List<Map<String, dynamic>> notifications) async {
+    for (final n in notifications) {
+      final uid = n['user_id']?.toString();
+      final title = n['title']?.toString();
+      final body = n['body']?.toString();
+      if (uid == null || title == null || body == null) continue;
+      await sendPushToUser(userId: uid, title: title, body: body);
+    }
+  }
+
+  Future<void> _showLocal(
+    String title,
+    String body, {
+    Map<String, dynamic>? data,
+  }) async {
+    final androidDetails = AndroidNotificationDetails(
+      _channel.id,
+      _channel.name,
+      channelDescription: _channel.description,
       importance: Importance.high,
       priority: Priority.high,
     );
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
-    await _local.show(DateTime.now().millisecondsSinceEpoch ~/ 1000, title, body, details);
+    final details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
+    await _local.show(
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      title,
+      body,
+      details,
+      payload: data != null ? jsonEncode(data) : null,
+    );
   }
 }

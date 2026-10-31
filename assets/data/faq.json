@@ -1,0 +1,34 @@
+{
+  "faqs": [
+    {
+      "id": "budgeting_personal",
+      "keywords": ["anggaran", "budget", "tabungan", "menabung", "budgeting"],
+      "question": "Bagaimana cara membuat anggaran pribadi yang efektif?",
+      "answer": "Mulai dengan mencatat seluruh pendapatan dan pengeluaran selama sebulan. Kategorikan pengeluaran (wajib, hemat, rekreasi). Tetapkan target tabungan (mis. 20% pendapatan). Gunakan aturan 50/30/20 sebagai panduan: 50% kebutuhan, 30% keinginan, 20% tabungan/investasi. Tinjau tiap bulan dan sesuaikan jika perlu."
+    },
+    {
+      "id": "emergency_fund",
+      "keywords": ["dana darurat", "emergency fund", "darurat"],
+      "question": "Berapa besar dana darurat yang sebaiknya dimiliki?",
+      "answer": "Idealnya simpan 3–6 bulan biaya hidup untuk personal. Untuk keluarga atau usaha kecil, target 6–12 bulan lebih aman. Mulai dari target kecil dan bangun konsisten tiap bulan."
+    },
+    {
+      "id": "family_budget",
+      "keywords": ["anggaran keluarga", "budget keluarga", "keluarga"],
+      "question": "Bagaimana membuat anggaran keluarga?",
+      "answer": "Satukan seluruh pendapatan keluarga, lalu prioritaskan pengeluaran rumah tangga (sewa/kpr, listrik, makanan, pendidikan). Alokasikan tabungan masa depan dan dana darurat. Libatkan anggota keluarga untuk komitmen pengeluaran. Gunakan kategori dan target bulanan."
+    },
+    {
+      "id": "business_cashflow",
+      "keywords": ["arus kas", "cashflow", "usaha", "bisnis"],
+      "question": "Bagaimana mengelola arus kas usaha kecil?",
+      "answer": "Pantau arus kas masuk dan keluar harian/mingguan. Pisahkan rekening bisnis dan pribadi. Prioritaskan pembayaran pemasok yang mendukung produksi dan jaga buffer kas minimal 1–2 minggu operasional. Buat perencanaan kas untuk 3 bulan ke depan."
+    },
+    {
+      "id": "debt_priority",
+      "keywords": ["hutang", "kartu kredit", "utang"],
+      "question": "Bagaimana prioritas pembayaran hutang?",
+      "answer": "Prioritaskan hutang berbunga tinggi (kartu kredit). Pertimbangkan metode snowball (bayar kecil dulu) atau avalanche (bayar bunga terbesar dulu). Jangan ambil hutang baru kecuali untuk investasi produktif."
+    }
+  ]
+}

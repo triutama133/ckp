@@ -1,627 +1,359 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/models/models.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/push_service.dart';
 
-// Models
-class Message {
-  final String id;
-  final String text;
-  final DateTime createdAt;
-  final TransactionModel? parsedTransaction;
-  final bool isSystem;
-  final String? groupId;
-
-  Message({required this.id, required this.text, required this.createdAt, this.parsedTransaction, this.isSystem = false, this.groupId});
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'text': text,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'isSystem': isSystem ? 1 : 0,
-      'groupId': groupId,
-    };
-  }
-
-  static Message fromMap(Map<String, Object?> map, {TransactionModel? tx}) {
-    return Message(
-      id: map['id'] as String,
-      text: map['text'] as String,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int),
-      parsedTransaction: tx,
-      isSystem: (map['isSystem'] as int?) == 1,
-      groupId: map['groupId'] as String?,
-    );
-  }
-}
-
-class TransactionModel {
-  final String id;
-  final String? messageId;
-  final double amount;
-  final String currency;
-  final String? category;
-  final String? description;
-  final DateTime date;
-  final DateTime createdAt;
-  final bool isIncome;
-  final String? type; // 'income' | 'expense' | 'saving' | 'investment'
-  final String? accountId; // linked account ID
-  final String? goalId; // linked goal ID (untuk saving/investment)
-  final String? imageUrl; // foto struk hasil OCR
-  final String? voiceUrl; // voice note URL
-  final String scope; // 'personal' | 'shared'
-  final String? groupId; // optional group id for shared transactions
-
-  TransactionModel({
-    required this.id,
-    this.messageId,
-    required this.amount,
-    required this.currency,
-    this.category,
-    this.description,
-    required this.date,
-    required this.createdAt,
-    this.isIncome = false,
-    this.type,
-    this.scope = 'personal',
-    this.groupId,
-    this.accountId,
-    this.goalId,
-    this.imageUrl,
-    this.voiceUrl,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'messageId': messageId,
-      'amount': amount,
-      'currency': currency,
-      'category': category,
-      'description': description,
-      'date': date.millisecondsSinceEpoch,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'isIncome': isIncome ? 1 : 0,
-      'type': type,
-      'accountId': accountId,
-      'goalId': goalId,
-      'imageUrl': imageUrl,
-      'voiceUrl': voiceUrl,
-      'scope': scope,
-      'groupId': groupId,
-    };
-  }
-
-  static TransactionModel fromMap(Map<String, Object?> map) {
-    return TransactionModel(
-      id: map['id'] as String,
-      messageId: map['messageId'] as String?,
-      amount: (map['amount'] as num).toDouble(),
-      currency: map['currency'] as String,
-      category: map['category'] as String?,
-      description: map['description'] as String?,
-      date: DateTime.fromMillisecondsSinceEpoch(map['date'] as int),
-      createdAt: DateTime.fromMillisecondsSinceEpoch(map['createdAt'] as int),
-      isIncome: (map['isIncome'] as int?) == 1,
-      type: map['type'] as String?,
-      accountId: map['accountId'] as String?,
-      goalId: map['goalId'] as String?,
-      imageUrl: map['imageUrl'] as String?,
-      voiceUrl: map['voiceUrl'] as String?,
-      scope: (map['scope'] as String?) ?? 'personal',
-      groupId: (map['groupId'] as String?) ,
-    );
-  }
-}
-
-// Category model for user-manageable categories
-class Category {
-  final String id;
-  final String name;
-  final String type; // 'income'|'expense'|'saving'|'investment'
-  final String keywords; // comma-separated keywords
-  final String? accountId; // Optional: link category to specific account/wallet (null = global)
-  final DateTime createdAt;
-
-  Category({required this.id, required this.name, required this.type, this.keywords = '', this.accountId, required this.createdAt});
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'type': type,
-      'keywords': keywords,
-      'accountId': accountId,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-    };
-  }
-
-  static Category fromMap(Map<String, Object?> m) {
-    return Category(
-      id: m['id'] as String,
-      name: m['name'] as String,
-      type: m['type'] as String,
-      keywords: (m['keywords'] as String?) ?? '',
-      accountId: m['accountId'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-    );
-  }
-}
-
-// Account model untuk sumber dana (Bank, Cash, E-Wallet, dll)
-class Account {
-  final String id;
-  final String name;
-  final String type; // 'bank'|'cash'|'ewallet'|'credit_card'
-  final String? icon; // nama icon atau emoji
-  final double balance;
-  final String? color; // hex color
-  final DateTime createdAt;
-  final DateTime? deletedAt;
-  final String scope; // 'personal'|'shared'
-  final String? groupId; // for group accounts
-
-  Account({
-    required this.id,
-    required this.name,
-    required this.type,
-    this.icon,
-    this.balance = 0.0,
-    this.color,
-    required this.createdAt,
-    this.deletedAt,
-    this.scope = 'personal',
-    this.groupId,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'type': type,
-      'icon': icon,
-      'balance': balance,
-      'color': color,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'deletedAt': deletedAt?.millisecondsSinceEpoch,
-      'scope': scope,
-      'groupId': groupId,
-    };
-  }
-
-  static Account fromMap(Map<String, Object?> m) {
-    return Account(
-      id: m['id'] as String,
-      name: m['name'] as String,
-      type: m['type'] as String,
-      icon: m['icon'] as String?,
-      balance: (m['balance'] as num?)?.toDouble() ?? 0.0,
-      color: m['color'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      deletedAt: m['deletedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['deletedAt'] as int) : null,
-      scope: (m['scope'] as String?) ?? 'personal',
-      groupId: m['groupId'] as String?,
-    );
-  }
-
-  Account copyWith({double? balance}) {
-    return Account(
-      id: id,
-      name: name,
-      type: type,
-      icon: icon,
-      balance: balance ?? this.balance,
-      color: color,
-      createdAt: createdAt,
-      deletedAt: deletedAt,
-      scope: scope,
-      groupId: groupId,
-    );
-  }
-}
-
-// Goal/Target model untuk target tabungan
-class Goal {
-  final String id;
-  final String name;
-  final String? description;
-  final double targetAmount;
-  final double currentAmount;
-  final DateTime? targetDate;
-  final String? icon;
-  final String? color;
-  final DateTime createdAt;
-  final DateTime? completedAt;
-  final bool isActive;
-  final String scope; // 'personal' | 'group'
-  final String? groupId; // when scope is group
-
-  Goal({
-    required this.id,
-    required this.name,
-    this.description,
-    required this.targetAmount,
-    this.currentAmount = 0.0,
-    this.targetDate,
-    this.icon,
-    this.color,
-    required this.createdAt,
-    this.completedAt,
-    this.isActive = true,
-    this.scope = 'personal',
-    this.groupId,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'description': description,
-      'targetAmount': targetAmount,
-      'currentAmount': currentAmount,
-      'targetDate': targetDate?.millisecondsSinceEpoch,
-      'icon': icon,
-      'color': color,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'completedAt': completedAt?.millisecondsSinceEpoch,
-      'isActive': isActive ? 1 : 0,
-      'scope': scope,
-      'groupId': groupId,
-    };
-  }
-
-  static Goal fromMap(Map<String, Object?> m) {
-    return Goal(
-      id: m['id'] as String,
-      name: m['name'] as String,
-      description: m['description'] as String?,
-      targetAmount: (m['targetAmount'] as num).toDouble(),
-      currentAmount: (m['currentAmount'] as num?)?.toDouble() ?? 0.0,
-      targetDate: m['targetDate'] != null ? DateTime.fromMillisecondsSinceEpoch(m['targetDate'] as int) : null,
-      icon: m['icon'] as String?,
-      color: m['color'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      completedAt: m['completedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['completedAt'] as int) : null,
-      isActive: (m['isActive'] as int?) == 1,
-      scope: (m['scope'] as String?) ?? 'personal',
-      groupId: m['groupId'] as String?,
-    );
-  }
-
-  double get progressPercentage => targetAmount > 0 ? (currentAmount / targetAmount * 100).clamp(0, 100) : 0;
-  
-  Goal copyWith({double? currentAmount, DateTime? completedAt, bool? isActive, String? scope, String? groupId}) {
-    return Goal(
-      id: id,
-      name: name,
-      description: description,
-      targetAmount: targetAmount,
-      currentAmount: currentAmount ?? this.currentAmount,
-      targetDate: targetDate,
-      icon: icon,
-      color: color,
-      createdAt: createdAt,
-      completedAt: completedAt ?? this.completedAt,
-      isActive: isActive ?? this.isActive,
-      scope: scope ?? this.scope,
-      groupId: groupId ?? this.groupId,
-    );
-  }
-}
-
-// Group untuk kolaborasi keluarga/tim
-class Group {
-  final String id;
-  final String name;
-  final String? description;
-  final String? icon;
-  final DateTime createdAt;
-  final String createdBy;
-
-  Group({
-    required this.id,
-    required this.name,
-    this.description,
-    this.icon,
-    required this.createdAt,
-    required this.createdBy,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'description': description,
-      'icon': icon,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'createdBy': createdBy,
-    };
-  }
-
-  static Group fromMap(Map<String, Object?> m) {
-    return Group(
-      id: m['id'] as String,
-      name: m['name'] as String,
-      description: m['description'] as String?,
-      icon: m['icon'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      createdBy: m['createdBy'] as String,
-    );
-  }
-}
-
-// Group member model: tracks membership, role, and status
-class GroupMember {
-  final String id;
-  final String groupId;
-  final String userId;
-  final String? email;
-  final String role; // 'owner'|'admin'|'member'
-  final String status; // 'invited'|'accepted'|'left'
-  final DateTime? joinedAt;
-
-  GroupMember({required this.id, required this.groupId, required this.userId, this.email, this.role = 'member', this.status = 'invited', this.joinedAt});
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'groupId': groupId,
-      'userId': userId,
-      'email': email,
-      'role': role,
-      'status': status,
-      'joinedAt': joinedAt?.millisecondsSinceEpoch,
-    };
-  }
-
-  static GroupMember fromMap(Map<String, Object?> m) {
-    return GroupMember(
-      id: m['id'] as String,
-      groupId: m['groupId'] as String,
-      userId: m['userId'] as String,
-      email: m['email'] as String?,
-      role: (m['role'] as String?) ?? 'member',
-      status: (m['status'] as String?) ?? 'invited',
-      joinedAt: m['joinedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['joinedAt'] as int) : null,
-    );
-  }
-}
-
-// Invite token model for group invitations
-class GroupInvite {
-  final String id;
-  final String groupId;
-  final String token;
-  final String createdBy;
-  final DateTime createdAt;
-  final DateTime? expiresAt;
-  final DateTime? usedAt;
-
-  GroupInvite({required this.id, required this.groupId, required this.token, required this.createdBy, required this.createdAt, this.expiresAt, this.usedAt});
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'groupId': groupId,
-      'token': token,
-      'createdBy': createdBy,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'expiresAt': expiresAt?.millisecondsSinceEpoch,
-      'usedAt': usedAt?.millisecondsSinceEpoch,
-    };
-  }
-
-  static GroupInvite fromMap(Map<String, Object?> m) {
-    return GroupInvite(
-      id: m['id'] as String,
-      groupId: m['groupId'] as String,
-      token: m['token'] as String,
-      createdBy: m['createdBy'] as String,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      expiresAt: m['expiresAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['expiresAt'] as int) : null,
-      usedAt: m['usedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['usedAt'] as int) : null,
-    );
-  }
-}
-
-// Gold savings models
-class GoldType {
-  final String id;
-  final String name;
-  final double pricePerGram;
-  final String currency;
-  final DateTime createdAt;
-  final DateTime? updatedAt;
-  final String? userId;
-  final String scope; // 'personal'|'group'
-  final String? groupId;
-  final DateTime? deletedAt;
-
-  GoldType({
-    required this.id,
-    required this.name,
-    required this.pricePerGram,
-    this.currency = 'IDR',
-    required this.createdAt,
-    this.updatedAt,
-    this.userId,
-    this.scope = 'personal',
-    this.groupId,
-    this.deletedAt,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'name': name,
-      'pricePerGram': pricePerGram,
-      'currency': currency,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'updatedAt': updatedAt?.millisecondsSinceEpoch,
-      'userId': userId,
-      'scope': scope,
-      'groupId': groupId,
-      'deletedAt': deletedAt?.millisecondsSinceEpoch,
-    };
-  }
-
-  static GoldType fromMap(Map<String, Object?> m) {
-    return GoldType(
-      id: m['id'] as String,
-      name: m['name'] as String,
-      pricePerGram: (m['pricePerGram'] as num?)?.toDouble() ?? 0.0,
-      currency: (m['currency'] as String?) ?? 'IDR',
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      updatedAt: m['updatedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['updatedAt'] as int) : null,
-      userId: m['userId'] as String?,
-      scope: (m['scope'] as String?) ?? 'personal',
-      groupId: m['groupId'] as String?,
-      deletedAt: m['deletedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['deletedAt'] as int) : null,
-    );
-  }
-}
-
-class GoldHolding {
-  final String id;
-  final String typeId;
-  final double grams;
-  final double? purchasePrice; // Average purchase price per gram
-  final DateTime createdAt;
-  final DateTime? updatedAt;
-  final String? userId;
-  final String scope; // 'personal'|'group'
-  final String? groupId;
-  final DateTime? deletedAt;
-
-  GoldHolding({
-    required this.id,
-    required this.typeId,
-    required this.grams,
-    this.purchasePrice,
-    required this.createdAt,
-    this.updatedAt,
-    this.userId,
-    this.scope = 'personal',
-    this.groupId,
-    this.deletedAt,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'typeId': typeId,
-      'grams': grams,
-      'purchasePrice': purchasePrice,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'updatedAt': updatedAt?.millisecondsSinceEpoch,
-      'userId': userId,
-      'scope': scope,
-      'groupId': groupId,
-      'deletedAt': deletedAt?.millisecondsSinceEpoch,
-    };
-  }
-
-  static GoldHolding fromMap(Map<String, Object?> m) {
-    return GoldHolding(
-      id: m['id'] as String,
-      typeId: m['typeId'] as String,
-      grams: (m['grams'] as num?)?.toDouble() ?? 0.0,
-      purchasePrice: (m['purchasePrice'] as num?)?.toDouble(),
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      updatedAt: m['updatedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['updatedAt'] as int) : null,
-      userId: m['userId'] as String?,
-      scope: (m['scope'] as String?) ?? 'personal',
-      groupId: m['groupId'] as String?,
-      deletedAt: m['deletedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['deletedAt'] as int) : null,
-    );
-  }
-}
-
-class GoldTransaction {
-  final String id;
-  final String typeId;
-  final String txType; // buy/sell/installment
-  final String mode; // physical/digital/installment
-  final double grams;
-  final double pricePerGram;
-  final double totalValue;
-  final DateTime date;
-  final String? note;
-  final DateTime createdAt;
-  final DateTime? updatedAt;
-  final String? userId;
-  final String scope; // 'personal'|'group'
-  final String? groupId;
-  final DateTime? deletedAt;
-
-  GoldTransaction({
-    required this.id,
-    required this.typeId,
-    required this.txType,
-    required this.mode,
-    required this.grams,
-    required this.pricePerGram,
-    required this.totalValue,
-    required this.date,
-    this.note,
-    required this.createdAt,
-    this.updatedAt,
-    this.userId,
-    this.scope = 'personal',
-    this.groupId,
-    this.deletedAt,
-  });
-
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'typeId': typeId,
-      'txType': txType,
-      'mode': mode,
-      'grams': grams,
-      'pricePerGram': pricePerGram,
-      'totalValue': totalValue,
-      'date': date.millisecondsSinceEpoch,
-      'note': note,
-      'createdAt': createdAt.millisecondsSinceEpoch,
-      'updatedAt': updatedAt?.millisecondsSinceEpoch,
-      'userId': userId,
-      'scope': scope,
-      'groupId': groupId,
-      'deletedAt': deletedAt?.millisecondsSinceEpoch,
-    };
-  }
-
-  static GoldTransaction fromMap(Map<String, Object?> m) {
-    return GoldTransaction(
-      id: m['id'] as String,
-      typeId: m['typeId'] as String,
-      txType: (m['txType'] as String?) ?? 'buy',
-      mode: (m['mode'] as String?) ?? 'physical',
-      grams: (m['grams'] as num?)?.toDouble() ?? 0.0,
-      pricePerGram: (m['pricePerGram'] as num?)?.toDouble() ?? 0.0,
-      totalValue: (m['totalValue'] as num?)?.toDouble() ?? 0.0,
-      date: DateTime.fromMillisecondsSinceEpoch(m['date'] as int),
-      note: m['note'] as String?,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
-      updatedAt: m['updatedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['updatedAt'] as int) : null,
-      userId: m['userId'] as String?,
-      scope: (m['scope'] as String?) ?? 'personal',
-      groupId: m['groupId'] as String?,
-      deletedAt: m['deletedAt'] != null ? DateTime.fromMillisecondsSinceEpoch(m['deletedAt'] as int) : null,
-    );
-  }
-}
+// Re-export models so existing imports still work
+export 'package:catatan_keuangan_pintar/models/models.dart';
 
 class DBService {
   DBService._privateConstructor();
   static final DBService instance = DBService._privateConstructor();
+  static const String virtualUnassignedAccountId = 'virtual_unassigned';
 
   Database? _db;
+  final SupabaseClient _supabase = Supabase.instance.client;
+  static const int _sqliteBusyRetryAttempts = 4;
+  static const Duration _sqliteBusyRetryDelay = Duration(milliseconds: 150);
+
+  bool isVirtualUnassignedAccountId(String id) {
+    return id == virtualUnassignedAccountId ||
+        id.startsWith('$virtualUnassignedAccountId:');
+  }
+
+  String _virtualUnassignedAccountIdFor(String? groupId) {
+    if (groupId == null || groupId.isEmpty) return virtualUnassignedAccountId;
+    return '$virtualUnassignedAccountId:$groupId';
+  }
+
+  String? _normalizeRemoteAccountId(String? accountId) {
+    if (accountId == null || accountId.isEmpty) return null;
+    if (accountId.startsWith('saving_')) return null;
+    if (isVirtualUnassignedAccountId(accountId)) return null;
+    return accountId;
+  }
+
+  Future<double> getUnassignedBalance({String? groupId}) async {
+    final db = await database;
+    String where = 'deletedAt IS NULL AND accountId IS NULL AND goalId IS NULL';
+    final args = <Object?>[];
+    if (groupId == null || groupId.isEmpty) {
+      where += ' AND groupId IS NULL';
+    } else {
+      where += ' AND groupId = ?';
+      args.add(groupId);
+    }
+
+    // Exclude internal helper rows that should not represent wallet balance.
+    where += " AND NOT (type = 'transfer_in' AND isIncome = 0)";
+
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(SUM(
+        CASE WHEN isIncome = 1 THEN amount ELSE -amount END
+      ), 0) AS total
+      FROM transactions
+      WHERE $where
+      ''', args);
+    return ((rows.first['total'] as num?) ?? 0).toDouble();
+  }
+
+  Future<Account> getVirtualUnassignedAccount({String? groupId}) async {
+    final balance = await getUnassignedBalance(groupId: groupId);
+    return Account(
+      id: _virtualUnassignedAccountIdFor(groupId),
+      name: 'Belum Dialokasikan',
+      type: 'virtual',
+      icon: '🧩',
+      balance: balance,
+      color: '#6B7280',
+      createdAt: DateTime.now(),
+      scope: groupId == null ? 'personal' : 'group',
+      groupId: groupId,
+    );
+  }
+
+  Future<void> _notifyGroupMembers({
+    required String groupId,
+    required String title,
+    required String body,
+    required String type,
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      final actorId = AuthService.instance.userId;
+      if (groupId.isEmpty || actorId.isEmpty || actorId == 'local_user') {
+        return;
+      }
+
+      final members = await _supabase
+          .from('group_members')
+          .select('user_id')
+          .eq('group_id', groupId)
+          .eq('status', 'accepted')
+          .timeout(const Duration(seconds: 2));
+      if (members is! List || members.isEmpty) return;
+
+      final now = DateTime.now().toIso8601String();
+      final rows = <Map<String, dynamic>>[];
+      for (final m in members) {
+        final uid = (m as Map)['user_id']?.toString();
+        if (uid == null || uid.isEmpty || uid == actorId) continue;
+        rows.add({
+          'id':
+              'notif_${DateTime.now().millisecondsSinceEpoch}_${uid}_${const Uuid().v4().substring(0, 8)}',
+          'user_id': uid,
+          'title': title,
+          'body': body,
+          'type': type,
+          'data': {'group_id': groupId, 'actor_id': actorId, ...?data},
+          'is_read': false,
+          'created_at': now,
+        });
+      }
+      if (rows.isNotEmpty) {
+        try {
+          await _supabase
+              .from('notifications')
+              .insert(rows)
+              .timeout(const Duration(seconds: 2));
+        } catch (e) {
+          print(
+            '⚠️ Notification insert failed group=$groupId type=$type err=$e',
+          );
+        }
+        // Push delivery is best-effort and must never block the main data write path.
+        unawaited(
+          PushService.instance
+              .sendPushToUsers(rows)
+              .timeout(const Duration(seconds: 3), onTimeout: () {}),
+        );
+      }
+    } catch (e) {
+      print('⚠️ Notify group members failed group=$groupId type=$type err=$e');
+      // best effort only; data operation should not fail because notification fails
+    }
+  }
+
+  Future<void> _upsertRemoteGroupAccount(
+    Account account, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = account.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('accounts').upsert({
+        'id': account.id,
+        'name': account.name,
+        'type': account.type,
+        'icon': account.icon,
+        'balance': account.balance,
+        'color': account.color,
+        'created_at': account.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'scope': account.scope,
+        'group_id': groupId,
+        'user_id': AuthService.instance.userId,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _upsertRemoteGroupGoal(
+    Goal goal, {
+    int? deletedAtMs,
+    bool? isActiveOverride,
+  }) async {
+    final groupId = goal.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('goals').upsert({
+        'id': goal.id,
+        'name': goal.name,
+        'description': goal.description,
+        'target_amount': goal.targetAmount,
+        'current_amount': goal.currentAmount,
+        'target_date': goal.targetDate?.toIso8601String(),
+        'icon': goal.icon,
+        'color': goal.color,
+        'created_at': goal.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'is_active': isActiveOverride ?? goal.isActive,
+        'scope': goal.scope,
+        'group_id': groupId,
+        'user_id': AuthService.instance.userId,
+        'account_id': goal.accountId,
+        'completed_at': goal.completedAt?.toIso8601String(),
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _upsertRemoteGroupTransaction(
+    TransactionModel tx, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = tx.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+
+    // TEMPORARY: Skip remote sync if RLS not configured yet
+    // TODO: Remove this after running FIX_CORE_TABLES_RLS.sql in Supabase
+    const skipRemoteSync = true;
+    if (skipRemoteSync) {
+      debugPrint(
+        '⏭️ [DBService] Skipping remote sync for group transaction (RLS not ready)',
+      );
+      return;
+    }
+
+    try {
+      debugPrint(
+        '🔄 [DBService] Upserting transaction ${tx.id} to Supabase for group $groupId',
+      );
+
+      final payload = {
+        'id': tx.id,
+        'message_id': tx.messageId,
+        'amount': tx.amount,
+        'currency': tx.currency,
+        'category': tx.category,
+        'description': tx.description,
+        'date': tx.date.toIso8601String(),
+        'created_at': tx.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'is_income': tx.isIncome,
+        'type': tx.type,
+        'scope': tx.scope,
+        'group_id': groupId,
+        'account_id': _normalizeRemoteAccountId(tx.accountId),
+        'goal_id': tx.goalId,
+        'image_url': tx.imageUrl,
+        'voice_url': tx.voiceUrl,
+        'user_id': AuthService.instance.userId,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      };
+
+      debugPrint('📦 [DBService] Payload: $payload');
+
+      final response = await _supabase
+          .from('transactions')
+          .upsert(payload)
+          .select()
+          .timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              debugPrint(
+                '⚠️ [DBService] Supabase upsert timeout for transaction ${tx.id}',
+              );
+              throw TimeoutException('Supabase upsert timeout');
+            },
+          );
+
+      debugPrint(
+        '✅ [DBService] Transaction ${tx.id} upserted to Supabase: $response',
+      );
+    } catch (e, stackTrace) {
+      debugPrint('❌ [DBService] Failed to upsert transaction to Supabase: $e');
+      debugPrint('Stack trace: $stackTrace');
+      // Silently fail - local transaction is already saved
+    }
+  }
+
+  Future<void> _upsertRemoteGroupGoldType(
+    GoldType type, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = type.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('gold_types').upsert({
+        'id': type.id,
+        'name': type.name,
+        'price_per_gram': type.pricePerGram,
+        'currency': type.currency,
+        'created_at': type.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'user_id': type.userId ?? AuthService.instance.userId,
+        'scope': type.scope,
+        'group_id': groupId,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _upsertRemoteGroupGoldHolding(
+    GoldHolding holding, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = holding.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('gold_holdings').upsert({
+        'id': holding.id,
+        'type_id': holding.typeId,
+        'grams': holding.grams,
+        'purchase_price': holding.purchasePrice,
+        'created_at': holding.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'user_id': holding.userId ?? AuthService.instance.userId,
+        'scope': holding.scope,
+        'group_id': groupId,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _upsertRemoteGroupGoldTransaction(
+    GoldTransaction tx, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = tx.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('gold_transactions').upsert({
+        'id': tx.id,
+        'type_id': tx.typeId,
+        'tx_type': tx.txType,
+        'mode': tx.mode,
+        'grams': tx.grams,
+        'price_per_gram': tx.pricePerGram,
+        'total_value': tx.totalValue,
+        'date': tx.date.toIso8601String(),
+        'note': tx.note,
+        'created_at': tx.createdAt.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+        'user_id': tx.userId ?? AuthService.instance.userId,
+        'scope': tx.scope,
+        'group_id': groupId,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toIso8601String(),
+      });
+    } catch (_) {}
+  }
 
   Future<Database> get database async {
     if (_db != null) return _db!;
@@ -635,7 +367,12 @@ class DBService {
 
     return openDatabase(
       path,
-      version: 19, // Latest: v19 adds accountId to categories for wallet-specific categories
+      version: 23, // v23 adds accountId to goals for linking goals to accounts
+      onConfigure: (db) async {
+        // Improve write concurrency and reduce "database is locked" stalls.
+        await db.rawQuery('PRAGMA journal_mode=WAL;');
+        await db.rawQuery('PRAGMA busy_timeout=8000;');
+      },
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE messages (
@@ -675,7 +412,7 @@ class DBService {
             groupId TEXT
           )
         ''');
-        
+
         // categories table for user-managed categories
         await db.execute('''
           CREATE TABLE IF NOT EXISTS categories (
@@ -683,6 +420,8 @@ class DBService {
             name TEXT,
             type TEXT,
             keywords TEXT,
+            scope TEXT DEFAULT 'personal',
+            groupId TEXT,
             createdAt INTEGER,
             updatedAt INTEGER,
             version INTEGER DEFAULT 1,
@@ -729,6 +468,7 @@ class DBService {
             isActive INTEGER DEFAULT 1,
             scope TEXT DEFAULT 'personal',
             groupId TEXT,
+            accountId TEXT,
             deletedAt INTEGER
           )
         ''');
@@ -790,6 +530,8 @@ class DBService {
             updatedAt INTEGER,
             version INTEGER DEFAULT 1,
             userId TEXT,
+            scope TEXT DEFAULT 'personal',
+            groupId TEXT,
             deletedAt INTEGER
           )
         ''');
@@ -853,7 +595,8 @@ class DBService {
           final name = entry['category'] as String;
           final type = entry['type'] as String;
           final kws = (entry['keywords'] as List).cast<String>().join(',');
-          final id = 'builtin_' + name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+          final id =
+              'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
           await db.insert('categories', {
             'id': id,
             'name': name,
@@ -865,28 +608,36 @@ class DBService {
             'userId': 'local_user',
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
-       },
-  onUpgrade: (db, oldVersion, newVersion) async {
-         if (oldVersion < 2) {
-           // add isIncome column with default 0
-           await db.execute('ALTER TABLE transactions ADD COLUMN isIncome INTEGER DEFAULT 0');
-         }
-         if (oldVersion < 3) {
-           // add isSystem to messages
-           await db.execute('ALTER TABLE messages ADD COLUMN isSystem INTEGER DEFAULT 0');
-         }
-         if (oldVersion < 4) {
-           // add type to transactions
-           await db.execute('ALTER TABLE transactions ADD COLUMN type TEXT');
-         }
-         if (oldVersion < 5) {
-           // Backfill: mark old transactions as 'saving' when description/category suggests tabungan/tabung/simpan/setor/tarik
-           await db.execute("UPDATE transactions SET type = 'saving' WHERE (type IS NULL OR type = '') AND (LOWER(COALESCE(description,'')) LIKE '%tabung%' OR LOWER(COALESCE(description,'')) LIKE '%tabungan%' OR LOWER(COALESCE(description,'')) LIKE '%simpan%' OR LOWER(COALESCE(description,'')) LIKE '%setor%' OR LOWER(COALESCE(description,'')) LIKE '%tarik%' OR LOWER(COALESCE(category,'')) LIKE '%tabung%' OR LOWER(COALESCE(category,'')) LIKE '%tabungan%')");
-         }
-         if (oldVersion < 6) {
-           // add deletedAt for soft-delete
-           await db.execute('ALTER TABLE transactions ADD COLUMN deletedAt INTEGER');
-         }
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // add isIncome column with default 0
+          await db.execute(
+            'ALTER TABLE transactions ADD COLUMN isIncome INTEGER DEFAULT 0',
+          );
+        }
+        if (oldVersion < 3) {
+          // add isSystem to messages
+          await db.execute(
+            'ALTER TABLE messages ADD COLUMN isSystem INTEGER DEFAULT 0',
+          );
+        }
+        if (oldVersion < 4) {
+          // add type to transactions
+          await db.execute('ALTER TABLE transactions ADD COLUMN type TEXT');
+        }
+        if (oldVersion < 5) {
+          // Backfill: mark old transactions as 'saving' when description/category suggests tabungan/tabung/simpan/setor/tarik
+          await db.execute(
+            "UPDATE transactions SET type = 'saving' WHERE (type IS NULL OR type = '') AND (LOWER(COALESCE(description,'')) LIKE '%tabung%' OR LOWER(COALESCE(description,'')) LIKE '%tabungan%' OR LOWER(COALESCE(description,'')) LIKE '%simpan%' OR LOWER(COALESCE(description,'')) LIKE '%setor%' OR LOWER(COALESCE(description,'')) LIKE '%tarik%' OR LOWER(COALESCE(category,'')) LIKE '%tabung%' OR LOWER(COALESCE(category,'')) LIKE '%tabungan%')",
+          );
+        }
+        if (oldVersion < 6) {
+          // add deletedAt for soft-delete
+          await db.execute(
+            'ALTER TABLE transactions ADD COLUMN deletedAt INTEGER',
+          );
+        }
         if (oldVersion < 7) {
           await db.execute('''
             CREATE TABLE IF NOT EXISTS categories (
@@ -897,31 +648,48 @@ class DBService {
               createdAt INTEGER
             )
           ''');
-            // seed builtin categories during upgrade as well
-            for (final entry in BUILTIN_CATEGORIES) {
-              final name = entry['category'] as String;
-              final type = entry['type'] as String;
-              final kws = (entry['keywords'] as List).cast<String>().join(',');
-              final id = 'builtin_' + name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
-              await db.insert('categories', {
-                'id': id,
-                'name': name,
-                'type': type,
-                'keywords': kws,
-                'createdAt': DateTime.now().millisecondsSinceEpoch,
-              }, conflictAlgorithm: ConflictAlgorithm.ignore);
-            }
+          // seed builtin categories during upgrade as well
+          for (final entry in BUILTIN_CATEGORIES) {
+            final name = entry['category'] as String;
+            final type = entry['type'] as String;
+            final kws = (entry['keywords'] as List).cast<String>().join(',');
+            final id =
+                'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+            await db.insert('categories', {
+              'id': id,
+              'name': name,
+              'type': type,
+              'keywords': kws,
+              'createdAt': DateTime.now().millisecondsSinceEpoch,
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
         }
         if (oldVersion < 8) {
           // Add new columns to transactions
-          try { await db.execute('ALTER TABLE transactions ADD COLUMN accountId TEXT'); } catch (_) {}
-          try { await db.execute('ALTER TABLE transactions ADD COLUMN goalId TEXT'); } catch (_) {}
-          try { await db.execute('ALTER TABLE transactions ADD COLUMN imageUrl TEXT'); } catch (_) {}
-          try { await db.execute('ALTER TABLE transactions ADD COLUMN voiceUrl TEXT'); } catch (_) {}
-          
+          try {
+            await db.execute(
+              'ALTER TABLE transactions ADD COLUMN accountId TEXT',
+            );
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE transactions ADD COLUMN goalId TEXT');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'ALTER TABLE transactions ADD COLUMN imageUrl TEXT',
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'ALTER TABLE transactions ADD COLUMN voiceUrl TEXT',
+            );
+          } catch (_) {}
+
           // Add groupId to messages
-          try { await db.execute('ALTER TABLE messages ADD COLUMN groupId TEXT'); } catch (_) {}
-          
+          try {
+            await db.execute('ALTER TABLE messages ADD COLUMN groupId TEXT');
+          } catch (_) {}
+
           // Create new tables
           await db.execute('''
             CREATE TABLE IF NOT EXISTS accounts (
@@ -979,15 +747,21 @@ class DBService {
         if (oldVersion < 9) {
           // Add scope column to accounts and transactions to distinguish personal/shared
           try {
-            await db.execute("ALTER TABLE accounts ADD COLUMN scope TEXT DEFAULT 'personal'");
+            await db.execute(
+              "ALTER TABLE accounts ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
           } catch (_) {}
           try {
-            await db.execute("ALTER TABLE transactions ADD COLUMN scope TEXT DEFAULT 'personal'");
+            await db.execute(
+              "ALTER TABLE transactions ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
           } catch (_) {}
         }
         if (oldVersion < 10) {
           try {
-            await db.execute("ALTER TABLE transactions ADD COLUMN groupId TEXT");
+            await db.execute(
+              "ALTER TABLE transactions ADD COLUMN groupId TEXT",
+            );
           } catch (_) {}
         }
         if (oldVersion < 11) {
@@ -1018,7 +792,9 @@ class DBService {
         if (oldVersion < 12) {
           // Add scope + groupId to goals
           try {
-            await db.execute("ALTER TABLE goals ADD COLUMN scope TEXT DEFAULT 'personal'");
+            await db.execute(
+              "ALTER TABLE goals ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
           } catch (_) {}
           try {
             await db.execute('ALTER TABLE goals ADD COLUMN groupId TEXT');
@@ -1052,21 +828,63 @@ class DBService {
             "ALTER TABLE group_members ADD COLUMN version INTEGER DEFAULT 1",
             "ALTER TABLE group_members ADD COLUMN deletedAt INTEGER",
             "ALTER TABLE group_invites ADD COLUMN updatedAt INTEGER",
-            "ALTER TABLE group_invites ADD COLUMN version INTEGER DEFAULT 1"
+            "ALTER TABLE group_invites ADD COLUMN version INTEGER DEFAULT 1",
           ];
           for (final sql in cols) {
-            try { await db.execute(sql); } catch (_) {}
+            try {
+              await db.execute(sql);
+            } catch (_) {}
           }
 
           final now = DateTime.now().millisecondsSinceEpoch;
-          try { await db.execute('UPDATE messages SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE transactions SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE categories SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE accounts SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE goals SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE groups SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE group_members SET updatedAt = COALESCE(updatedAt, joinedAt, ?)', [now]); } catch (_) {}
-          try { await db.execute('UPDATE group_invites SET updatedAt = COALESCE(updatedAt, createdAt, ?)', [now]); } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE messages SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE transactions SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE categories SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE accounts SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE goals SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE groups SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE group_members SET updatedAt = COALESCE(updatedAt, joinedAt, ?)',
+              [now],
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'UPDATE group_invites SET updatedAt = COALESCE(updatedAt, createdAt, ?)',
+              [now],
+            );
+          } catch (_) {}
         }
         if (oldVersion < 14) {
           try {
@@ -1080,6 +898,8 @@ class DBService {
                 updatedAt INTEGER,
                 version INTEGER DEFAULT 1,
                 userId TEXT,
+                scope TEXT DEFAULT 'personal',
+                groupId TEXT,
                 deletedAt INTEGER
               )
             ''');
@@ -1127,7 +947,9 @@ class DBService {
         if (oldVersion < 15) {
           // Add purchasePrice column to gold_holdings
           try {
-            await db.execute("ALTER TABLE gold_holdings ADD COLUMN purchasePrice REAL");
+            await db.execute(
+              "ALTER TABLE gold_holdings ADD COLUMN purchasePrice REAL",
+            );
           } catch (_) {}
         }
         if (oldVersion < 16) {
@@ -1139,42 +961,120 @@ class DBService {
         if (oldVersion < 17) {
           // Add createdAt column to group_members for sync compatibility
           try {
-            await db.execute("ALTER TABLE group_members ADD COLUMN createdAt INTEGER");
+            await db.execute(
+              "ALTER TABLE group_members ADD COLUMN createdAt INTEGER",
+            );
           } catch (_) {}
         }
         if (oldVersion < 18) {
-          try { await db.execute("ALTER TABLE gold_holdings ADD COLUMN scope TEXT DEFAULT 'personal'"); } catch (_) {}
-          try { await db.execute("ALTER TABLE gold_holdings ADD COLUMN groupId TEXT"); } catch (_) {}
-          try { await db.execute("ALTER TABLE gold_transactions ADD COLUMN scope TEXT DEFAULT 'personal'"); } catch (_) {}
-          try { await db.execute("ALTER TABLE gold_transactions ADD COLUMN groupId TEXT"); } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE gold_holdings ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE gold_holdings ADD COLUMN groupId TEXT",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE gold_transactions ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE gold_transactions ADD COLUMN groupId TEXT",
+            );
+          } catch (_) {}
         }
         if (oldVersion < 19) {
-          // Add accountId column to categories for wallet-specific categories
-          try { await db.execute("ALTER TABLE categories ADD COLUMN accountId TEXT"); } catch (_) {}
-        }
-       },
-        onOpen: (db) async {
-          // ensure builtin categories exist (idempotent)
+          // Add accountId and scope columns to categories for wallet-specific categories
           try {
-            for (final entry in BUILTIN_CATEGORIES) {
-              final name = entry['category'] as String;
-              final type = entry['type'] as String;
-              final kws = (entry['keywords'] as List).cast<String>().join(',');
-              final id = 'builtin_' + name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
-              await db.insert('categories', {
-                'id': id,
-                'name': name,
-                'type': type,
-                'keywords': kws,
-                'createdAt': DateTime.now().millisecondsSinceEpoch,
-              }, conflictAlgorithm: ConflictAlgorithm.ignore);
-            }
-          } catch (_) {
-            // ignore - safe best-effort
+            await db.execute(
+              "ALTER TABLE categories ADD COLUMN accountId TEXT",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE categories ADD COLUMN scope TEXT DEFAULT 'global'",
+            );
+          } catch (_) {}
+        }
+        if (oldVersion < 20) {
+          // Force ensure accountId and scope exist (in case v19 upgrade failed)
+          try {
+            await db.execute(
+              "ALTER TABLE categories ADD COLUMN accountId TEXT",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE categories ADD COLUMN scope TEXT DEFAULT 'global'",
+            );
+          } catch (_) {}
+        }
+        if (oldVersion < 21) {
+          // Migrate categories from accountId-based to scope/groupId-based
+          try {
+            await db.execute("ALTER TABLE categories ADD COLUMN groupId TEXT");
+          } catch (_) {}
+          // Update existing categories: account-specific become personal, global stay global but we'll change to personal
+          await db.execute(
+            "UPDATE categories SET scope = 'personal' WHERE scope = 'global' OR scope IS NULL",
+          );
+          // Remove accountId column as it's no longer needed
+          try {
+            await db.execute("ALTER TABLE categories DROP COLUMN accountId");
+          } catch (_) {}
+        }
+        if (oldVersion < 22) {
+          // Add scope and groupId to gold_types for group-based gold management
+          try {
+            await db.execute(
+              "ALTER TABLE gold_types ADD COLUMN scope TEXT DEFAULT 'personal'",
+            );
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE gold_types ADD COLUMN groupId TEXT");
+          } catch (_) {}
+        }
+        if (oldVersion < 23) {
+          // Add accountId to goals for linking goals to specific bank accounts
+          try {
+            await db.execute("ALTER TABLE goals ADD COLUMN accountId TEXT");
+          } catch (_) {}
+        }
+        if (oldVersion < 23) {
+          // Add accountId to goals for linking goals to specific accounts
+          try {
+            await db.execute("ALTER TABLE goals ADD COLUMN accountId TEXT");
+          } catch (_) {}
+        }
+      },
+      onOpen: (db) async {
+        // ensure builtin categories exist (idempotent)
+        try {
+          for (final entry in BUILTIN_CATEGORIES) {
+            final name = entry['category'] as String;
+            final type = entry['type'] as String;
+            final kws = (entry['keywords'] as List).cast<String>().join(',');
+            final id =
+                'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+            await db.insert('categories', {
+              'id': id,
+              'name': name,
+              'type': type,
+              'keywords': kws,
+              'createdAt': DateTime.now().millisecondsSinceEpoch,
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
           }
-        },
-     );
-   }
+        } catch (_) {
+          // ignore - safe best-effort
+        }
+      },
+    );
+  }
 
   Future<void> insertMessage(Message message) async {
     final db = await database;
@@ -1183,24 +1083,86 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
-    await db.insert('messages', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _runWithSqliteBusyRetry(() async {
+      await db.insert(
+        'messages',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   Future<void> deleteMessage(String messageId) async {
     final db = await database;
     // Delete associated transactions first
-    await db.delete('transactions', where: 'messageId = ?', whereArgs: [messageId]);
+    await db.delete(
+      'transactions',
+      where: 'messageId = ?',
+      whereArgs: [messageId],
+    );
     // Delete the message
     await db.delete('messages', where: 'id = ?', whereArgs: [messageId]);
   }
 
+  Future<int> clearMessagesForContext(String? groupId) async {
+    final db = await database;
+    if (groupId == null || groupId.isEmpty) {
+      return db.delete(
+        'messages',
+        where: '(groupId IS NULL OR groupId = \'\' OR groupId = \'null\')',
+      );
+    }
+    return db.delete('messages', where: 'groupId = ?', whereArgs: [groupId]);
+  }
+
+  /// Reverse the account balance effect of a transaction (undo income/expense).
+  Future<void> _reverseTransactionFromAccount(Map<String, Object?> row) async {
+    final accountId = row['accountId'] as String?;
+    if (accountId == null ||
+        accountId.isEmpty ||
+        accountId.startsWith('saving_'))
+      return;
+    if (isVirtualUnassignedAccountId(accountId)) return;
+    final account = await getAccount(accountId);
+    if (account == null) return;
+    final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+    final isIncome = (row['isIncome'] as int?) == 1;
+    // Reverse: if was income, subtract; if was expense, add back
+    final delta = isIncome ? -amount : amount;
+    await updateAccountBalance(account.id, account.balance + delta);
+  }
+
   Future<void> deleteTransaction(String transactionId) async {
     final db = await database;
+    final old = await db.query(
+      'transactions',
+      where: 'id = ?',
+      whereArgs: [transactionId],
+      limit: 1,
+    );
     final ts = DateTime.now().millisecondsSinceEpoch;
     await db.rawUpdate(
       'UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
       [ts, ts, transactionId],
     );
+    if (old.isNotEmpty) {
+      // Reverse account balance
+      await _reverseTransactionFromAccount(old.first);
+
+      final oldTx = TransactionModel.fromMap(old.first);
+      await _upsertRemoteGroupTransaction(oldTx, deletedAtMs: ts);
+      final groupId = old.first['groupId'] as String?;
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Transaksi Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus transaksi grup',
+          type: 'group_transaction_update',
+          data: {'transaction_id': transactionId},
+        );
+      }
+    }
   }
 
   Future<void> insertTransaction(TransactionModel tx) async {
@@ -1210,15 +1172,98 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
-    await db.insert('transactions', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _runWithSqliteBusyRetry(() async {
+      await db.insert(
+        'transactions',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    // Never block local write on remote sync/notif path.
+    unawaited(
+      _upsertRemoteGroupTransaction(
+        tx,
+      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+    );
+    if (tx.groupId != null && tx.groupId!.isNotEmpty) {
+      final amount = formatRupiah(tx.amount);
+      unawaited(
+        _notifyGroupMembers(
+          groupId: tx.groupId!,
+          title: 'Transaksi Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menambahkan transaksi $amount',
+          type: 'group_transaction_update',
+          data: {'transaction_id': tx.id},
+        ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+      );
+    }
+  }
+
+  bool _isDatabaseBusyError(Object e) {
+    if (e is! DatabaseException) return false;
+    final msg = e.toString().toLowerCase();
+    return msg.contains('database is locked') || msg.contains('database busy');
+  }
+
+  Future<void> _runWithSqliteBusyRetry(Future<void> Function() action) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        await action();
+        return;
+      } catch (e) {
+        if (!_isDatabaseBusyError(e) || attempt >= _sqliteBusyRetryAttempts) {
+          rethrow;
+        }
+        attempt++;
+        await Future<void>.delayed(_sqliteBusyRetryDelay * attempt);
+      }
+    }
   }
 
   Future<void> deleteTransactionsSoft(List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await database;
+    final placeholders = ids.map((_) => '?').join(',');
+    final rows = await db.rawQuery(
+      'SELECT * FROM transactions WHERE id IN ($placeholders) AND deletedAt IS NULL',
+      ids,
+    );
     final ts = DateTime.now().millisecondsSinceEpoch;
     final idsPlaceholders = ids.map((_) => '?').join(',');
-    await db.rawUpdate('UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id IN ($idsPlaceholders)', [ts, ts, ...ids]);
+    await db.rawUpdate(
+      'UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id IN ($idsPlaceholders)',
+      [ts, ts, ...ids],
+    );
+
+    // Reverse account balances for all deleted transactions
+    for (final row in rows) {
+      await _reverseTransactionFromAccount(row);
+    }
+
+    for (final row in rows) {
+      await _upsertRemoteGroupTransaction(
+        TransactionModel.fromMap(row),
+        deletedAtMs: ts,
+      );
+    }
+    final affectedGroupIds = <String>{
+      for (final row in rows)
+        if ((row['groupId'] as String?) != null &&
+            (row['groupId'] as String).isNotEmpty)
+          (row['groupId'] as String),
+    };
+    for (final groupId in affectedGroupIds) {
+      await _notifyGroupMembers(
+        groupId: groupId,
+        title: 'Transaksi Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menghapus beberapa transaksi grup',
+        type: 'group_transaction_update',
+        data: {'count': ids.length},
+      );
+    }
   }
 
   // Helper to ensure queries exclude soft-deleted rows
@@ -1227,20 +1272,61 @@ class DBService {
     return '($baseWhere) AND deletedAt IS NULL';
   }
 
-  Future<List<TransactionModel>> getTransactionsBetween(DateTime start, DateTime end) async {
+  Future<List<TransactionModel>> getTransactionsBetween(
+    DateTime start,
+    DateTime end, {
+    String? groupId,
+  }) async {
     final db = await database;
-    final where = _notDeletedWhere('date >= ? AND date <= ?');
-    final maps = await db.query('transactions', where: where, whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch], orderBy: 'date DESC');
+    String whereClause = 'date >= ? AND date <= ? AND deletedAt IS NULL';
+    final List<Object?> args = [
+      start.millisecondsSinceEpoch,
+      end.millisecondsSinceEpoch,
+    ];
+    if (groupId == null) {
+      whereClause += ' AND (groupId IS NULL OR groupId = "")';
+    } else if (groupId != 'all') {
+      whereClause += ' AND groupId = ?';
+      args.add(groupId);
+    }
+    final maps = await db.query(
+      'transactions',
+      where: whereClause,
+      whereArgs: args,
+      orderBy: 'date DESC, createdAt DESC',
+    );
     return maps.map((m) => TransactionModel.fromMap(m)).toList();
   }
 
-  Future<List<TransactionModel>> getRecentTransactions(int limit) async {
+  Future<List<TransactionModel>> getRecentTransactions(
+    int limit, {
+    String? groupId,
+  }) async {
     final db = await database;
-    final maps = await db.query('transactions', where: 'deletedAt IS NULL', orderBy: 'date DESC', limit: limit);
+    String where = 'deletedAt IS NULL';
+    final List<Object?> args = [];
+    if (groupId == null) {
+      where += ' AND (groupId IS NULL OR groupId = "")';
+    } else if (groupId != 'all') {
+      where += ' AND groupId = ?';
+      args.add(groupId);
+    }
+    final maps = await db.query(
+      'transactions',
+      where: where,
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'date DESC, createdAt DESC',
+      limit: limit,
+    );
     return maps.map((m) => TransactionModel.fromMap(m)).toList();
   }
 
-  Future<Map<String, dynamic>> getTotalsBetween(DateTime start, DateTime end, {String? groupId, String? scope}) async {
+  Future<Map<String, dynamic>> getTotalsBetween(
+    DateTime start,
+    DateTime end, {
+    String? groupId,
+    String? scope,
+  }) async {
     final db = await database;
     final startMs = start.millisecondsSinceEpoch;
     final endMs = end.millisecondsSinceEpoch;
@@ -1263,46 +1349,64 @@ class DBService {
       extraArgs.add(scope);
     }
 
-    // total income (isIncome = 1)
+    // total income (isIncome = 1) EXCLUDING goal transactions (counted separately as savings)
     final incomeRow = await db.rawQuery(
-      'SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 1 AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql',
+      'SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 1 AND goalId IS NULL AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql',
       [startMs, endMs, ...extraArgs],
     );
     final totalIncome = (incomeRow.first['total'] as num).toDouble();
 
     // total expense (isIncome = 0) but exclude asset-withdrawal rows (type LIKE '%_out') because those are transfers back to cash
+    // ALSO exclude goal transactions (goalId IS NOT NULL) because they are counted separately as savings
     final expenseRow = await db.rawQuery(
-      "SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 0 AND (type IS NULL OR type NOT LIKE '%_out') AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql",
+      "SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 0 AND (type IS NULL OR type NOT LIKE '%_out') AND goalId IS NULL AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql",
       [startMs, endMs, ...extraArgs],
     );
     final totalExpense = (expenseRow.first['total'] as num).toDouble();
 
-    // saving: compute deposits minus withdrawals (saving_out)
-    final savingRow = await db.rawQuery('''
+    // saving: compute deposits minus withdrawals
+    // NEW: Goal transactions now use type='income' (deposit) or type='expense' (withdrawal) with goalId set
+    // OLD: Legacy transactions still use type='saving' and type='saving_out'
+    final savingRow = await db.rawQuery(
+      '''
       SELECT
-        IFNULL(SUM(CASE WHEN type = 'saving' THEN amount ELSE 0 END),0) as saved,
-        IFNULL(SUM(CASE WHEN type = 'saving_out' THEN amount ELSE 0 END),0) as saved_out
+        IFNULL(SUM(CASE 
+          WHEN type = 'saving' THEN amount 
+          WHEN goalId IS NOT NULL AND type = 'income' THEN amount 
+          ELSE 0 END),0) as saved,
+        IFNULL(SUM(CASE 
+          WHEN type = 'saving_out' THEN amount 
+          WHEN goalId IS NOT NULL AND type = 'expense' THEN amount 
+          ELSE 0 END),0) as saved_out
       FROM transactions
       WHERE date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql
-    ''', [startMs, endMs, ...extraArgs]);
+    ''',
+      [startMs, endMs, ...extraArgs],
+    );
     final saved = (savingRow.first['saved'] as num).toDouble();
     final savedOut = (savingRow.first['saved_out'] as num).toDouble();
     final netSaving = saved - savedOut;
 
     // investment: compute deposits minus withdrawals (investment_out)
-    final investRow = await db.rawQuery('''
+    final investRow = await db.rawQuery(
+      '''
       SELECT
         IFNULL(SUM(CASE WHEN type = 'investment' THEN amount ELSE 0 END),0) as invested,
         IFNULL(SUM(CASE WHEN type = 'investment_out' THEN amount ELSE 0 END),0) as invested_out
       FROM transactions
       WHERE date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql
-    ''', [startMs, endMs, ...extraArgs]);
+    ''',
+      [startMs, endMs, ...extraArgs],
+    );
     final invested = (investRow.first['invested'] as num).toDouble();
     final investedOut = (investRow.first['invested_out'] as num).toDouble();
     final netInvestment = invested - investedOut;
 
     // total transaction count (exclude soft-deleted)
-    final countRow = await db.rawQuery('SELECT COUNT(1) as c FROM transactions WHERE date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql', [startMs, endMs, ...extraArgs]);
+    final countRow = await db.rawQuery(
+      'SELECT COUNT(1) as c FROM transactions WHERE date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql',
+      [startMs, endMs, ...extraArgs],
+    );
     final count = (countRow.first['c'] as int) ?? 0;
 
     // balance = income - expense (transfers to saving/investment already excluded from expense above)
@@ -1337,7 +1441,7 @@ class DBService {
           IFNULL(SUM(CASE WHEN type = 'saving_out' THEN amount ELSE 0 END),0) as withdrawals,
           IFNULL(MAX(COALESCE(date, createdAt)), 0) as lastAt
         FROM transactions
-      ''' );
+      ''');
 
       final r = rows.first;
       return [
@@ -1348,11 +1452,12 @@ class DBService {
           'withdrawals': (r['withdrawals'] as num).toDouble(),
           'count': 0,
           'lastAt': (r['lastAt'] as int?) ?? 0,
-        }
+        },
       ];
     }
 
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT
         COALESCE(category, '-') as category,
         SUM(CASE WHEN type = 'saving' THEN amount ELSE 0 END) as deposits,
@@ -1366,7 +1471,9 @@ class DBService {
       GROUP BY category
       ORDER BY net DESC
       LIMIT ?
-    ''', [startMs, endMs, limit]);
+    ''',
+      [startMs, endMs, limit],
+    );
 
     // Normalize numeric types to Dart-friendly types
     return rows.map((r) {
@@ -1387,7 +1494,11 @@ class DBService {
     final List<Message> items = [];
     for (final map in maps) {
       // try find transaction
-      final txMaps = await db.query('transactions', where: 'messageId = ?', whereArgs: [map['id']]);
+      final txMaps = await db.query(
+        'transactions',
+        where: 'messageId = ?',
+        whereArgs: [map['id']],
+      );
       TransactionModel? tx;
       if (txMaps.isNotEmpty) {
         tx = TransactionModel.fromMap(txMaps.first);
@@ -1402,98 +1513,372 @@ class DBService {
     String? where;
     List<Object?> args = [];
     if (groupId == null) {
-      // personal messages (groupId IS NULL)
-      where = 'groupId IS NULL';
+      // personal messages: include legacy empty-string group IDs
+      where =
+          '(groupId IS NULL OR groupId = \'\' OR groupId = \'null\') AND (deletedAt IS NULL OR deletedAt = 0)';
     } else if (groupId == 'all') {
-      where = null;
+      where = '(deletedAt IS NULL OR deletedAt = 0)';
     } else {
-      where = 'groupId = ?';
+      where = 'groupId = ? AND (deletedAt IS NULL OR deletedAt = 0)';
       args = [groupId];
     }
-    final maps = await db.query('messages', where: where, whereArgs: args, orderBy: 'createdAt DESC');
+    final maps = await db.query(
+      'messages',
+      where: where,
+      whereArgs: args,
+      orderBy: 'createdAt DESC',
+    );
     final List<Message> items = [];
+    final currentUserId = AuthService.instance.userId;
+
+    // Cache for user names to avoid duplicate queries
+    final userNameCache = <String, String?>{};
+
     for (final map in maps) {
-      final txMaps = await db.query('transactions', where: 'messageId = ?', whereArgs: [map['id']]);
+      final txMaps = await db.query(
+        'transactions',
+        where: 'messageId = ?',
+        whereArgs: [map['id']],
+      );
       TransactionModel? tx;
       if (txMaps.isNotEmpty) tx = TransactionModel.fromMap(txMaps.first);
-      items.add(Message.fromMap(map, tx: tx));
+
+      // Fetch sender name if not own message and not system
+      String? senderName;
+      final rawUserId = map['userId'] as String?;
+      final rowGroupId = map['groupId'] as String?;
+      final userId = (rawUserId == null || rawUserId.isEmpty)
+          ? ((rowGroupId == null || rowGroupId.isEmpty) ? currentUserId : null)
+          : rawUserId;
+      final isSystem = (map['isSystem'] as int?) == 1;
+
+      if (!isSystem && userId != null && userId != currentUserId) {
+        // Check cache first
+        if (userNameCache.containsKey(userId)) {
+          senderName = userNameCache[userId];
+        } else {
+          // Query sender name from Supabase
+          try {
+            final userList = await Supabase.instance.client
+                .from('users') // Correct table name
+                .select('email')
+                .eq('id', userId)
+                .limit(1);
+
+            if (userList.isNotEmpty) {
+              final user = userList.first;
+              // Extract name from email (before @)
+              final email = user['email'] as String?;
+              senderName = email?.split('@').first ?? userId.substring(0, 8);
+            } else {
+              senderName = userId.substring(0, 8); // Fallback to ID prefix
+            }
+          } catch (e) {
+            print('⚠️ Error fetching user name for $userId: $e');
+            senderName = userId.substring(0, 8); // Fallback to ID prefix
+          }
+          userNameCache[userId] = senderName;
+        }
+      }
+
+      final normalizedMap = Map<String, Object?>.from(map);
+      normalizedMap['userId'] = userId;
+      items.add(Message.fromMap(normalizedMap, tx: tx, senderName: senderName));
     }
+
     return items;
   }
 
   // Category CRUD
-  Future<List<Category>> getCategories({String? accountId}) async {
+  String _normalizeCategoryName(String name) {
+    return name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  String _categoryStableId(
+    String name,
+    String type,
+    String scope,
+    String? groupId,
+  ) {
+    final normName = _normalizeCategoryName(
+      name,
+    ).replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    final grp = (scope == 'group' ? (groupId ?? 'nogroup') : 'personal')
+        .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+    return 'cat_${scope}_${grp}_${type}_$normName';
+  }
+
+  Future<void> dedupeCategories({String? groupId}) async {
     final db = await database;
-    String whereClause = '';
-    List<dynamic> whereArgs = [];
-    
-    if (accountId != null) {
-      // Get categories for specific account OR global categories (accountId IS NULL)
-      whereClause = '(accountId = ? OR accountId IS NULL)';
-      whereArgs = [accountId];
+    String where = 'deletedAt IS NULL';
+    final args = <Object?>[];
+    if (groupId != null && groupId.isNotEmpty) {
+      where += ' AND groupId = ?';
+      args.add(groupId);
     }
-    
-    final maps = await db.query(
-      'categories', 
-      where: whereClause.isNotEmpty ? whereClause : null,
-      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
-      orderBy: 'name ASC'
+    final rows = await db.query(
+      'categories',
+      where: where,
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'updatedAt DESC, createdAt DESC',
     );
+
+    final seen = <String, String>{};
+    final toDelete = <String>[];
+    for (final row in rows) {
+      final id = row['id']?.toString();
+      if (id == null || id.isEmpty) continue;
+      final scope = (row['scope'] as String?) ?? 'personal';
+      final g = row['groupId'] as String?;
+      final key =
+          '${_normalizeCategoryName((row['name'] as String?) ?? '')}|${(row['type'] as String?) ?? ''}|$scope|${scope == 'group' ? (g ?? '') : ''}';
+      if (!seen.containsKey(key)) {
+        seen[key] = id;
+      } else {
+        toDelete.add(id);
+      }
+    }
+    for (final id in toDelete) {
+      await db.delete('categories', where: 'id = ?', whereArgs: [id]);
+    }
+  }
+
+  Future<List<Category>> getCategories({
+    String? groupId,
+    bool includePersonal = true,
+    bool includeGroup = true,
+  }) async {
+    final db = await database;
+    final userId = AuthService.instance.userId;
+
+    // If specific groupId requested, use simple logic
+    if (groupId != null) {
+      String whereClause = '';
+      List<dynamic> whereArgs = [];
+      List<String> conditions = [];
+
+      if (includePersonal) {
+        conditions.add('scope = ?');
+        whereArgs.add('personal');
+      }
+
+      if (includeGroup) {
+        conditions.add('(scope = ? AND groupId = ?)');
+        whereArgs.addAll(['group', groupId]);
+      }
+
+      if (conditions.isNotEmpty) {
+        whereClause = conditions.join(' OR ');
+      }
+
+      final maps = await db.query(
+        'categories',
+        where: whereClause.isNotEmpty ? whereClause : null,
+        whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
+        orderBy: 'name ASC',
+      );
+      return maps.map((m) => Category.fromMap(m)).toList();
+    }
+
+    // No specific groupId: return categories from accessible groups
+    final accessibleGroupIds = await getAccessibleGroupIds();
+    final conditions = <String>[];
+    final args = <Object?>[];
+
+    if (includePersonal) {
+      conditions.add('(c.scope = ? OR c.groupId IS NULL)');
+      args.add('personal');
+    }
+
+    if (includeGroup && accessibleGroupIds.isNotEmpty) {
+      conditions.add(
+        'c.groupId IN (${accessibleGroupIds.map((_) => '?').join(',')})',
+      );
+      args.addAll(accessibleGroupIds);
+    }
+
+    if (conditions.isEmpty) {
+      return [];
+    }
+
+    final maps = await db.rawQuery('''
+      SELECT DISTINCT c.*
+      FROM categories c
+      WHERE ${conditions.join(' OR ')}
+      ORDER BY c.name ASC
+    ''', args);
+
     return maps.map((m) => Category.fromMap(m)).toList();
   }
 
   Future<void> insertCategory(Category c) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
+    final scope = c.scope.isEmpty ? 'personal' : c.scope;
+    final normName = _normalizeCategoryName(c.name);
+    final stableId = c.id.startsWith('builtin_')
+        ? c.id
+        : _categoryStableId(c.name, c.type, scope, c.groupId);
+    final existing = await db.query(
+      'categories',
+      columns: ['id', 'keywords', 'createdAt'],
+      where:
+          'LOWER(TRIM(name)) = ? AND type = ? AND scope = ? AND ((groupId IS NULL AND ? IS NULL) OR groupId = ?)',
+      whereArgs: [
+        normName,
+        c.type,
+        scope,
+        scope == 'group' ? c.groupId : null,
+        scope == 'group' ? c.groupId : null,
+      ],
+      limit: 1,
+    );
     final map = c.toMap();
+    map['id'] = existing.isNotEmpty
+        ? existing.first['id']
+        : (map['id'] as String?) ?? stableId;
+    map['scope'] = scope;
+    map['groupId'] = scope == 'group' ? c.groupId : null;
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
-    await db.insert('categories', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (existing.isNotEmpty) {
+      final oldKw = (existing.first['keywords'] as String?) ?? '';
+      final newKw = (map['keywords'] as String?) ?? '';
+      final merged = <String>{
+        ...oldKw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty),
+        ...newKw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty),
+      };
+      map['keywords'] = merged.join(', ');
+      map['createdAt'] = existing.first['createdAt'] ?? map['createdAt'] ?? now;
+    }
+    await db.insert(
+      'categories',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await dedupeCategories(groupId: scope == 'group' ? c.groupId : null);
+    if (c.groupId != null && c.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: c.groupId!,
+        title: 'Kategori Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menambahkan kategori "${c.name}"',
+        type: 'group_category_update',
+        data: {'category_id': c.id},
+      );
+    }
   }
 
   Future<void> updateCategory(Category c) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     final map = c.toMap();
+    final scope = c.scope.isEmpty ? 'personal' : c.scope;
+    map['scope'] = scope;
+    map['groupId'] = scope == 'group' ? c.groupId : null;
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     await db.update('categories', map, where: 'id = ?', whereArgs: [c.id]);
+    await dedupeCategories(groupId: scope == 'group' ? c.groupId : null);
+    if (c.groupId != null && c.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: c.groupId!,
+        title: 'Kategori Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} mengubah kategori "${c.name}"',
+        type: 'group_category_update',
+        data: {'category_id': c.id},
+      );
+    }
   }
 
   Future<void> deleteCategory(String id) async {
     final db = await database;
+    final old = await db.query(
+      'categories',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     await db.delete('categories', where: 'id = ?', whereArgs: [id]);
+    if (old.isNotEmpty) {
+      final groupId = old.first['groupId'] as String?;
+      final name = old.first['name'] as String? ?? 'kategori';
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Kategori Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus kategori "$name"',
+          type: 'group_category_update',
+          data: {'category_id': id},
+        );
+      }
+    }
   }
 
   // Heuristic: extract top tokens from transaction descriptions for a given category name.
   // Returns top `limit` tokens (lowercased), excluding short tokens and stopwords.
-  Future<List<String>> topTokensForCategory(String? category, {int limit = 6}) async {
+  Future<List<String>> topTokensForCategory(
+    String? category, {
+    int limit = 6,
+  }) async {
     final db = await database;
     final Map<String, int> counts = {};
 
     // small stopword list (id + english)
     final stopwords = <String>{
-      'di','ke','dari','dan','yang','untuk','pada','dengan','ini','itu','saya','kamu','anda','oleh','sebuah','sebagai','the','a','an','ke',
+      'di',
+      'ke',
+      'dari',
+      'dan',
+      'yang',
+      'untuk',
+      'pada',
+      'dengan',
+      'ini',
+      'itu',
+      'saya',
+      'kamu',
+      'anda',
+      'oleh',
+      'sebuah',
+      'sebagai',
+      'the',
+      'a',
+      'an',
+      'ke',
     };
 
     // collect descriptions where category matches or description contains category keyword
     final lowerCat = (category ?? '').toLowerCase().trim();
     List<Map<String, Object?>> rows = [];
     if (lowerCat.isNotEmpty) {
-      rows = await db.rawQuery("SELECT description FROM transactions WHERE LOWER(COALESCE(category,'')) = ? AND deletedAt IS NULL", [lowerCat]);
+      rows = await db.rawQuery(
+        "SELECT description FROM transactions WHERE LOWER(COALESCE(category,'')) = ? AND deletedAt IS NULL",
+        [lowerCat],
+      );
       if (rows.isEmpty) {
-        rows = await db.rawQuery("SELECT description FROM transactions WHERE LOWER(COALESCE(description,'')) LIKE ? AND deletedAt IS NULL", ['%$lowerCat%']);
+        rows = await db.rawQuery(
+          "SELECT description FROM transactions WHERE LOWER(COALESCE(description,'')) LIKE ? AND deletedAt IS NULL",
+          ['%$lowerCat%'],
+        );
       }
     } else {
-      rows = await db.rawQuery('SELECT description FROM transactions WHERE deletedAt IS NULL');
+      rows = await db.rawQuery(
+        'SELECT description FROM transactions WHERE deletedAt IS NULL',
+      );
     }
 
     for (final r in rows) {
       final desc = (r['description'] as String?) ?? '';
       final text = desc.toLowerCase();
-      final matches = RegExp(r"[a-z0-9]+", caseSensitive: false).allMatches(text);
+      final matches = RegExp(
+        r"[a-z0-9]+",
+        caseSensitive: false,
+      ).allMatches(text);
       for (final m in matches) {
         final token = m.group(0)!.trim();
         if (token.length < 3) continue;
@@ -1535,13 +1920,44 @@ class DBService {
   // ============ ACCOUNT CRUD ============
   Future<List<Account>> getAccounts({bool includeDeleted = false}) async {
     final db = await database;
-    final where = includeDeleted ? null : 'deletedAt IS NULL';
-    final maps = await db.query('accounts', where: where, orderBy: 'name ASC');
-    return maps.map((m) => Account.fromMap(m)).toList();
+    final userId = AuthService.instance.userId;
+    final accessibleGroupIds = (await getAccessibleGroupIds()).toSet().toList();
+
+    // Get personal accounts + accounts from accessible groups
+    final whereClause = includeDeleted ? '' : 'WHERE a.deletedAt IS NULL';
+    final groupFilter = accessibleGroupIds.isEmpty
+        ? ''
+        : 'OR a.groupId IN (${accessibleGroupIds.map((_) => '?').join(',')})';
+
+    final maps = await db.rawQuery(
+      '''
+      SELECT DISTINCT a.*
+      FROM accounts a
+      $whereClause
+        ${whereClause.isEmpty ? 'WHERE' : 'AND'} (
+          a.scope = 'personal'
+          OR a.userId = ?
+          OR a.groupId IS NULL
+          $groupFilter
+        )
+      ORDER BY a.name ASC
+    ''',
+      [userId, ...accessibleGroupIds],
+    );
+
+    final result = maps.map((m) => Account.fromMap(m)).toList();
+    result.add(await getVirtualUnassignedAccount());
+    for (final gid in accessibleGroupIds) {
+      result.add(await getVirtualUnassignedAccount(groupId: gid));
+    }
+    return result;
   }
 
   // Get accounts including virtual savings accounts from goals
-  Future<List<Account>> getAccountsWithSavings({bool includeDeleted = false, String? groupId}) async {
+  Future<List<Account>> getAccountsWithSavings({
+    bool includeDeleted = false,
+    String? groupId,
+  }) async {
     final accounts = await getAccounts(includeDeleted: includeDeleted);
     final scopedAccounts = accounts.where((acc) {
       if (groupId == null) {
@@ -1552,8 +1968,14 @@ class DBService {
     }).toList();
 
     // Add virtual accounts from savings goals
-    final goalScope = groupId == null ? 'personal' : (groupId == 'all' ? null : 'group');
-    final goals = await getGoals(activeOnly: true, groupId: groupId, scope: goalScope);
+    final goalScope = groupId == null
+        ? 'personal'
+        : (groupId == 'all' ? null : 'group');
+    final goals = await getGoals(
+      activeOnly: true,
+      groupId: groupId,
+      scope: goalScope,
+    );
     final savingsAccounts = goals.map((goal) {
       return Account(
         id: 'saving_${goal.id}',
@@ -1584,7 +2006,22 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
-    await db.insert('accounts', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'accounts',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await _upsertRemoteGroupAccount(account);
+    if (account.groupId != null && account.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: account.groupId!,
+        title: 'Akun Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menambahkan akun "${account.name}"',
+        type: 'group_account_update',
+        data: {'account_id': account.id},
+      );
+    }
   }
 
   Future<void> updateAccount(Account account) async {
@@ -1595,43 +2032,267 @@ class DBService {
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     await db.update('accounts', map, where: 'id = ?', whereArgs: [account.id]);
+    await _upsertRemoteGroupAccount(account);
+    if (account.groupId != null && account.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: account.groupId!,
+        title: 'Akun Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} mengubah akun "${account.name}"',
+        type: 'group_account_update',
+        data: {'account_id': account.id},
+      );
+    }
   }
 
   Future<void> deleteAccount(String id) async {
     final db = await database;
-    await db.update('accounts', {'deletedAt': DateTime.now().millisecondsSinceEpoch}, where: 'id = ?', whereArgs: [id]);
+    final old = await db.query(
+      'accounts',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    // Calculate the "orphan" balance: account.balance minus what transactions sum to.
+    // This is the portion of account balance that has no backing transaction
+    // (e.g. initial balance set when creating the account, or manual adjustments).
+    // We need to create a carry-over transaction so this amount moves to the
+    // virtual unassigned account instead of vanishing.
+    if (old.isNotEmpty) {
+      final accountBalance = (old.first['balance'] as num?)?.toDouble() ?? 0;
+      final groupId = old.first['groupId'] as String?;
+
+      // Sum of all non-deleted transactions linked to this account
+      final txSum = await db.rawQuery(
+        '''
+        SELECT COALESCE(SUM(
+          CASE WHEN isIncome = 1 THEN amount ELSE -amount END
+        ), 0) AS total
+        FROM transactions
+        WHERE accountId = ? AND deletedAt IS NULL
+      ''',
+        [id],
+      );
+      final txTotal = ((txSum.first['total'] as num?) ?? 0).toDouble();
+      final orphanBalance = accountBalance - txTotal;
+
+      // If there's an orphan balance, create a carry-over transaction
+      if (orphanBalance.abs() > 0.01) {
+        final carryId = const Uuid().v4();
+        final carryTx = TransactionModel(
+          id: carryId,
+          amount: orphanBalance.abs(),
+          currency: 'IDR',
+          date: DateTime.now(),
+          createdAt: DateTime.now(),
+          isIncome: orphanBalance > 0,
+          type: orphanBalance > 0 ? 'income' : 'expense',
+          category: 'Saldo Pindahan',
+          description: 'Saldo dari akun "${old.first['name']}" yang dihapus',
+          accountId: null, // goes to virtual unassigned
+          scope: groupId != null ? 'group' : 'personal',
+          groupId: groupId,
+        );
+        final carryMap = carryTx.toMap();
+        carryMap['updatedAt'] = now;
+        carryMap['version'] = 1;
+        carryMap['userId'] = AuthService.instance.userId;
+        await db.insert(
+          'transactions',
+          carryMap,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    }
+
+    await db.update(
+      'accounts',
+      {'deletedAt': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    // Nullify accountId on transactions so they move to virtual unassigned
+    await db.rawUpdate(
+      'UPDATE transactions SET accountId = NULL WHERE accountId = ?',
+      [id],
+    );
+
+    if (old.isNotEmpty) {
+      final deletedAccount = Account.fromMap(
+        Map<String, Object?>.from(old.first)..['deletedAt'] = now,
+      );
+      await _upsertRemoteGroupAccount(deletedAccount, deletedAtMs: now);
+      final groupId = old.first['groupId'] as String?;
+      final name = old.first['name'] as String? ?? 'akun';
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Akun Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus akun "$name"',
+          type: 'group_account_update',
+          data: {'account_id': id},
+        );
+      }
+    }
+  }
+
+  /// Recalculate all account balances from their initial balance + sum of transactions.
+  /// Call this to fix any drift between stored balance and actual transactions.
+  Future<void> recalculateAccountBalances() async {
+    final db = await database;
+    final accounts = await db.query('accounts', where: 'deletedAt IS NULL');
+
+    for (final acc in accounts) {
+      final id = acc['id'] as String;
+      if (isVirtualUnassignedAccountId(id)) continue;
+
+      // Sum all non-deleted transactions linked to this account
+      final result = await db.rawQuery(
+        '''
+        SELECT
+          COALESCE(SUM(CASE WHEN isIncome = 1 THEN amount ELSE 0 END), 0) as totalIncome,
+          COALESCE(SUM(CASE WHEN isIncome = 0 THEN amount ELSE 0 END), 0) as totalExpense
+        FROM transactions
+        WHERE accountId = ? AND deletedAt IS NULL
+      ''',
+        [id],
+      );
+
+      final totalIncome =
+          (result.first['totalIncome'] as num?)?.toDouble() ?? 0;
+      final totalExpense =
+          (result.first['totalExpense'] as num?)?.toDouble() ?? 0;
+      final calculatedBalance = totalIncome - totalExpense;
+
+      final currentBalance = (acc['balance'] as num?)?.toDouble() ?? 0;
+      if ((calculatedBalance - currentBalance).abs() > 0.01) {
+        debugPrint(
+          '🔄 Recalc account "$id": $currentBalance → $calculatedBalance',
+        );
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await db.rawUpdate(
+          'UPDATE accounts SET balance = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+          [calculatedBalance, now, id],
+        );
+      }
+    }
   }
 
   Future<void> updateAccountBalance(String accountId, double newBalance) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.rawUpdate('UPDATE accounts SET balance = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?', [newBalance, now, accountId]);
+    await db.rawUpdate(
+      'UPDATE accounts SET balance = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [newBalance, now, accountId],
+    );
+    final maps = await db.query(
+      'accounts',
+      where: 'id = ?',
+      whereArgs: [accountId],
+      limit: 1,
+    );
+    if (maps.isNotEmpty) {
+      final groupId = maps.first['groupId'] as String?;
+      final name = maps.first['name'] as String? ?? 'akun';
+      if (groupId != null && groupId.isNotEmpty) {
+        final account = Account.fromMap(
+          Map<String, Object?>.from(maps.first)..['balance'] = newBalance,
+        );
+        // Keep local balance updates fast; remote sync/notifications are best-effort.
+        unawaited(
+          _upsertRemoteGroupAccount(
+            account,
+          ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+        );
+        unawaited(
+          _notifyGroupMembers(
+            groupId: groupId,
+            title: 'Saldo Akun Grup Diperbarui',
+            body:
+                '${AuthService.instance.userName ?? 'Anggota'} memperbarui saldo akun "$name"',
+            type: 'group_account_balance_update',
+            data: {'account_id': accountId, 'balance': newBalance},
+          ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+        );
+      }
+    }
   }
 
   // ============ GOAL CRUD ============
-  Future<List<Goal>> getGoals({bool activeOnly = true, String? groupId, String? scope}) async {
+  Future<List<Goal>> getGoals({
+    bool activeOnly = true,
+    String? groupId,
+    String? scope,
+  }) async {
     final db = await database;
-    final whereClauses = <String>[];
-    final args = <Object?>[];
-    if (activeOnly) {
-      whereClauses.add('isActive = 1');
-    }
+    final userId = AuthService.instance.userId;
+
+    // If groupId is explicitly specified, use the old logic
     if (groupId != null) {
+      final whereClauses = <String>[];
+      final args = <Object?>[];
+      if (activeOnly) {
+        whereClauses.add('isActive = 1');
+      }
       if (groupId == 'all') {
-        // no group filter
+        // no group filter - return all accessible goals
       } else {
         whereClauses.add('groupId = ?');
         args.add(groupId);
       }
-    } else {
-      whereClauses.add('groupId IS NULL');
+      if (scope != null) {
+        whereClauses.add('scope = ?');
+        args.add(scope);
+      }
+      final where = whereClauses.isEmpty ? null : whereClauses.join(' AND ');
+      final maps = await db.query(
+        'goals',
+        where: where,
+        whereArgs: args,
+        orderBy: 'createdAt DESC',
+      );
+      return maps.map((m) => Goal.fromMap(m)).toList();
+    }
+
+    // No groupId specified: return personal goals + goals from accessible groups
+    final accessibleGroupIds = await getAccessibleGroupIds();
+    final whereClauses = <String>[];
+    final args = <Object?>[];
+
+    if (activeOnly) {
+      whereClauses.add('g.isActive = 1');
     }
     if (scope != null) {
-      whereClauses.add('scope = ?');
+      whereClauses.add('g.scope = ?');
       args.add(scope);
     }
-    final where = whereClauses.isEmpty ? null : whereClauses.join(' AND ');
-    final maps = await db.query('goals', where: where, whereArgs: args, orderBy: 'createdAt DESC');
+
+    final whereClause = whereClauses.isEmpty
+        ? ''
+        : 'WHERE ${whereClauses.join(' AND ')}';
+    final groupFilter = accessibleGroupIds.isEmpty
+        ? ''
+        : 'OR g.groupId IN (${accessibleGroupIds.map((_) => '?').join(',')})';
+
+    final maps = await db.rawQuery(
+      '''
+      SELECT DISTINCT g.*
+      FROM goals g
+      $whereClause
+        ${whereClause.isEmpty ? 'WHERE' : 'AND'} (
+          g.groupId IS NULL
+          OR g.userId = ?
+          $groupFilter
+        )
+      ORDER BY g.createdAt DESC
+    ''',
+      [...args, userId, ...accessibleGroupIds],
+    );
+
     return maps.map((m) => Goal.fromMap(m)).toList();
   }
 
@@ -1642,6 +2303,17 @@ class DBService {
     return Goal.fromMap(maps.first);
   }
 
+  /// Calculate total amount of active goals allocated to a specific account
+  Future<double> getAllocatedGoalsAmount(String accountId) async {
+    final db = await database;
+    final result = await db.rawQuery(
+      'SELECT COALESCE(SUM(targetAmount), 0) as total FROM goals WHERE accountId = ? AND isActive = 1 AND deletedAt IS NULL',
+      [accountId],
+    );
+    if (result.isEmpty) return 0.0;
+    return (result.first['total'] as num?)?.toDouble() ?? 0.0;
+  }
+
   Future<void> insertGoal(Goal goal) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1650,6 +2322,17 @@ class DBService {
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     await db.insert('goals', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _upsertRemoteGroupGoal(goal);
+    if (goal.groupId != null && goal.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: goal.groupId!,
+        title: 'Target Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menambahkan target "${goal.name}"',
+        type: 'group_goal_update',
+        data: {'goal_id': goal.id},
+      );
+    }
   }
 
   Future<void> updateGoal(Goal goal) async {
@@ -1660,6 +2343,17 @@ class DBService {
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     await db.update('goals', map, where: 'id = ?', whereArgs: [goal.id]);
+    await _upsertRemoteGroupGoal(goal);
+    if (goal.groupId != null && goal.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: goal.groupId!,
+        title: 'Target Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} mengubah target "${goal.name}"',
+        type: 'group_goal_update',
+        data: {'goal_id': goal.id},
+      );
+    }
   }
 
   // ============ GROUP MEMBERSHIP & INVITES ==========
@@ -1669,25 +2363,115 @@ class DBService {
     final map = m.toMap();
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
-    await db.insert('group_members', map, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    print('🔵 DBService.insertGroupMember:');
+    print('   ID: ${map['id']}');
+    print('   GroupID: ${map['groupId']}');
+    print('   UserID: ${map['userId']}');
+    print('   Role: ${map['role']}');
+    print('   Status: ${map['status']}');
+
+    await db.insert(
+      'group_members',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    print('   ✅ Insert successful to local SQLite');
+    if (m.groupId.isNotEmpty && m.status == 'accepted') {
+      final memberLabel = m.fullName ?? m.email ?? 'anggota baru';
+      await _notifyGroupMembers(
+        groupId: m.groupId,
+        title: 'Anggota Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menambahkan $memberLabel ke grup',
+        type: 'group_member_update',
+        data: {'member_id': m.id, 'member_user_id': m.userId},
+      );
+    }
   }
 
   Future<List<GroupMember>> getGroupMembers(String groupId) async {
     final db = await database;
-    final maps = await db.query('group_members', where: 'groupId = ? AND deletedAt IS NULL', whereArgs: [groupId], orderBy: "joinedAt DESC");
+    print('🔍 DBService.getGroupMembers for groupId: $groupId');
+    final maps = await db.query(
+      'group_members',
+      where: 'groupId = ? AND deletedAt IS NULL',
+      whereArgs: [groupId],
+      orderBy: "joinedAt DESC",
+    );
+    print('   📊 Local SQLite returned ${maps.length} members');
+    if (maps.isNotEmpty) {
+      for (var i = 0; i < maps.length; i++) {
+        print(
+          '   Member $i: userId=${maps[i]['userId']}, role=${maps[i]['role']}, status=${maps[i]['status']}',
+        );
+      }
+    }
     return maps.map((m) => GroupMember.fromMap(m)).toList();
   }
 
   Future<void> updateGroupMemberRole(String memberId, String role) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.rawUpdate('UPDATE group_members SET role = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?', [role, now, memberId]);
+    final old = await db.query(
+      'group_members',
+      where: 'id = ?',
+      whereArgs: [memberId],
+      limit: 1,
+    );
+    await db.rawUpdate(
+      'UPDATE group_members SET role = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [role, now, memberId],
+    );
+    if (old.isNotEmpty) {
+      final groupId = old.first['groupId'] as String?;
+      final targetUserId = old.first['userId'] as String?;
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Peran Anggota Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} mengubah peran anggota grup menjadi $role',
+          type: 'group_member_role_update',
+          data: {
+            'member_id': memberId,
+            'member_user_id': targetUserId,
+            'role': role,
+          },
+        );
+      }
+    }
   }
 
   Future<void> removeGroupMember(String memberId) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.update('group_members', {'deletedAt': now, 'updatedAt': now}, where: 'id = ?', whereArgs: [memberId]);
+    final old = await db.query(
+      'group_members',
+      where: 'id = ?',
+      whereArgs: [memberId],
+      limit: 1,
+    );
+    await db.update(
+      'group_members',
+      {'deletedAt': now, 'updatedAt': now},
+      where: 'id = ?',
+      whereArgs: [memberId],
+    );
+    if (old.isNotEmpty) {
+      final groupId = old.first['groupId'] as String?;
+      final targetUserId = old.first['userId'] as String?;
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Anggota Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus anggota dari grup',
+          type: 'group_member_update',
+          data: {'member_id': memberId, 'member_user_id': targetUserId},
+        );
+      }
+    }
   }
 
   Future<void> insertGroupInvite(GroupInvite invite) async {
@@ -1696,12 +2480,30 @@ class DBService {
     final map = invite.toMap();
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
-    await db.insert('group_invites', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'group_invites',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    if (invite.groupId.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: invite.groupId,
+        title: 'Undangan Grup',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} membuat undangan grup baru',
+        type: 'group_invite_update',
+        data: {'invite_id': invite.id},
+      );
+    }
   }
 
   Future<GroupInvite?> getInviteByToken(String token) async {
     final db = await database;
-    final maps = await db.query('group_invites', where: 'token = ?', whereArgs: [token]);
+    final maps = await db.query(
+      'group_invites',
+      where: 'token = ?',
+      whereArgs: [token],
+    );
     if (maps.isEmpty) return null;
     return GroupInvite.fromMap(maps.first);
   }
@@ -1709,7 +2511,10 @@ class DBService {
   Future<void> markInviteUsed(String inviteId) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.rawUpdate('UPDATE group_invites SET usedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?', [now, now, inviteId]);
+    await db.rawUpdate(
+      'UPDATE group_invites SET usedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [now, now, inviteId],
+    );
   }
 
   Future<void> deleteInvite(String inviteId) async {
@@ -1720,32 +2525,150 @@ class DBService {
   Future<void> deleteGoal(String id) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.update('goals', {'isActive': 0, 'deletedAt': now, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
+
+    // Get goal before deleting to access linked account info
+    final goal = await getGoal(id);
+    if (goal != null) {
+      // If goal has linked account, reduce account balance by goal amount
+      // This reverses the virtual envelope concept
+      if (goal.accountId != null && goal.currentAmount > 0) {
+        try {
+          final account = await getAccount(goal.accountId!);
+          if (account != null) {
+            final newBalance = account.balance - goal.currentAmount;
+            await db.update(
+              'accounts',
+              {'balance': newBalance, 'updatedAt': now},
+              where: 'id = ?',
+              whereArgs: [account.id],
+            );
+            await db.rawUpdate(
+              'UPDATE accounts SET version = COALESCE(version, 0) + 1 WHERE id = ?',
+              [account.id],
+            );
+          }
+        } catch (e) {
+          print('⚠️  Warning: Failed to update account on goal delete: $e');
+          // Continue with goal deletion even if account update fails
+        }
+      }
+    }
+
+    // Soft-delete the goal
+    await db.update(
+      'goals',
+      {'isActive': 0, 'deletedAt': now, 'updatedAt': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await db.rawUpdate(
+      'UPDATE goals SET version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [id],
+    );
+    if (goal != null) {
+      final deletedGoal = goal.copyWith(isActive: false);
+      await _upsertRemoteGroupGoal(
+        deletedGoal,
+        deletedAtMs: now,
+        isActiveOverride: false,
+      );
+    }
+    if (goal != null && goal.groupId != null && goal.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: goal.groupId!,
+        title: 'Target Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menghapus target "${goal.name}"',
+        type: 'group_goal_update',
+        data: {'goal_id': id},
+      );
+    }
   }
 
   Future<void> updateGoalProgress(String goalId, double amount) async {
     final db = await database;
     final goal = await getGoal(goalId);
     if (goal == null) return;
-    
+
     final newAmount = goal.currentAmount + amount;
     final updates = <String, dynamic>{'currentAmount': newAmount};
-    
+
     // Auto-complete jika mencapai target
     if (newAmount >= goal.targetAmount && goal.completedAt == null) {
       updates['completedAt'] = DateTime.now().millisecondsSinceEpoch;
     }
-    
+
     final now = DateTime.now().millisecondsSinceEpoch;
     updates['updatedAt'] = now;
     await db.update('goals', updates, where: 'id = ?', whereArgs: [goalId]);
-    await db.rawUpdate('UPDATE goals SET version = COALESCE(version, 0) + 1 WHERE id = ?', [goalId]);
+    await db.rawUpdate(
+      'UPDATE goals SET version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [goalId],
+    );
+    final refreshedGoal = await getGoal(goalId);
+    if (refreshedGoal != null) {
+      await _upsertRemoteGroupGoal(refreshedGoal);
+    }
+
+    // Update linked account balance if exists (goal is virtual envelope inside account)
+    // When adding to goal, also add to the physical account
+    if (goal.accountId != null && amount != 0) {
+      final account = await getAccount(goal.accountId!);
+      if (account != null) {
+        final newBalance = account.balance + amount;
+        await db.update(
+          'accounts',
+          {'balance': newBalance, 'updatedAt': now},
+          where: 'id = ?',
+          whereArgs: [account.id],
+        );
+        await db.rawUpdate(
+          'UPDATE accounts SET version = COALESCE(version, 0) + 1 WHERE id = ?',
+          [account.id],
+        );
+        final updatedAccount = Account.fromMap(
+          Map<String, Object?>.from(account.toMap())..['balance'] = newBalance,
+        );
+        await _upsertRemoteGroupAccount(updatedAccount);
+      }
+    }
+    if (goal.groupId != null && goal.groupId!.isNotEmpty && amount != 0) {
+      await _notifyGroupMembers(
+        groupId: goal.groupId!,
+        title: 'Progress Target Grup',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} memperbarui progress "${goal.name}"',
+        type: 'group_goal_progress_update',
+        data: {
+          'goal_id': goalId,
+          'amount': amount,
+          'current_amount': newAmount,
+        },
+      );
+    }
   }
 
   // ============ GOLD SAVINGS ============
-  Future<List<GoldType>> getGoldTypes() async {
+  Future<List<GoldType>> getGoldTypes({String? groupId}) async {
     final db = await database;
-    final maps = await db.query('gold_types', where: 'deletedAt IS NULL', orderBy: 'createdAt DESC');
+    String where = 'deletedAt IS NULL';
+    final args = <Object?>[];
+
+    if (groupId == null) {
+      where += ' AND groupId IS NULL';
+    } else if (groupId != 'all') {
+      where += ' AND groupId = ?';
+      args.add(groupId);
+    } else {
+      // 'all' means include both personal and all group types
+    }
+
+    final maps = await db.query(
+      'gold_types',
+      where: where,
+      whereArgs: args,
+      orderBy: 'createdAt DESC',
+    );
     return maps.map((m) => GoldType.fromMap(m)).toList();
   }
 
@@ -1756,7 +2679,22 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
-    await db.insert('gold_types', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'gold_types',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await _upsertRemoteGroupGoldType(type);
+    if (type.groupId != null && type.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: type.groupId!,
+        title: 'Jenis Emas Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menambahkan jenis emas "${type.name}"',
+        type: 'group_gold_type_update',
+        data: {'gold_type_id': type.id},
+      );
+    }
   }
 
   Future<void> updateGoldType(GoldType type) async {
@@ -1767,12 +2705,52 @@ class DBService {
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     await db.update('gold_types', map, where: 'id = ?', whereArgs: [type.id]);
+    await _upsertRemoteGroupGoldType(type);
+    if (type.groupId != null && type.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: type.groupId!,
+        title: 'Jenis Emas Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} mengubah jenis emas "${type.name}"',
+        type: 'group_gold_type_update',
+        data: {'gold_type_id': type.id},
+      );
+    }
   }
 
   Future<void> deleteGoldType(String id) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.update('gold_types', {'deletedAt': now, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
+    final old = await db.query(
+      'gold_types',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    await db.update(
+      'gold_types',
+      {'deletedAt': now, 'updatedAt': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (old.isNotEmpty) {
+      final deletedType = GoldType.fromMap(
+        Map<String, Object?>.from(old.first)..['deletedAt'] = now,
+      );
+      await _upsertRemoteGroupGoldType(deletedType, deletedAtMs: now);
+      final groupId = old.first['groupId'] as String?;
+      final name = old.first['name'] as String? ?? 'jenis emas';
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Jenis Emas Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus jenis emas "$name"',
+          type: 'group_gold_type_update',
+          data: {'gold_type_id': id},
+        );
+      }
+    }
   }
 
   Future<List<GoldHolding>> getGoldHoldings({String? groupId}) async {
@@ -1785,11 +2763,80 @@ class DBService {
       where += ' AND groupId = ?';
       args.add(groupId);
     }
-    final maps = await db.query('gold_holdings', where: where, whereArgs: args, orderBy: 'createdAt DESC');
+    final maps = await db.query(
+      'gold_holdings',
+      where: where,
+      whereArgs: args,
+      orderBy: 'createdAt DESC',
+    );
     return maps.map((m) => GoldHolding.fromMap(m)).toList();
   }
 
-  Future<List<GoldTransaction>> getGoldTransactions({String? typeId, String? groupId}) async {
+  Future<void> upsertGoldHolding(GoldHolding holding) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final map = holding.toMap();
+    map['updatedAt'] = now;
+    map['version'] = (map['version'] as int?) ?? 1;
+    map['userId'] = map['userId'] ?? AuthService.instance.userId;
+    map['scope'] =
+        map['scope'] ?? (holding.groupId == null ? 'personal' : 'group');
+    await db.insert(
+      'gold_holdings',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await _upsertRemoteGroupGoldHolding(holding);
+    if (holding.groupId != null && holding.groupId!.isNotEmpty) {
+      await _notifyGroupMembers(
+        groupId: holding.groupId!,
+        title: 'Holdings Emas Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} memperbarui holdings emas grup',
+        type: 'group_gold_holding_update',
+        data: {'gold_holding_id': holding.id, 'type_id': holding.typeId},
+      );
+    }
+  }
+
+  Future<void> deleteGoldHolding(String id) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final old = await db.query(
+      'gold_holdings',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    await db.update(
+      'gold_holdings',
+      {'deletedAt': now, 'updatedAt': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (old.isNotEmpty) {
+      final deletedHolding = GoldHolding.fromMap(
+        Map<String, Object?>.from(old.first)..['deletedAt'] = now,
+      );
+      await _upsertRemoteGroupGoldHolding(deletedHolding, deletedAtMs: now);
+      final groupId = old.first['groupId'] as String?;
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Holdings Emas Grup Diperbarui',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus holdings emas grup',
+          type: 'group_gold_holding_update',
+          data: {'gold_holding_id': id},
+        );
+      }
+    }
+  }
+
+  Future<List<GoldTransaction>> getGoldTransactions({
+    String? typeId,
+    String? groupId,
+  }) async {
     final db = await database;
     final clauses = <String>['deletedAt IS NULL'];
     final args = <Object?>[];
@@ -1804,7 +2851,12 @@ class DBService {
       args.add(groupId);
     }
     final where = clauses.join(' AND ');
-    final maps = await db.query('gold_transactions', where: where, whereArgs: args, orderBy: 'date DESC');
+    final maps = await db.query(
+      'gold_transactions',
+      where: where,
+      whereArgs: args,
+      orderBy: 'date DESC',
+    );
     return maps.map((m) => GoldTransaction.fromMap(m)).toList();
   }
 
@@ -1816,7 +2868,12 @@ class DBService {
     map['version'] = (map['version'] as int?) ?? 1;
     map['userId'] = map['userId'] ?? AuthService.instance.userId;
     map['scope'] = map['scope'] ?? (tx.groupId == null ? 'personal' : 'group');
-    await db.insert('gold_transactions', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'gold_transactions',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await _upsertRemoteGroupGoldTransaction(tx);
 
     // update holdings
     String where = 'typeId = ? AND deletedAt IS NULL';
@@ -1827,16 +2884,33 @@ class DBService {
       where += ' AND groupId = ?';
       args.add(tx.groupId);
     }
-    final existing = await db.query('gold_holdings', where: where, whereArgs: args, limit: 1);
+    final existing = await db.query(
+      'gold_holdings',
+      where: where,
+      whereArgs: args,
+      limit: 1,
+    );
     double newGrams = tx.grams;
     if (existing.isNotEmpty) {
       final current = (existing.first['grams'] as num?)?.toDouble() ?? 0.0;
-      newGrams = tx.txType == 'sell' ? (current - tx.grams) : (current + tx.grams);
+      newGrams = tx.txType == 'sell'
+          ? (current - tx.grams)
+          : (current + tx.grams);
       final holdingId = existing.first['id'] as String;
       await db.rawUpdate(
         'UPDATE gold_holdings SET grams = ?, updatedAt = ?, version = COALESCE(version,0)+1 WHERE id = ?',
         [newGrams, now, holdingId],
       );
+      final updatedRows = await db.query(
+        'gold_holdings',
+        where: 'id = ?',
+        whereArgs: [holdingId],
+        limit: 1,
+      );
+      if (updatedRows.isNotEmpty) {
+        final updatedHolding = GoldHolding.fromMap(updatedRows.first);
+        await _upsertRemoteGroupGoldHolding(updatedHolding);
+      }
     } else {
       final groupKey = tx.groupId ?? 'personal';
       final holding = GoldHolding(
@@ -1849,7 +2923,57 @@ class DBService {
         scope: tx.groupId == null ? 'personal' : 'group',
         groupId: tx.groupId,
       );
-      await db.insert('gold_holdings', holding.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.insert(
+        'gold_holdings',
+        holding.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await _upsertRemoteGroupGoldHolding(holding);
+    }
+    if (tx.groupId != null && tx.groupId!.isNotEmpty) {
+      final action = tx.txType == 'sell' ? 'menjual' : 'membeli';
+      await _notifyGroupMembers(
+        groupId: tx.groupId!,
+        title: 'Transaksi Emas Grup',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} $action emas ${tx.grams} gram',
+        type: 'group_gold_transaction_update',
+        data: {'gold_transaction_id': tx.id, 'type_id': tx.typeId},
+      );
+    }
+  }
+
+  Future<void> deleteGoldTransaction(String id) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final old = await db.query(
+      'gold_transactions',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    await db.update(
+      'gold_transactions',
+      {'deletedAt': now, 'updatedAt': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (old.isNotEmpty) {
+      final deletedTx = GoldTransaction.fromMap(
+        Map<String, Object?>.from(old.first)..['deletedAt'] = now,
+      );
+      await _upsertRemoteGroupGoldTransaction(deletedTx, deletedAtMs: now);
+      final groupId = old.first['groupId'] as String?;
+      if (groupId != null && groupId.isNotEmpty) {
+        await _notifyGroupMembers(
+          groupId: groupId,
+          title: 'Transaksi Emas Grup',
+          body:
+              '${AuthService.instance.userName ?? 'Anggota'} menghapus transaksi emas grup',
+          type: 'group_gold_transaction_update',
+          data: {'gold_transaction_id': id},
+        );
+      }
     }
   }
 
@@ -1863,11 +2987,16 @@ class DBService {
       where += ' AND groupId = ?';
       args.add(groupId);
     }
-    final holdings = await db.query('gold_holdings', where: where, whereArgs: args);
+    final holdings = await db.query(
+      'gold_holdings',
+      where: where,
+      whereArgs: args,
+    );
     final types = await db.query('gold_types', where: 'deletedAt IS NULL');
     final priceMap = <String, double>{};
     for (final t in types) {
-      priceMap[t['id'] as String] = (t['pricePerGram'] as num?)?.toDouble() ?? 0.0;
+      priceMap[t['id'] as String] =
+          (t['pricePerGram'] as num?)?.toDouble() ?? 0.0;
     }
     double totalGrams = 0;
     double totalValue = 0;
@@ -1882,9 +3011,47 @@ class DBService {
   }
 
   // ============ GROUP CRUD ============
+  /// Helper: Get list of group IDs where current user is an accepted member
+  Future<List<String>> getAccessibleGroupIds() async {
+    final db = await database;
+    final userId = AuthService.instance.userId;
+
+    final maps = await db.rawQuery(
+      '''
+      SELECT DISTINCT g.id
+      FROM groups g
+      INNER JOIN group_members gm ON g.id = gm.groupId
+      WHERE g.deletedAt IS NULL
+        AND gm.userId = ?
+        AND gm.status = 'accepted'
+        AND gm.deletedAt IS NULL
+    ''',
+      [userId],
+    );
+
+    return maps.map((m) => m['id'] as String).toList();
+  }
+
   Future<List<Group>> getGroups() async {
     final db = await database;
-    final maps = await db.query('groups', where: 'deletedAt IS NULL', orderBy: 'createdAt DESC');
+    final userId = AuthService.instance.userId;
+
+    // Return only groups where current user still has accepted membership.
+    // This avoids stale/ghost groups lingering in filters after leave/delete.
+    final maps = await db.rawQuery(
+      '''
+      SELECT DISTINCT g.*
+      FROM groups g
+      INNER JOIN group_members gm ON g.id = gm.groupId
+      WHERE g.deletedAt IS NULL
+        AND gm.userId = ?
+        AND gm.status = 'accepted'
+        AND gm.deletedAt IS NULL
+      ORDER BY g.createdAt DESC
+    ''',
+      [userId],
+    );
+
     return maps.map((m) => Group.fromMap(m)).toList();
   }
 
@@ -1902,46 +3069,347 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     final createdBy = map['createdBy'] as String?;
-    if (createdBy == null || createdBy.isEmpty || createdBy == 'local_user' || createdBy == 'auto') {
+    if (createdBy == null ||
+        createdBy.isEmpty ||
+        createdBy == 'local_user' ||
+        createdBy == 'auto') {
       map['createdBy'] = AuthService.instance.userId;
     }
-    await db.insert('groups', map, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'groups',
+      map,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await _notifyGroupMembers(
+      groupId: group.id,
+      title: 'Grup Diperbarui',
+      body:
+          '${AuthService.instance.userName ?? 'Anggota'} membuat grup "${group.name}"',
+      type: 'group_update',
+      data: {'group_id': group.id},
+    );
+
+    // Auto-generate categories for this group
+    await generateCategoriesForGroup(group.id);
   }
 
-  Future<void>updateGroup(Group group) async {
+  Future<void> generateCategoriesForGroup(String groupId) async {
+    try {
+      final db = await database;
+      // Get all personal categories
+      final personalCategories = await getCategories(
+        includePersonal: true,
+        includeGroup: false,
+      );
+
+      // Create group versions of each personal category
+      for (final cat in personalCategories) {
+        final groupCategory = Category(
+          id: const Uuid().v4(),
+          name: cat.name,
+          type: cat.type,
+          keywords: cat.keywords,
+          scope: 'group',
+          groupId: groupId,
+          createdAt: DateTime.now(),
+        );
+        await insertCategory(groupCategory);
+      }
+    } catch (e) {
+      print('⚠️ Error generating categories for group $groupId: $e');
+    }
+  }
+
+  Future<void> updateGroup(Group group) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     final map = group.toMap();
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
     await db.update('groups', map, where: 'id = ?', whereArgs: [group.id]);
+    await _notifyGroupMembers(
+      groupId: group.id,
+      title: 'Grup Diperbarui',
+      body:
+          '${AuthService.instance.userName ?? 'Anggota'} mengubah detail grup "${group.name}"',
+      type: 'group_update',
+      data: {'group_id': group.id},
+    );
   }
 
   Future<void> deleteGroup(String id) async {
     final db = await database;
+    final old = await db.query(
+      'groups',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
     // Remove group membership and invites, and detach group from messages/transactions
     await db.transaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
-      await txn.update('group_members', {'deletedAt': now, 'updatedAt': now}, where: 'groupId = ?', whereArgs: [id]);
+      await txn.update(
+        'group_members',
+        {'deletedAt': now, 'updatedAt': now},
+        where: 'groupId = ?',
+        whereArgs: [id],
+      );
       await txn.delete('group_invites', where: 'groupId = ?', whereArgs: [id]);
-      // detach messages and transactions (keep records but mark groupId NULL)
-      await txn.update('messages', {'groupId': null}, where: 'groupId = ?', whereArgs: [id]);
-      await txn.update('transactions', {'groupId': null}, where: 'groupId = ?', whereArgs: [id]);
-      await txn.update('groups', {'deletedAt': now, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
+      // soft-delete transactions and messages belonging to this group
+      // (do NOT set groupId=NULL as that would leak them into personal)
+      await txn.update(
+        'messages',
+        {'deletedAt': now, 'updatedAt': now},
+        where: 'groupId = ?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'transactions',
+        {'deletedAt': now, 'updatedAt': now},
+        where: 'groupId = ?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'groups',
+        {'deletedAt': now, 'updatedAt': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
     });
+    if (old.isNotEmpty) {
+      final name = old.first['name'] as String? ?? 'grup';
+      await _notifyGroupMembers(
+        groupId: id,
+        title: 'Grup Diperbarui',
+        body:
+            '${AuthService.instance.userName ?? 'Anggota'} menghapus grup "$name"',
+        type: 'group_update',
+        data: {'group_id': id},
+      );
+    }
   }
 
   Future<List<GroupInvite>> getInvitesForGroup(String groupId) async {
     final db = await database;
-    final maps = await db.query('group_invites', where: 'groupId = ?', whereArgs: [groupId], orderBy: 'createdAt DESC');
+    final maps = await db.query(
+      'group_invites',
+      where: 'groupId = ?',
+      whereArgs: [groupId],
+      orderBy: 'createdAt DESC',
+    );
     return maps.map((m) => GroupInvite.fromMap(m)).toList();
   }
 
   Future<GroupMember?> getMemberByUser(String groupId, String userId) async {
     final db = await database;
-    final maps = await db.query('group_members', where: 'groupId = ? AND userId = ?', whereArgs: [groupId, userId]);
+    final maps = await db.query(
+      'group_members',
+      where: 'groupId = ? AND userId = ? AND deletedAt IS NULL',
+      whereArgs: [groupId, userId],
+    );
     if (maps.isEmpty) return null;
     return GroupMember.fromMap(maps.first);
+  }
+
+  /// Clear all local data (for user logout or switching users)
+  /// This prevents data from previous user being shown to new user
+  Future<void> clearAllLocalData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      // Clear all tables
+      await txn.delete('messages');
+      await txn.delete('transactions');
+      await txn.delete('accounts');
+      await txn.delete('categories');
+      await txn.delete('goals');
+      await txn.delete('groups');
+      await txn.delete('group_members');
+      await txn.delete('group_invites');
+      await txn.delete('gold_types');
+      await txn.delete('gold_holdings');
+      await txn.delete('gold_transactions');
+    });
+    print('✅ All local data cleared');
+  }
+
+  /// Clear data for a specific group only (SAFE: keeps structure, resets values)
+  Future<void> clearGroupData(String groupId) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const activeRow = '(deletedAt IS NULL OR deletedAt = 0)';
+
+    await db.transaction((txn) async {
+      // Reset group accounts to 0 balance
+      final resetAccounts = await txn.rawUpdate(
+        'UPDATE accounts SET balance = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, groupId],
+      );
+
+      // Soft-delete group transactions
+      final resetTransactions = await txn.rawUpdate(
+        'UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, now, groupId],
+      );
+
+      // Reset group goals to 0
+      final resetGoals = await txn.rawUpdate(
+        'UPDATE goals SET currentAmount = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, groupId],
+      );
+
+      // Reset group gold holdings to 0
+      final resetGoldHoldings = await txn.rawUpdate(
+        'UPDATE gold_holdings SET grams = 0, purchasePrice = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, groupId],
+      );
+
+      // Soft-delete group gold transactions
+      final resetGoldTransactions = await txn.rawUpdate(
+        'UPDATE gold_transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, now, groupId],
+      );
+
+      // Soft-delete group messages (keep structure for audit)
+      final resetMessages = await txn.rawUpdate(
+        'UPDATE messages SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE groupId = ? AND $activeRow',
+        [now, now, groupId],
+      );
+
+      print(
+        '🧹 [RESET][group=$groupId] accounts=$resetAccounts tx=$resetTransactions goals=$resetGoals gold_holdings=$resetGoldHoldings gold_tx=$resetGoldTransactions messages=$resetMessages',
+      );
+    });
+    await _propagateGroupResetToCloud(groupId, now);
+    print('✅ Group data reset (values to 0) for $groupId');
+  }
+
+  /// Clear personal data only (SAFE: keeps structure, resets values)
+  Future<void> clearPersonalData() async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const personalGroupWhere =
+        "(groupId IS NULL OR groupId = '' OR groupId = 'null')";
+    const activeRow = '(deletedAt IS NULL OR deletedAt = 0)';
+
+    await db.transaction((txn) async {
+      // Reset personal accounts to 0 balance
+      final resetAccounts = await txn.rawUpdate(
+        'UPDATE accounts SET balance = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE (scope IS NULL OR scope = ?) AND $activeRow',
+        [now, 'personal'],
+      );
+
+      // Soft-delete personal transactions
+      final resetTransactions = await txn.rawUpdate(
+        'UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE $personalGroupWhere AND $activeRow',
+        [now, now],
+      );
+
+      // Reset personal goals to 0
+      final resetGoals = await txn.rawUpdate(
+        'UPDATE goals SET currentAmount = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE $personalGroupWhere AND $activeRow',
+        [now],
+      );
+
+      // Reset personal gold holdings to 0
+      final resetGoldHoldings = await txn.rawUpdate(
+        'UPDATE gold_holdings SET grams = 0, purchasePrice = 0, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE $personalGroupWhere AND $activeRow',
+        [now],
+      );
+
+      // Soft-delete personal gold transactions
+      final resetGoldTransactions = await txn.rawUpdate(
+        'UPDATE gold_transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE $personalGroupWhere AND $activeRow',
+        [now, now],
+      );
+
+      // Soft-delete personal messages
+      final resetMessages = await txn.rawUpdate(
+        'UPDATE messages SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE $personalGroupWhere AND $activeRow',
+        [now, now],
+      );
+
+      print(
+        '🧹 [RESET][personal] accounts=$resetAccounts tx=$resetTransactions goals=$resetGoals gold_holdings=$resetGoldHoldings gold_tx=$resetGoldTransactions messages=$resetMessages',
+      );
+    });
+    print('✅ Personal data reset (values to 0)');
+  }
+
+  Future<void> _propagateGroupResetToCloud(String groupId, int nowMs) async {
+    if (groupId.isEmpty) return;
+    final nowIso = DateTime.fromMillisecondsSinceEpoch(
+      nowMs,
+    ).toUtc().toIso8601String();
+
+    // Preferred path: server-side reset via Edge Function with service-role.
+    // This avoids client-side RLS limitations for group-wide mass updates.
+    try {
+      final res = await _supabase.functions.invoke(
+        'group_reset',
+        method: HttpMethod.post,
+        body: {'group_id': groupId, 'reset_at': nowIso},
+      );
+      print(
+        '☁️ [RESET-CLOUD][$groupId] function group_reset status=${res.status}',
+      );
+      if (res.status >= 200 && res.status < 300) {
+        return;
+      }
+    } catch (e) {
+      print('⚠️ [RESET-CLOUD][$groupId] function group_reset failed: $e');
+    }
+
+    Future<void> runStep(String label, Future<void> Function() action) async {
+      try {
+        await action();
+        print('☁️ [RESET-CLOUD][$groupId] $label ok');
+      } catch (e) {
+        print('⚠️ [RESET-CLOUD][$groupId] $label failed: $e');
+      }
+    }
+
+    // Push reset to cloud immediately so other members/devices don't wait for periodic sync.
+    await runStep('accounts', () async {
+      await _supabase
+          .from('accounts')
+          .update({'balance': 0, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
+
+    await runStep('goals', () async {
+      await _supabase
+          .from('goals')
+          .update({'current_amount': 0, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
+
+    await runStep('gold_holdings', () async {
+      await _supabase
+          .from('gold_holdings')
+          .update({'grams': 0, 'purchase_price': 0, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
+
+    await runStep('transactions', () async {
+      await _supabase
+          .from('transactions')
+          .update({'deleted_at': nowIso, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
+
+    await runStep('gold_transactions', () async {
+      await _supabase
+          .from('gold_transactions')
+          .update({'deleted_at': nowIso, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
+
+    await runStep('messages', () async {
+      await _supabase
+          .from('messages')
+          .update({'deleted_at': nowIso, 'updated_at': nowIso})
+          .eq('group_id', groupId);
+    });
   }
 
   Future<void> leaveGroup(String groupId, String userId) async {
@@ -1952,38 +3420,98 @@ class DBService {
     if (member.role == 'owner') {
       throw Exception('owner_cannot_leave_without_transfer');
     }
-    await db.delete('group_members', where: 'id = ?', whereArgs: [member.id]);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.rawUpdate(
+      'UPDATE group_members SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [now, now, member.id],
+    );
+    await _notifyGroupMembers(
+      groupId: groupId,
+      title: 'Anggota Grup Diperbarui',
+      body: '${AuthService.instance.userName ?? 'Anggota'} keluar dari grup',
+      type: 'group_member_update',
+      data: {'member_id': member.id, 'member_user_id': userId},
+    );
   }
 
-  Future<void> transferOwnership(String groupId, String newOwnerMemberId) async {
+  Future<void> transferOwnership(
+    String groupId,
+    String newOwnerMemberId,
+  ) async {
     final db = await database;
+    String? newOwnerUserId;
     await db.transaction((txn) async {
       // find current owner
-      final owners = await txn.query('group_members', where: 'groupId = ? AND role = ?', whereArgs: [groupId, 'owner']);
+      final owners = await txn.query(
+        'group_members',
+        where: 'groupId = ? AND role = ?',
+        whereArgs: [groupId, 'owner'],
+      );
       if (owners.isNotEmpty) {
         final current = owners.first;
-        await txn.update('group_members', {'role': 'admin'}, where: 'id = ?', whereArgs: [current['id']]);
+        await txn.update(
+          'group_members',
+          {'role': 'admin'},
+          where: 'id = ?',
+          whereArgs: [current['id']],
+        );
       }
       // promote new owner
-      await txn.update('group_members', {'role': 'owner'}, where: 'id = ?', whereArgs: [newOwnerMemberId]);
+      await txn.update(
+        'group_members',
+        {'role': 'owner'},
+        where: 'id = ?',
+        whereArgs: [newOwnerMemberId],
+      );
       // update groups.createdBy to reflect new owner userId
-      final newOwner = await txn.query('group_members', where: 'id = ?', whereArgs: [newOwnerMemberId]);
+      final newOwner = await txn.query(
+        'group_members',
+        where: 'id = ?',
+        whereArgs: [newOwnerMemberId],
+      );
       if (newOwner.isNotEmpty) {
         final uid = newOwner.first['userId'] as String;
-        await txn.update('groups', {'createdBy': uid}, where: 'id = ?', whereArgs: [groupId]);
+        newOwnerUserId = uid;
+        await txn.update(
+          'groups',
+          {'createdBy': uid},
+          where: 'id = ?',
+          whereArgs: [groupId],
+        );
       }
     });
+    await _notifyGroupMembers(
+      groupId: groupId,
+      title: 'Kepemilikan Grup Berubah',
+      body:
+          '${AuthService.instance.userName ?? 'Anggota'} memindahkan kepemilikan grup',
+      type: 'group_ownership_update',
+      data: {
+        'new_owner_member_id': newOwnerMemberId,
+        'new_owner_user_id': newOwnerUserId,
+      },
+    );
   }
 
   // ============ STATS & INSIGHTS ============
-  Future<Map<String, dynamic>> getDashboardStats({DateTime? start, DateTime? end, String? groupId, String? scope}) async {
+  Future<Map<String, dynamic>> getDashboardStats({
+    DateTime? start,
+    DateTime? end,
+    String? groupId,
+    String? scope,
+  }) async {
     final db = await database;
     final now = DateTime.now();
     final startDate = start ?? DateTime(now.year, now.month, 1);
     final endDate = end ?? DateTime(now.year, now.month + 1, 0, 23, 59, 59);
-    
-    final totals = await getTotalsBetween(startDate, endDate, groupId: groupId, scope: scope);
-    
+
+    final totals = await getTotalsBetween(
+      startDate,
+      endDate,
+      groupId: groupId,
+      scope: scope,
+    );
+
     // Top categories
     // build optional filters for groupId/scope
     String extraSql = '';
@@ -2004,18 +3532,27 @@ class DBService {
       extraArgs.add(scope);
     }
 
-    final topExpenseQuery = await db.rawQuery('''
+    final topExpenseQuery = await db.rawQuery(
+      '''
       SELECT category, SUM(amount) as total, COUNT(*) as count
       FROM transactions
       WHERE type = 'expense' AND deletedAt IS NULL
         AND date BETWEEN ? AND ?
         AND category IS NOT NULL
+        AND category NOT LIKE '%Transfer%'
+        AND category NOT IN ('Bank', 'E-Wallet', 'Setoran', 'Setoran Bank', 'Transfer dari Emas', 'Transfer dari Investasi', 'Transfer dari Tabungan')
         $extraSql
       GROUP BY category
       ORDER BY total DESC
       LIMIT 5
-    ''', [startDate.millisecondsSinceEpoch, endDate.millisecondsSinceEpoch, ...extraArgs]);
-    
+    ''',
+      [
+        startDate.millisecondsSinceEpoch,
+        endDate.millisecondsSinceEpoch,
+        ...extraArgs,
+      ],
+    );
+
     // Account balances summary - filtered by wallet (group or personal)
     final accountsData = await getAccounts();
     double totalBalance;
@@ -2031,21 +3568,32 @@ class DBService {
           .fold<double>(0, (sum, acc) => sum + acc.balance);
     } else {
       // All wallets
-      totalBalance = accountsData.fold<double>(0, (sum, acc) => sum + acc.balance);
+      totalBalance = accountsData.fold<double>(
+        0,
+        (sum, acc) => sum + acc.balance,
+      );
     }
-    
+
     // Active goals progress
-    final goalsData = await getGoals(activeOnly: true, groupId: groupId, scope: scope);
-    final goalsProgress = goalsData.map((g) => {
-      'name': g.name,
-      'progress': g.progressPercentage,
-      'current': g.currentAmount,
-      'target': g.targetAmount,
-    }).toList();
+    final goalsData = await getGoals(
+      activeOnly: true,
+      groupId: groupId,
+      scope: scope,
+    );
+    final goalsProgress = goalsData
+        .map(
+          (g) => {
+            'name': g.name,
+            'progress': g.progressPercentage,
+            'current': g.currentAmount,
+            'target': g.targetAmount,
+          },
+        )
+        .toList();
 
     // Gold summary
     final goldSummary = await getGoldSummary(groupId: groupId);
-    
+
     return {
       'income': totals['income'],
       'expense': totals['expense'],
@@ -2061,5 +3609,4 @@ class DBService {
       'goldSummary': goldSummary,
     };
   }
-
 }

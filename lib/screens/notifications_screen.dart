@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,7 +25,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Map<String, dynamic> _readData(dynamic raw) {
     if (raw is Map) {
-      return Map<String, dynamic>.from(raw as Map);
+      return Map<String, dynamic>.from(raw);
     }
     if (raw is String && raw.isNotEmpty) {
       try {
@@ -61,7 +62,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           .limit(50);
       if (rows is List) {
         setState(() {
-          _realtimeNotifs = rows.map((e) => Map<String, dynamic>.from(e)).toList();
+          _realtimeNotifs = rows
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
         });
       }
     } catch (_) {}
@@ -75,12 +78,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       event: PostgresChangeEvent.insert,
       schema: 'public',
       table: 'notifications',
-      filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'user_id',
+        value: uid,
+      ),
       callback: (payload) {
         final data = payload.newRecord;
         if (data.isEmpty) return;
         setState(() {
-          _realtimeNotifs = [Map<String, dynamic>.from(data), ..._realtimeNotifs];
+          _realtimeNotifs = [
+            Map<String, dynamic>.from(data),
+            ..._realtimeNotifs,
+          ];
         });
       },
     );
@@ -115,11 +125,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_loading)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         title: const Text('Notifikasi'),
         actions: [
+          HintIcon(
+            title: 'Panduan Notifikasi',
+            message:
+                'Notifikasi dibagi menjadi 2 jenis:\n\n'
+                '1. Notifikasi Grup: Undangan grup, aktivitas anggota, dll.\n'
+                '2. Pengingat: Insight harian otomatis tentang keuangan Anda.\n\n'
+                'Tips: Aktifkan "Insight Harian" untuk mendapat ringkasan keuangan setiap hari.',
+            icon: Icons.help_outline,
+          ),
           IconButton(
             tooltip: 'Tandai semua dibaca',
             icon: const Icon(Icons.done_all),
@@ -143,10 +167,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Notifikasi Grup', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Notifikasi Grup',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           if (_realtimeNotifs.isEmpty)
-            Text('Belum ada notifikasi.', style: TextStyle(color: Colors.grey.shade600)),
+            Text(
+              'Belum ada notifikasi.',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
           if (_realtimeNotifs.isNotEmpty)
             ..._realtimeNotifs.take(20).map((n) {
               final title = n['title']?.toString() ?? 'Notifikasi';
@@ -160,7 +190,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               final groupName = data['group_name']?.toString() ?? 'Grup';
               return ListTile(
                 leading: const Icon(Icons.notifications),
-                title: Text(title, style: TextStyle(fontWeight: isRead ? FontWeight.normal : FontWeight.bold)),
+                title: Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
+                  ),
+                ),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -174,7 +209,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             OutlinedButton(
                               onPressed: () async {
                                 try {
-                                  await GroupService.instance.respondToInvite(memberId, accept: false);
+                                  await GroupService.instance.respondToInvite(
+                                    memberId,
+                                    accept: false,
+                                  );
                                   if (id != null) {
                                     await Supabase.instance.client
                                         .from('notifications')
@@ -191,7 +229,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             FilledButton(
                               onPressed: () async {
                                 try {
-                                  await GroupService.instance.respondToInvite(memberId, accept: true);
+                                  await GroupService.instance.respondToInvite(
+                                    memberId,
+                                    accept: true,
+                                  );
                                   if (id != null) {
                                     await Supabase.instance.client
                                         .from('notifications')
@@ -203,7 +244,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   });
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Bergabung ke $groupName')),
+                                      SnackBar(
+                                        content: Text(
+                                          'Bergabung ke $groupName',
+                                        ),
+                                      ),
                                     );
                                   }
                                 } catch (_) {}
@@ -215,11 +260,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
                   ],
                 ),
-                trailing: created != null ? Text(created.split('T').first, style: const TextStyle(fontSize: 11)) : null,
+                trailing: created != null
+                    ? Text(
+                        created.split('T').first,
+                        style: const TextStyle(fontSize: 11),
+                      )
+                    : null,
                 onTap: () async {
                   if (id == null) return;
                   try {
-                    await Supabase.instance.client.from('notifications').update({'is_read': true}).eq('id', id);
+                    await Supabase.instance.client
+                        .from('notifications')
+                        .update({'is_read': true})
+                        .eq('id', id);
                     setState(() {
                       n['is_read'] = true;
                     });
@@ -228,7 +281,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               );
             }),
           const SizedBox(height: 24),
-          const Text('Pengingat', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Pengingat',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

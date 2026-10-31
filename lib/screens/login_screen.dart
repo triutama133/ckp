@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
-import 'package:catatan_keuangan_pintar/screens/register_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -36,9 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+        context.go('/home');
       }
     } catch (e) {
       if (mounted) {
@@ -54,12 +51,13 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // ignore: unused_element
   Future<void> _signInWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
       final response = await AuthService.instance.signInWithGoogle();
-      
+
       if (response == null) {
         // User cancelled
         if (mounted) setState(() => _isLoading = false);
@@ -67,15 +65,15 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+        context.go('/home');
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login Google gagal: ${_getErrorMessage(e.toString())}'),
+            content: Text(
+              'Login Google gagal: ${_getErrorMessage(e.toString())}',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -115,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     color: Theme.of(context).colorScheme.primary,
                   ),
                   const SizedBox(height: 16),
-                  
+
                   // App Name
                   Text(
                     'Catatan Keuangan Pintar',
@@ -172,7 +170,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                         ),
                         onPressed: () {
                           setState(() => _obscurePassword = !_obscurePassword);
@@ -195,7 +195,27 @@ class _LoginScreenState extends State<LoginScreen> {
                     },
                     enabled: !_isLoading,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 8),
+
+                  // Forgot Password Link
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () {
+                              context.push('/forgot-password');
+                            },
+                      child: Text(
+                        'Lupa Password?',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
 
                   // Login Button
                   ElevatedButton(
@@ -214,7 +234,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
                             ),
                           )
                         : const Text(
@@ -283,11 +305,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         onTap: _isLoading
                             ? null
                             : () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const RegisterScreen(),
-                                  ),
-                                );
+                                context.push('/register');
                               },
                         child: Text(
                           'Daftar',
@@ -306,9 +324,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _isLoading
                         ? null
                         : () {
-                            Navigator.of(context).pushReplacement(
-                              MaterialPageRoute(builder: (_) => const HomeScreen()),
-                            );
+                            context.go('/home');
                           },
                     child: Text(
                       'Lanjut tanpa login (Mode Guest)',

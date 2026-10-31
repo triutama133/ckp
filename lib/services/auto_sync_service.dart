@@ -3,6 +3,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 
 /// Professional auto-sync service for offline-first architecture
 /// Local-first: all data saved locally first, then synced to cloud when network available
@@ -13,16 +14,23 @@ class AutoSyncService {
   final _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   Timer? _syncTimer;
-  
+
   bool _isOnline = false;
   bool _isSyncing = false;
   DateTime? _lastSyncTime;
-  
+
   final _pendingSync = <String, List<Map<String, dynamic>>>{};
-  
+
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
   DateTime? get lastSyncTime => _lastSyncTime;
+
+  String? _normalizeAccountId(String? accountId) {
+    if (accountId == null || accountId.isEmpty) return null;
+    if (accountId.startsWith('saving_')) return null;
+    if (DBService.instance.isVirtualUnassignedAccountId(accountId)) return null;
+    return accountId;
+  }
 
   /// Initialize auto-sync service
   Future<void> initialize() async {
@@ -31,66 +39,70 @@ class AutoSyncService {
     _isOnline = !result.contains(ConnectivityResult.none);
 
     // Listen to connectivity changes
-    _connectivitySubscription = _connectivity.onConnectivityChanged.listen((results) {
+    _connectivitySubscription = _connectivity.onConnectivityChanged.listen((
+      results,
+    ) {
       final wasOnline = _isOnline;
       _isOnline = !results.contains(ConnectivityResult.none);
-      
+
       // If we just came online, trigger sync
       if (!wasOnline && _isOnline) {
         _triggerSync();
       }
     });
 
-    // Periodic sync every 5 minutes when online
-    _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+    // Periodic sync every 1 hour as fallback (in case realtime/edge function fails)
+    // Primary sync is now realtime events + immediate priority table sync
+    _syncTimer = Timer.periodic(const Duration(hours: 1), (_) {
       if (_isOnline && !_isSyncing) {
+        print('⏰ Performing 1-hour fallback sync');
         _triggerSync();
       }
     });
+
+    // Listen to realtime events - trigger immediate sync for priority tables
+    RealtimeSyncService.instance.onChange.listen((event) {
+      _handleRealtimeEvent(event);
+    });
+  }
+
+  /// Tables that should trigger immediate sync (high priority)
+  static const _priorityTables = {
+    'transactions',
+    'gold_holdings',
+    'gold_transactions',
+    'goals',
+    'accounts',
+  };
+
+  /// Handle realtime event - possibly trigger immediate sync
+  void _handleRealtimeEvent(RealtimeChangeEvent event) {
+    // For priority tables, sync immediately instead of waiting 5 minutes
+    if (_priorityTables.contains(event.table) && _isOnline && !_isSyncing) {
+      print('⚡ Priority table changed (${event.table}) - syncing immediately');
+      _triggerSync();
+    }
+  }
+
+  /// Get pending sync count
+  int get pendingSyncCount {
+    return _pendingSync.values.fold(0, (sum, list) => sum + list.length);
   }
 
   /// Sync a single message to Supabase
   Future<void> syncMessage(Message message) async {
-    if (!_isOnline) {
-      // Queue for later sync
-      _pendingSync.putIfAbsent('messages', () => []).add({
-        'id': message.id,
-        'group_id': message.groupId,
-        'user_id': AuthService.instance.userId,
-        'text': message.text,
-        'is_system': message.isSystem,
-        'created_at': message.createdAt.toIso8601String(),
-        'updated_at': message.createdAt.toIso8601String(),
-      });
-      return;
-    }
-
-    try {
-      await Supabase.instance.client.from('messages').upsert({
-        'id': message.id,
-        'group_id': message.groupId,
-        'user_id': AuthService.instance.userId,
-        'text': message.text,
-        'is_system': message.isSystem,
-        'created_at': message.createdAt.toIso8601String(),
-        'updated_at': message.createdAt.toIso8601String(),
-      });
-    } catch (e) {
-      // Store in pending queue if sync fails
-      _pendingSync.putIfAbsent('messages', () => []).add({
-        'id': message.id,
-        'group_id': message.groupId,
-        'user_id': AuthService.instance.userId,
-        'text': message.text,
-        'is_system': message.isSystem,
-        'created_at': message.createdAt.toIso8601String(),
-        'updated_at': message.createdAt.toIso8601String(),
-      });
-    }
+    // Messages are local-only and distributed via dedicated realtime chat flow.
+    // Do not include messages in auto-sync queue/upload.
+    return;
   }
 
   /// Sync a single transaction to Supabase
   Future<void> syncTransaction(TransactionModel transaction) async {
+    // Personal data stays local. Cloud sync only for group-scoped data.
+    if (transaction.groupId == null || transaction.groupId!.isEmpty) {
+      return;
+    }
+
     if (!_isOnline) {
       // Queue for later sync
       _pendingSync.putIfAbsent('transactions', () => []).add({
@@ -106,13 +118,79 @@ class AutoSyncService {
         'type': transaction.type,
         'scope': transaction.scope,
         'group_id': transaction.groupId,
-        'account_id': transaction.accountId,
+        'account_id': _normalizeAccountId(transaction.accountId),
         'goal_id': transaction.goalId,
         'user_id': AuthService.instance.userId,
       });
       return;
     }
 
+    try {
+      // Validate foreign keys before syncing to avoid constraint errors
+      // Only validate if FK is NON-NULL (null is valid for goal/non-account transactions)
+
+      // Check if accountId is valid (only if set)
+      if (transaction.accountId != null && transaction.accountId!.isNotEmpty) {
+        final normalized = _normalizeAccountId(transaction.accountId);
+        if (normalized == null) {
+          await _syncTransactionSafe(transaction, accountId: null);
+          return;
+        }
+        final account = await DBService.instance.getAccount(normalized);
+        if (account == null) {
+          // Account deleted, nullify for sync
+          print(
+            '⚠️  Transaction accountId (${transaction.accountId}) no longer exists, syncing with null',
+          );
+          // Sync with null accountId
+          await _syncTransactionSafe(transaction, accountId: null);
+          return;
+        }
+      }
+
+      // Check if goalId is valid (only if set)
+      if (transaction.goalId != null && transaction.goalId!.isNotEmpty) {
+        final goal = await DBService.instance.getGoal(transaction.goalId!);
+        if (goal == null) {
+          // Goal deleted, nullify for sync
+          print(
+            '⚠️  Transaction goalId (${transaction.goalId}) no longer exists, syncing with null',
+          );
+          // Sync with null goalId
+          await _syncTransactionSafe(transaction, goalId: null);
+          return;
+        }
+      }
+
+      // Both FKs valid or properly null, sync normally
+      await _syncTransactionSafe(transaction);
+    } catch (e) {
+      // Store in pending queue if sync fails
+      _pendingSync.putIfAbsent('transactions', () => []).add({
+        'id': transaction.id,
+        'message_id': transaction.messageId,
+        'amount': transaction.amount,
+        'currency': transaction.currency,
+        'category': transaction.category,
+        'description': transaction.description,
+        'date': transaction.date.toIso8601String(),
+        'created_at': transaction.createdAt.toIso8601String(),
+        'is_income': transaction.isIncome,
+        'type': transaction.type,
+        'scope': transaction.scope,
+        'group_id': transaction.groupId,
+        'account_id': _normalizeAccountId(transaction.accountId),
+        'goal_id': transaction.goalId,
+        'user_id': AuthService.instance.userId,
+      });
+    }
+  }
+
+  Future<void> _syncTransactionSafe(
+    TransactionModel transaction, {
+    String? accountId,
+    String? goalId,
+  }) async {
     try {
       await Supabase.instance.client.from('transactions').upsert({
         'id': transaction.id,
@@ -127,12 +205,13 @@ class AutoSyncService {
         'type': transaction.type,
         'scope': transaction.scope,
         'group_id': transaction.groupId,
-        'account_id': transaction.accountId,
-        'goal_id': transaction.goalId,
+        'account_id': _normalizeAccountId(accountId ?? transaction.accountId),
+        'goal_id': goalId ?? transaction.goalId,
         'user_id': AuthService.instance.userId,
       });
     } catch (e) {
-      // Store in pending queue if sync fails
+      print('⚠️  Transaction sync failed: $e');
+      // Store in pending queue
       _pendingSync.putIfAbsent('transactions', () => []).add({
         'id': transaction.id,
         'message_id': transaction.messageId,
@@ -146,8 +225,8 @@ class AutoSyncService {
         'type': transaction.type,
         'scope': transaction.scope,
         'group_id': transaction.groupId,
-        'account_id': transaction.accountId,
-        'goal_id': transaction.goalId,
+        'account_id': _normalizeAccountId(accountId ?? transaction.accountId),
+        'goal_id': goalId ?? transaction.goalId,
         'user_id': AuthService.instance.userId,
       });
     }
@@ -159,22 +238,18 @@ class AutoSyncService {
 
     _isSyncing = true;
     try {
-      // Sync all pending messages
-      final pendingMessages = _pendingSync['messages'] ?? [];
-      if (pendingMessages.isNotEmpty) {
-        try {
-          await Supabase.instance.client.from('messages').upsert(pendingMessages);
-          _pendingSync['messages'] = [];
-        } catch (_) {
-          // Keep in queue for retry
-        }
-      }
-
       // Sync all pending transactions
       final pendingTransactions = _pendingSync['transactions'] ?? [];
       if (pendingTransactions.isNotEmpty) {
+        for (final item in pendingTransactions) {
+          item['account_id'] = _normalizeAccountId(
+            item['account_id'] as String?,
+          );
+        }
         try {
-          await Supabase.instance.client.from('transactions').upsert(pendingTransactions);
+          await Supabase.instance.client
+              .from('transactions')
+              .upsert(pendingTransactions);
           _pendingSync['transactions'] = [];
         } catch (_) {
           // Keep in queue for retry
@@ -190,11 +265,6 @@ class AutoSyncService {
   /// Manually trigger sync
   Future<void> syncNow() async {
     await _triggerSync();
-  }
-
-  /// Get pending sync count for UI display
-  int get pendingSyncCount {
-    return _pendingSync.values.fold(0, (sum, list) => sum + list.length);
   }
 
   /// Dispose resources

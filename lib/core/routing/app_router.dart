@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/screens/splash_screen.dart';
+import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/screens/login_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/register_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/forgot_password_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/reset_password_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/home_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/manual_transaction_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/accounts_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/gold_savings_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
+import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
+import 'package:catatan_keuangan_pintar/screens/notifications_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/settings_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/sync_settings_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/pending_changes_screen.dart';
+
+/// Application routing configuration using GoRouter
+/// Provides declarative routing with deep-link support
+class AppRouter {
+  static final GoRouter router = GoRouter(
+    debugLogDiagnostics: true,
+    initialLocation: '/',
+    routes: [
+      // Splash & Auth Routes
+      GoRoute(
+        path: '/',
+        name: 'splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/login',
+        name: 'login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/register',
+        name: 'register',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        name: 'forgot-password',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        name: 'reset-password',
+        builder: (context, state) {
+          final token = state.uri.queryParameters['token'] ?? '';
+          return ResetPasswordScreen(token: token);
+        },
+      ),
+
+      // Main App Routes
+      GoRoute(
+        path: '/home',
+        name: 'home',
+        builder: (context, state) => const HomeScreen(),
+      ),
+      GoRoute(
+        path: '/dashboard',
+        name: 'dashboard',
+        builder: (context, state) => const DashboardScreen(),
+      ),
+      GoRoute(
+        path: '/chat',
+        name: 'chat',
+        builder: (context, state) => const ChatScreen(),
+      ),
+      GoRoute(
+        path: '/manual-transaction',
+        name: 'manual-transaction',
+        builder: (context, state) => const ManualTransactionScreen(),
+      ),
+
+      // Financial Management Routes
+      GoRoute(
+        path: '/transactions',
+        name: 'transactions',
+        builder: (context, state) => const TransactionHistoryScreen(),
+      ),
+      GoRoute(
+        path: '/accounts',
+        name: 'accounts',
+        builder: (context, state) => const AccountsScreen(),
+      ),
+      GoRoute(
+        path: '/categories',
+        name: 'categories',
+        builder: (context, state) => const CategoriesScreen(),
+      ),
+      GoRoute(
+        path: '/goals',
+        name: 'goals',
+        builder: (context, state) => const GoalsScreen(),
+      ),
+      GoRoute(
+        path: '/gold-savings',
+        name: 'gold-savings',
+        builder: (context, state) => const GoldSavingsScreen(),
+      ),
+
+      // Group & Collaboration Routes
+      GoRoute(
+        path: '/group-settings',
+        name: 'group-settings',
+        builder: (context, state) {
+          final groupId = state.uri.queryParameters['groupId'] ?? '';
+          return GroupSettingsScreen(groupId: groupId);
+        },
+      ),
+      GoRoute(
+        path: '/accept-invite',
+        name: 'accept-invite',
+        builder: (context, state) => const AcceptInviteScreen(),
+      ),
+
+      // Settings & System Routes
+      GoRoute(
+        path: '/notifications',
+        name: 'notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/settings',
+        name: 'settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/sync-settings',
+        name: 'sync-settings',
+        builder: (context, state) => const SyncSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/pending-changes',
+        name: 'pending-changes',
+        builder: (context, state) => const PendingChangesScreen(),
+      ),
+    ],
+
+    // Error handling
+    errorBuilder: (context, state) => Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: Colors.red),
+            const SizedBox(height: 16),
+            const Text(
+              'Halaman tidak ditemukan',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Path: ${state.uri.path}',
+              style: const TextStyle(color: Colors.grey),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () => context.go('/'),
+              child: const Text('Kembali ke Home'),
+            ),
+          ],
+        ),
+      ),
+    ),
+
+    // Redirect logic (optional - can be used for auth guards)
+    redirect: (context, state) {
+      final isLoggedIn = AuthService.instance.isLoggedIn;
+      final location = state.matchedLocation;
+      final isAuthRoute =
+          location == '/login' ||
+          location == '/register' ||
+          location == '/forgot-password' ||
+          location == '/reset-password';
+
+      // Keep splash accessible while app decides initial state.
+      if (location == '/') return null;
+
+      if (!isLoggedIn && !isAuthRoute) return '/login';
+      if (isLoggedIn && isAuthRoute) return '/home';
+
+      return null;
+    },
+  );
+}

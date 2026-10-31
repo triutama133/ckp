@@ -1,12 +1,12 @@
-import 'package:catatan_keuangan_pintar/screens/login_screen.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({Key? key}) : super(key: key);
+  const SettingsScreen({super.key});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -62,9 +62,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menyimpan: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
       }
     }
     if (mounted) setState(() => _saving = false);
@@ -82,9 +82,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal mengirim reset: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal mengirim reset: $e')));
       }
     }
   }
@@ -102,52 +102,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
       steps: [
         const GuideStep(
           title: 'Dashboard',
-          description: 'Lihat ringkasan keuangan Anda: pemasukan, pengeluaran, saldo, dan grafik analisis.',
+          description:
+              'Lihat ringkasan keuangan Anda: pemasukan, pengeluaran, saldo, dan grafik analisis.',
           icon: Icons.dashboard,
         ),
         const GuideStep(
           title: 'Chat Input',
-          description: 'Input transaksi dengan bahasa natural, contoh: "beli nasi goreng 25rb" atau "gaji bulan ini 5 juta".',
+          description:
+              'Input transaksi dengan bahasa natural, contoh: "beli nasi goreng 25rb" atau "gaji bulan ini 5 juta".',
           icon: Icons.chat,
         ),
         const GuideStep(
           title: 'Input Manual',
-          description: 'Gunakan form lengkap untuk memasukkan transaksi dengan detail kategori, akun, dan target.',
+          description:
+              'Gunakan form lengkap untuk memasukkan transaksi dengan detail kategori, akun, dan target.',
           icon: Icons.edit,
         ),
         const GuideStep(
           title: 'Target & Goals',
-          description: 'Buat dan kelola target tabungan seperti Haji, Umroh, Rumah, atau investasi lainnya.',
+          description:
+              'Buat dan kelola target tabungan seperti Haji, Umroh, Rumah, atau investasi lainnya.',
           icon: Icons.flag,
         ),
         const GuideStep(
           title: 'Akun & Sumber Dana',
-          description: 'Kelola berbagai akun: Bank, Tunai, Dompet Digital, Kartu Kredit. Track saldo setiap akun.',
+          description:
+              'Kelola berbagai akun: Bank, Tunai, Dompet Digital, Kartu Kredit. Track saldo setiap akun.',
           icon: Icons.account_balance_wallet,
         ),
         const GuideStep(
           title: 'Kategori',
-          description: 'Atur kategori pemasukan dan pengeluaran. Bisa dibuat otomatis atau custom sesuai kebutuhan.',
+          description:
+              'Atur kategori pemasukan dan pengeluaran. Bisa dibuat otomatis atau custom sesuai kebutuhan.',
           icon: Icons.category,
         ),
         const GuideStep(
           title: 'Scan Struk',
-          description: 'Gunakan kamera untuk scan struk belanja. Aplikasi akan ekstrak informasi secara otomatis.',
+          description:
+              'Gunakan kamera untuk scan struk belanja. Aplikasi akan ekstrak informasi secara otomatis.',
           icon: Icons.camera_alt,
         ),
         const GuideStep(
           title: 'Voice Input',
-          description: 'Gunakan suara untuk input transaksi dengan cepat, tanpa perlu mengetik.',
+          description:
+              'Gunakan suara untuk input transaksi dengan cepat, tanpa perlu mengetik.',
           icon: Icons.mic,
         ),
         const GuideStep(
           title: 'Notifikasi & Insights',
-          description: 'Dapatkan analisis pola pengeluaran, tips menabung, dan reminder untuk goal Anda.',
+          description:
+              'Dapatkan analisis pola pengeluaran, tips menabung, dan reminder untuk goal Anda.',
           icon: Icons.notifications,
         ),
         const GuideStep(
           title: 'Kolaborasi Grup',
-          description: 'Buat grup keuangan keluarga atau tim untuk berbagi transaksi dan target bersama.',
+          description:
+              'Buat grup keuangan keluarga atau tim untuk berbagi transaksi dan target bersama.',
           icon: Icons.group,
         ),
       ],
@@ -159,7 +169,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset Tutorial'),
-        content: const Text('Apakah Anda yakin ingin menampilkan kembali semua tutorial?'),
+        content: const Text(
+          'Apakah Anda yakin ingin menampilkan kembali semua tutorial?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -177,10 +189,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await TutorialService.instance.resetAllTutorials();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tutorial berhasil direset. Buka fitur untuk melihat tutorial kembali.')),
+          const SnackBar(
+            content: Text(
+              'Tutorial berhasil direset. Buka fitur untuk melihat tutorial kembali.',
+            ),
+          ),
         );
       }
     }
+  }
+
+  Future<void> _startInteractiveTutorialNow() async {
+    await TutorialService.instance.requestInteractiveAppTour();
+    if (!mounted) return;
+    context.pop(true);
   }
 
   @override
@@ -192,7 +214,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
     if (!AuthService.instance.isLoggedIn) {
       return Scaffold(
@@ -216,10 +240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const LoginScreen()),
-                      (route) => false,
-                    );
+                    context.go('/login');
                   },
                   icon: const Icon(Icons.login),
                   label: const Text('Login / Daftar'),
@@ -236,7 +257,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Profil', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Profil',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _nameCtrl,
@@ -266,19 +290,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 24),
           const Divider(),
           const SizedBox(height: 12),
-          const Text('Preferensi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Preferensi',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Auto-save Voice'),
-            subtitle: const Text('Simpan otomatis jika tidak ada konfirmasi 5 detik'),
+            subtitle: const Text(
+              'Simpan otomatis jika tidak ada konfirmasi 5 detik',
+            ),
             value: _voiceAutoSave,
             onChanged: _toggleVoiceAutoSave,
           ),
           const SizedBox(height: 24),
           const Divider(),
           const SizedBox(height: 12),
-          const Text('Bantuan & Tutorial', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Bantuan & Tutorial',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 12),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -291,13 +323,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.refresh, color: Colors.orange),
             title: const Text('Reset Tutorial'),
-            subtitle: const Text('Tampilkan kembali tutorial untuk pengguna baru'),
+            subtitle: const Text(
+              'Tampilkan kembali tutorial untuk pengguna baru',
+            ),
             onTap: () => _resetTutorials(),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.play_circle_outline, color: Colors.green),
+            title: const Text('Mulai Tutorial Interaktif'),
+            subtitle: const Text('Jalankan tur panduan fitur dari beranda'),
+            onTap: _startInteractiveTutorialNow,
           ),
           const SizedBox(height: 24),
           const Divider(),
           const SizedBox(height: 12),
-          const Text('Keamanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+            'Keamanan',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 12),
           ListTile(
             contentPadding: EdgeInsets.zero,

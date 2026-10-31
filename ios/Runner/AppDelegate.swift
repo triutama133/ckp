@@ -8,9 +8,12 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
-  // Initialize FastText platform channel stub
-  let messenger = self as! FlutterBinaryMessenger
-  _ = FastTextStub(messenger: messenger)
+    
+    // NOTE: FastText stub commented out - not yet implemented for iOS
+    // Uncomment when FastTextStub.swift is added to Xcode project
+    // let messenger = self as! FlutterBinaryMessenger
+    // _ = FastTextStub(messenger: messenger)
+    
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 }

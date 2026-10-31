@@ -4,10 +4,7 @@ import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 class InsightsWidget extends StatelessWidget {
   final List<SmartInsight> insights;
 
-  const InsightsWidget({
-    super.key,
-    required this.insights,
-  });
+  const InsightsWidget({super.key, required this.insights});
 
   @override
   Widget build(BuildContext context) {
@@ -59,11 +56,7 @@ class _InsightCard extends StatelessWidget {
               color: insight.color.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(
-              insight.icon,
-              color: insight.color,
-              size: 20,
-            ),
+            child: Icon(insight.icon, color: insight.color, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(

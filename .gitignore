@@ -35,6 +35,7 @@ migrate_working_dir/
 
 # Environment variables - JANGAN COMMIT!
 .env
+.env.client
 .env.local
 .env.*.local
 
@@ -48,3 +49,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# macOS AppleDouble files
+._*
+
+# Tooling (Node worker / Python scripts)
+node_modules/
+.venv/
+supabase/.temp/

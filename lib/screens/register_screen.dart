@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
-import 'package:catatan_keuangan_pintar/screens/home_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -59,15 +59,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
             backgroundColor: Colors.green,
           ),
         );
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+        context.go('/home');
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Registrasi gagal: ${_getErrorMessage(e.toString())}'),
+            content: Text(
+              'Registrasi gagal: ${_getErrorMessage(e.toString())}',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -77,12 +77,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  // ignore: unused_element
   Future<void> _signUpWithGoogle() async {
     setState(() => _isLoading = true);
 
     try {
       final response = await AuthService.instance.signInWithGoogle();
-      
+
       if (response == null) {
         // User cancelled
         if (mounted) setState(() => _isLoading = false);
@@ -90,15 +91,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
 
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+        context.go('/home');
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Registrasi Google gagal: ${_getErrorMessage(e.toString())}'),
+            content: Text(
+              'Registrasi Google gagal: ${_getErrorMessage(e.toString())}',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -108,7 +109,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   String _getErrorMessage(String error) {
-    if (error.contains('User already registered') || error.contains('already been registered')) {
+    if (error.contains('User already registered') ||
+        error.contains('already been registered')) {
       return 'Email sudah terdaftar. Silakan login atau reset password';
     } else if (error.contains('Password should be at least')) {
       return 'Password minimal 6 karakter';
@@ -124,6 +126,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Daftar Akun'),
         centerTitle: true,
       ),
@@ -210,7 +216,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                         ),
                         onPressed: () {
                           setState(() => _obscurePassword = !_obscurePassword);
@@ -245,10 +253,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
-                          _obscureConfirmPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscureConfirmPassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                         ),
                         onPressed: () {
-                          setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
+                          setState(
+                            () => _obscureConfirmPassword =
+                                !_obscureConfirmPassword,
+                          );
                         },
                       ),
                       border: OutlineInputBorder(
@@ -286,7 +299,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           onTap: _isLoading
                               ? null
                               : () {
-                                  setState(() => _agreeToTerms = !_agreeToTerms);
+                                  setState(
+                                    () => _agreeToTerms = !_agreeToTerms,
+                                  );
                                 },
                           child: Text.rich(
                             TextSpan(
@@ -296,7 +311,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 TextSpan(
                                   text: 'Syarat & Ketentuan',
                                   style: TextStyle(
-                                    color: Theme.of(context).colorScheme.primary,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -326,7 +343,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
                             ),
                           )
                         : const Text(

@@ -1,0 +1,242 @@
+/// Pure text-parsing helpers used by ParserService.
+/// No I/O or singletons here, so everything is unit-testable.
+
+const _thousandSuffix = r'(?:rb|ribu|k)';
+const _millionSuffix = r'(?:jt|juta|m)';
+const _billionSuffix = r'(?:miliar|milyar|b)';
+
+double _multiplierFor(String suffix) {
+  final s = suffix.trim().toLowerCase();
+  if (s.isEmpty) return 1;
+  if (s == 'rb' || s == 'ribu' || s == 'k') return 1000;
+  if (s == 'jt' || s == 'juta' || s == 'm') return 1000000;
+  if (s == 'miliar' || s == 'milyar' || s == 'b') return 1000000000;
+  return 1;
+}
+
+double _parseBase(String raw) => double.tryParse(raw.replaceAll(',', '.')) ?? 0;
+
+/// Parses a plain number written in Indonesian or English style:
+/// `1.250.000`, `25,000`, `12.000`, `1.5`.
+double? _parsePlainNumber(String raw) {
+  var s = raw.replaceAll(',', '.');
+  final dotCount = '.'.allMatches(s).length;
+  if (dotCount > 1) {
+    // multiple dots => thousand separators (e.g. 1.234.567)
+    s = s.replaceAll('.', '');
+  } else if (dotCount == 1) {
+    final parts = s.split('.');
+    // a 3-digit tail is almost always a thousand separator (e.g. 1.000)
+    if (parts.last.length == 3) s = parts.join();
+  }
+  return double.tryParse(s);
+}
+
+/// Extracts a monetary amount from free text.
+///
+/// Supports quantity × price (`2x 15rb`), suffixes (`35rb`, `1,5jt`, `25k`,
+/// `2 miliar`) and plain numbers (`Rp 12.000`). Suffixes must end a word, so
+/// `3 kopi` or `2 mangga` are not read as thousands/millions. When only plain
+/// numbers are present the largest one wins (`beli 2 roti 15000` → 15000).
+double? parseAmount(String text) {
+  final lower = text.toLowerCase();
+  final anySuffix = '(?:$_billionSuffix|$_thousandSuffix|$_millionSuffix)';
+
+  final qtyMatch = RegExp(
+    r'(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)(\s*' + anySuffix + r'\b)?',
+  ).firstMatch(lower);
+  if (qtyMatch != null) {
+    final qty = int.tryParse(qtyMatch.group(1)!) ?? 0;
+    final suffix = qtyMatch.group(3) ?? '';
+    final base = suffix.isEmpty
+        ? (_parsePlainNumber(qtyMatch.group(2)!) ?? 0)
+        : _parseBase(qtyMatch.group(2)!);
+    final total = qty * base * _multiplierFor(suffix);
+    if (total > 0) return total;
+  }
+
+  final suffixed = RegExp(
+    r'(\d+(?:[,.]\d+)?)\s*(' + anySuffix + r')\b',
+  ).firstMatch(lower);
+  if (suffixed != null) {
+    return _parseBase(suffixed.group(1)!) * _multiplierFor(suffixed.group(2)!);
+  }
+
+  double? best;
+  for (final m in RegExp(r'\d+(?:[.,]\d+)*').allMatches(lower)) {
+    // Skip date-like tokens such as 15/10 or 15-10-2024.
+    final before = m.start > 0 ? lower[m.start - 1] : '';
+    final after = m.end < lower.length ? lower[m.end] : '';
+    if ('/-'.contains(after) && after.isNotEmpty) continue;
+    if ('/-'.contains(before) && before.isNotEmpty) continue;
+    final value = _parsePlainNumber(m.group(0)!);
+    if (value != null && (best == null || value > best)) best = value;
+  }
+  return best;
+}
+
+const _weekdays = {
+  'senin': 1,
+  'monday': 1,
+  'selasa': 2,
+  'tuesday': 2,
+  'rabu': 3,
+  'wednesday': 3,
+  'kamis': 4,
+  'thursday': 4,
+  'jumat': 5,
+  "jum'at": 5,
+  'friday': 5,
+  'sabtu': 6,
+  'saturday': 6,
+  'minggu': 7,
+  'sunday': 7,
+};
+
+const _months = {
+  'jan': 1,
+  'januari': 1,
+  'january': 1,
+  'feb': 2,
+  'februari': 2,
+  'february': 2,
+  'mar': 3,
+  'maret': 3,
+  'march': 3,
+  'apr': 4,
+  'april': 4,
+  'mei': 5,
+  'may': 5,
+  'jun': 6,
+  'juni': 6,
+  'june': 6,
+  'jul': 7,
+  'juli': 7,
+  'july': 7,
+  'agu': 8,
+  'agt': 8,
+  'agustus': 8,
+  'august': 8,
+  'sep': 9,
+  'sept': 9,
+  'september': 9,
+  'okt': 10,
+  'oktober': 10,
+  'october': 10,
+  'nov': 11,
+  'november': 11,
+  'des': 12,
+  'desember': 12,
+  'december': 12,
+};
+
+bool _hasWord(String text, String word) =>
+    RegExp('(^|[^a-z])${RegExp.escape(word)}(?![a-z])').hasMatch(text);
+
+DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Extracts a transaction date from free text, relative to [now].
+///
+/// Words are matched whole (`satu` is not `sat`). A bare weekday means the
+/// most recent such day, today included, because people log past spending;
+/// prefix with `depan` (`senin depan`) for the upcoming one.
+DateTime? parseDate(String text, {DateTime? now}) {
+  final lower = text.toLowerCase();
+  final today = _day(now ?? DateTime.now());
+
+  if (lower.contains('hari ini') || _hasWord(lower, 'today')) return today;
+  if (_hasWord(lower, 'kemarin') ||
+      _hasWord(lower, 'kmrn') ||
+      _hasWord(lower, 'yesterday')) {
+    return today.subtract(const Duration(days: 1));
+  }
+  if (_hasWord(lower, 'lusa')) return today.add(const Duration(days: 2));
+  if (_hasWord(lower, 'besok') || _hasWord(lower, 'tomorrow')) {
+    return today.add(const Duration(days: 1));
+  }
+
+  for (final entry in _weekdays.entries) {
+    if (!_hasWord(lower, entry.key)) continue;
+    // "minggu ini/lalu/depan" means "this/last/next week", not Sunday.
+    if (entry.key == 'minggu' &&
+        RegExp(r'minggu\s+(ini|lalu|depan|kemarin)').hasMatch(lower)) {
+      continue;
+    }
+    final upcoming = RegExp(
+      '${RegExp.escape(entry.key)}\\s+(depan|besok)|next\\s+${RegExp.escape(entry.key)}',
+    ).hasMatch(lower);
+    if (upcoming) {
+      var days = entry.value - today.weekday;
+      if (days <= 0) days += 7;
+      return today.add(Duration(days: days));
+    }
+    var daysBack = today.weekday - entry.value;
+    if (daysBack < 0) daysBack += 7;
+    return today.subtract(Duration(days: daysBack));
+  }
+
+  // Numeric: 15/10, 15-10-2024, 15/10/24
+  final numeric = RegExp(
+    r'(?<![\d.,])(\d{1,2})[/\-](\d{1,2})(?:[/\-](\d{2,4}))?(?![\d])',
+  ).firstMatch(lower);
+  if (numeric != null) {
+    final d = int.parse(numeric.group(1)!);
+    final mo = int.parse(numeric.group(2)!);
+    var y = int.tryParse(numeric.group(3) ?? '') ?? today.year;
+    if (y < 100) y += 2000;
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) return DateTime(y, mo, d);
+  }
+
+  // "15 oktober", "tgl 15 okt 2024"
+  for (final m in RegExp(
+    r'(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?',
+  ).allMatches(lower)) {
+    final mo = _months[m.group(2)];
+    final d = int.parse(m.group(1)!);
+    if (mo == null || d < 1 || d > 31) continue;
+    final y = int.tryParse(m.group(3) ?? '') ?? today.year;
+    return DateTime(y, mo, d);
+  }
+
+  // "oktober 15", "okt 15 2024"
+  for (final m in RegExp(
+    r'(?<![a-z])([a-z]+)\s+(\d{1,2})(?![\d.,])(?:\s+(\d{4}))?',
+  ).allMatches(lower)) {
+    final mo = _months[m.group(1)];
+    final d = int.parse(m.group(2)!);
+    if (mo == null || d < 1 || d > 31) continue;
+    final y = int.tryParse(m.group(3) ?? '') ?? today.year;
+    return DateTime(y, mo, d);
+  }
+
+  return null;
+}
+
+int levenshtein(String s, String t) {
+  if (s == t) return 0;
+  if (s.isEmpty) return t.length;
+  if (t.isEmpty) return s.length;
+  final v0 = List<int>.generate(t.length + 1, (i) => i);
+  final v1 = List<int>.filled(t.length + 1, 0);
+  for (var i = 0; i < s.length; i++) {
+    v1[0] = i + 1;
+    for (var j = 0; j < t.length; j++) {
+      final cost = s[i] == t[j] ? 0 : 1;
+      final a = v1[j] + 1, b = v0[j + 1] + 1, c = v0[j] + cost;
+      v1[j + 1] = a < b ? (a < c ? a : c) : (b < c ? b : c);
+    }
+    for (var j = 0; j < v0.length; j++) {
+      v0[j] = v1[j];
+    }
+  }
+  return v1[t.length];
+}
+
+/// Case-insensitive similarity in [0, 1] based on edit distance.
+double similarity(String a, String b) {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  final maxLen = a.length > b.length ? a.length : b.length;
+  if (maxLen == 0) return 1.0;
+  return 1.0 - (levenshtein(a, b) / maxLen);
+}

@@ -3,6 +3,10 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:uuid/uuid.dart';
+import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:catatan_keuangan_pintar/services/fasttext_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_utils.dart';
 
 class ParsedTransaction {
   final double amount;
@@ -15,6 +19,9 @@ class ParsedTransaction {
   final String scope; // 'personal' | 'shared'
   final String? accountId; // Account ID for the transaction
   final String? accountName; // Account name mentioned in text
+  final String? goalId; // Goal ID for the transaction
+  final String? goalName; // Goal name mentioned in text
+  final String? groupId; // Group ID for group transactions
 
   ParsedTransaction({
     required this.amount,
@@ -27,6 +34,9 @@ class ParsedTransaction {
     this.scope = 'personal',
     this.accountId,
     this.accountName,
+    this.goalId,
+    this.goalName,
+    this.groupId,
   });
 }
 
@@ -52,7 +62,17 @@ class ParserService {
   Future<String?> _getOrCreateGroupForText(String text) async {
     final lower = text.toLowerCase();
     // simple hint words to form a group name
-    final hintWords = ['keluarga', 'teman', 'rumah', 'kantor', 'rt', 'rumah tangga', 'teman kantor', 'keluarga besar', 'tetangga'];
+    final hintWords = [
+      'keluarga',
+      'teman',
+      'rumah',
+      'kantor',
+      'rt',
+      'rumah tangga',
+      'teman kantor',
+      'keluarga besar',
+      'tetangga',
+    ];
     String? hint;
     for (final w in hintWords) {
       if (lower.contains(w)) {
@@ -61,12 +81,15 @@ class ParserService {
       }
     }
 
-    final baseName = hint != null ? 'Bersama ${hint[0].toUpperCase()}${hint.substring(1)}' : 'Grup Bersama';
+    final baseName = hint != null
+        ? 'Bersama ${hint[0].toUpperCase()}${hint.substring(1)}'
+        : 'Grup Bersama';
 
     // check existing groups for similar name
     final groups = await DBService.instance.getGroups();
     for (final g in groups) {
-      if (g.name.toLowerCase() == baseName.toLowerCase() || g.name.toLowerCase().contains(baseName.toLowerCase())) {
+      if (g.name.toLowerCase() == baseName.toLowerCase() ||
+          g.name.toLowerCase().contains(baseName.toLowerCase())) {
         return g.id;
       }
     }
@@ -82,6 +105,18 @@ class ParserService {
       createdBy: AuthService.instance.userId,
     );
     await DBService.instance.insertGroup(newGroup);
+
+    // CRITICAL: Insert creator as owner member
+    final ownerMember = GroupMember(
+      id: 'gm_${id}_${AuthService.instance.userId}',
+      groupId: id,
+      userId: AuthService.instance.userId,
+      role: 'owner',
+      status: 'accepted',
+      joinedAt: DateTime.now(),
+    );
+    await DBService.instance.insertGroupMember(ownerMember);
+
     return id;
   }
 
@@ -92,7 +127,10 @@ class ParserService {
     final needle = input.toLowerCase().trim();
     if (needle.isEmpty) return null;
     for (final cat in _customCategoriesCache) {
-      if (cat.name.toLowerCase() == needle) return cat.name;
+      final name = cat.name.toLowerCase();
+      if (name == needle) return cat.name;
+      // allow partial matches: user typed subset or category contains the phrase
+      if (name.contains(needle) || needle.contains(name)) return cat.name;
     }
     for (final entry in _categoryMap) {
       final name = (entry['category'] as String).toLowerCase();
@@ -118,10 +156,10 @@ class ParserService {
     'gojek': 'Transport',
     'pertamina': 'Bensin',
     'shell': 'Bensin',
-    'pln': 'Utilitas',
-    'listrik': 'Utilitas',
-    'pdam': 'Utilitas',
-    'air': 'Utilitas',
+    'pln': 'Listrik',
+    'listrik': 'Listrik',
+    'pdam': 'PDAM (AIR)',
+    'air': 'PDAM (AIR)',
     'telkom': 'Internet & Pulsa',
     'indihome': 'Internet & Pulsa',
     'xl': 'Internet & Pulsa',
@@ -143,137 +181,129 @@ class ParserService {
     'klinik': 'Kesehatan',
   };
 
-  // Enhanced amount parsing supporting Indonesian number format
-  double? _parseAmount(String text) {
-    final lower = text.toLowerCase();
+  Map<String, String>? _merchantMapFromAsset;
+  bool _merchantLoaded = false;
 
-    // Handle quantity x price (e.g., "2x 15000", "3 x 15rb")
-    final qtyMatch = RegExp(r'(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)(\s*(?:rb|ribu|k|jt|juta|m|miliar|milyar|b))?', caseSensitive: false).firstMatch(lower);
-    if (qtyMatch != null) {
-      final qty = int.tryParse(qtyMatch.group(1) ?? '0') ?? 0;
-      final base = double.tryParse((qtyMatch.group(2) ?? '0').replaceAll(',', '.')) ?? 0;
-      final suffix = (qtyMatch.group(3) ?? '').trim().toLowerCase();
-      double unit = base;
-      if (suffix.contains('rb') || suffix.contains('ribu') || suffix == 'k') unit = base * 1000;
-      if (suffix.contains('jt') || suffix.contains('juta') || suffix == 'm') unit = base * 1000000;
-      if (suffix.contains('miliar') || suffix.contains('milyar') || suffix == 'b') unit = base * 1000000000;
-      final total = qty * unit;
-      if (total > 0) return total;
+  Future<void> _loadMerchantMap() async {
+    if (_merchantLoaded) return;
+    _merchantLoaded = true;
+    try {
+      final raw = await rootBundle.loadString('assets/data/merchants.json');
+      final data = json.decode(raw) as Map<String, dynamic>;
+      _merchantMapFromAsset = data.map(
+        (k, v) => MapEntry(k.toLowerCase(), v.toString()),
+      );
+    } catch (e) {
+      // ignore: not critical
+      _merchantMapFromAsset = null;
     }
-    
-    // Handle Indonesian number words (ribu, juta, miliar)
-    final ribuan = RegExp(r'(\d+(?:[,\.]\d+)?)\s*(?:rb|ribu|k)', caseSensitive: false).firstMatch(lower);
-    if (ribuan != null) {
-      final base = double.tryParse(ribuan.group(1)!.replaceAll(',', '.')) ?? 0;
-      return base * 1000;
-    }
-    
-    final jutaan = RegExp(r'(\d+(?:[,\.]\d+)?)\s*(?:jt|juta|m)', caseSensitive: false).firstMatch(lower);
-    if (jutaan != null) {
-      final base = double.tryParse(jutaan.group(1)!.replaceAll(',', '.')) ?? 0;
-      return base * 1000000;
-    }
-    
-    final miliaran = RegExp(r'(\d+(?:[,\.]\d+)?)\s*(?:miliar|milyar|b)', caseSensitive: false).firstMatch(lower);
-    if (miliaran != null) {
-      final base = double.tryParse(miliaran.group(1)!.replaceAll(',', '.')) ?? 0;
-      return base * 1000000000;
-    }
-    
-    // Standard number extraction
-    final cleaned = text.replaceAll(RegExp(r"[^0-9,\.]"), ' ').replaceAll(',', '.');
-    final match = RegExp(r"(\d+[\d\.]*)").firstMatch(cleaned);
-    if (match != null) {
-      final amountStr = match.group(1)!.replaceAll('.', '');
-      return double.tryParse(amountStr);
-    }
-    
-    return null;
   }
 
-  DateTime? _parseDate(String text) {
-    final lower = text.toLowerCase();
-    final now = DateTime.now();
-    if (lower.contains('hari ini')) return DateTime(now.year, now.month, now.day);
-    if (lower.contains('kemarin')) {
-      final d = now.subtract(const Duration(days: 1));
-      return DateTime(d.year, d.month, d.day);
-    }
-    if (lower.contains('besok')) {
-      final d = now.add(const Duration(days: 1));
-      return DateTime(d.year, d.month, d.day);
-    }
-    if (lower.contains('lusa')) {
-      final d = now.add(const Duration(days: 2));
-      return DateTime(d.year, d.month, d.day);
-    }
-
-    final numeric = RegExp(r'(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?');
-    final m = numeric.firstMatch(lower);
-    if (m != null) {
-      final d = int.tryParse(m.group(1) ?? '0') ?? 0;
-      final mo = int.tryParse(m.group(2) ?? '0') ?? 0;
-      int y = int.tryParse(m.group(3) ?? '') ?? now.year;
-      if (y < 100) y = 2000 + y;
-      if (d > 0 && mo > 0) {
-        return DateTime(y, mo, d);
-      }
-    }
-
-    final monthMap = {
-      'jan': 1, 'januari': 1,
-      'feb': 2, 'februari': 2,
-      'mar': 3, 'maret': 3,
-      'apr': 4, 'april': 4,
-      'mei': 5,
-      'jun': 6, 'juni': 6,
-      'jul': 7, 'juli': 7,
-      'agu': 8, 'agustus': 8,
-      'sep': 9, 'september': 9,
-      'okt': 10, 'oktober': 10,
-      'nov': 11, 'november': 11,
-      'des': 12, 'desember': 12,
-    };
-    final named = RegExp(r'(\d{1,2})\s+([a-z]+)\s*(\d{2,4})?');
-    final m2 = named.firstMatch(lower);
-    if (m2 != null) {
-      final d = int.tryParse(m2.group(1) ?? '0') ?? 0;
-      final mo = monthMap[m2.group(2) ?? ''];
-      int y = int.tryParse(m2.group(3) ?? '') ?? now.year;
-      if (y < 100) y = 2000 + y;
-      if (d > 0 && mo != null) {
-        return DateTime(y, mo, d);
-      }
-    }
-
-    return null;
+  Map<String, String> get _activeMerchantMap {
+    if (_merchantMapFromAsset != null)
+      return {..._merchantCategoryMap, ...?_merchantMapFromAsset};
+    return _merchantCategoryMap;
   }
 
-  Future<ParsedTransaction?> parseText(String text) async {
+  double _similarity(String a, String b) => similarity(a, b);
+
+  double? _parseAmount(String text) => parseAmount(text);
+
+  DateTime? _parseDate(String text) => parseDate(text);
+
+  Future<ParsedTransaction?> parseText(String text, {String? groupId}) async {
     // Enhanced rule-based parsing with merchant detection and Indonesian number format
     try {
       final lower = text.toLowerCase();
       final parsedDate = _parseDate(text);
 
       // detect income keywords
-      final incomeKeywords = ['dapat', 'terima', 'bonus', 'gaji', 'masuk', 'menerima', 'terima uang', 'gajian', 'honorarium', 'upah', 'penghasilan', 'komisi', 'dividen', 'refund', 'cashback'];
-      final expenseKeywords = ['beli', 'bayar', 'makan', 'bensin', 'roti', 'sembako', 'pakai', 'keluar', 'belanja', 'transfer', 'kirim', 'top up', 'isi ulang', 'langganan'];
-      final savingKeywords = ['tabungan', 'dana darurat', 'savings', 'tabung', 'simpan', 'setor', 'menabung'];
-      final investmentKeywords = ['investasi', 'reksadana', 'saham', 'obligasi', 'deposito'];
+      final incomeKeywords = [
+        'dapat',
+        'terima',
+        'bonus',
+        'gaji',
+        'masuk',
+        'menerima',
+        'terima uang',
+        'gajian',
+        'honorarium',
+        'upah',
+        'penghasilan',
+        'komisi',
+        'dividen',
+        'refund',
+        'cashback',
+        'hasil jualan',
+        'dari jualan',
+        'penjualan',
+        'jualan',
+        'omset',
+        'pendapatan',
+        'pemasukan',
+        'income',
+        'uang masuk',
+      ];
+      final expenseKeywords = [
+        'beli',
+        'bayar',
+        'makan',
+        'bensin',
+        'roti',
+        'sembako',
+        'pakai',
+        'keluar',
+        'belanja',
+        'transfer',
+        'kirim',
+        'top up',
+        'isi ulang',
+        'langganan',
+        'keluar uang',
+        'pengeluaran',
+      ];
+      final savingKeywords = [
+        'tabungan',
+        'dana darurat',
+        'savings',
+        'tabung',
+        'simpan',
+        'setor',
+        'menabung',
+      ];
+      final investmentKeywords = [
+        'investasi',
+        'reksadana',
+        'saham',
+        'obligasi',
+        'deposito',
+      ];
 
       bool likelyIncome = incomeKeywords.any((k) => lower.contains(k));
       bool likelyExpense = expenseKeywords.any((k) => lower.contains(k));
       bool likelySaving = savingKeywords.any((k) => lower.contains(k));
       bool likelyInvestment = investmentKeywords.any((k) => lower.contains(k));
 
+      // Account detection variables
+      String? accountName;
+      String? accountId;
+
+      // Goal detection variables
+      String? goalName;
+      String? goalId;
+
       // Use enhanced amount parser
       final amount = _parseAmount(text);
       if (amount != null && amount > 0) {
-        // Check merchant/brand detection first
+        // Check merchant/brand detection first (asset-backed merchant map if present)
+        await _loadMerchantMap();
+        final activeMerchantMap = _activeMerchantMap;
         String? foundCategory;
-        String finalType = likelyInvestment ? 'investment' : (likelySaving ? 'saving' : 'expense');
-        
-        for (final entry in _merchantCategoryMap.entries) {
+        String finalType = likelyInvestment
+            ? 'investment'
+            : (likelySaving ? 'saving' : 'expense');
+
+        for (final entry in activeMerchantMap.entries) {
           if (lower.contains(entry.key)) {
             foundCategory = entry.value;
             finalType = 'expense'; // merchants typically indicate expenses
@@ -281,66 +311,351 @@ class ParserService {
           }
         }
 
-        // Ensure custom categories are loaded and check their keywords
-        if (!_customLoaded) {
-          await reloadCustomCategories();
-        }
-
-        // explicit category mention: "kategori: listrik"
-        final catHint = RegExp(r'kategori\s*[:=]?\s*([a-zA-Z\s]+)').firstMatch(lower);
-        if (catHint != null) {
-          final raw = catHint.group(1) ?? '';
-          final matched = _matchCategoryByName(raw);
-          if (matched != null) {
-            foundCategory = matched;
+        // fuzzy merchant detection: if no exact substring match, try similarity
+        if (foundCategory == null) {
+          double bestScore = 0.0;
+          String? bestCat;
+          for (final entry in activeMerchantMap.entries) {
+            final key = entry.key;
+            final score = _similarity(lower, key);
+            if (score > bestScore) {
+              bestScore = score;
+              bestCat = entry.value;
+            }
+          }
+          if (bestScore >= 0.7 && bestCat != null) {
+            foundCategory = bestCat;
+            finalType = 'expense';
           }
         }
-        
-        // Custom categories take precedence over merchant detection
+
+        // Enhanced category detection with better keyword recognition and context understanding
         if (foundCategory == null) {
-          for (final cat in _customCategoriesCache) {
-            final kwStr = (cat.keywords ?? '').toLowerCase();
-            if (kwStr.isEmpty) continue;
-            final kws = kwStr.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty);
-            for (final kw in kws) {
-              if (lower.contains(kw)) {
-                foundCategory = cat.name;
-                finalType = cat.type;
-                break;
+          // First, check for explicit category mentions with better patterns
+          final explicitPatterns = [
+            RegExp(r'kategori\s*[:=]?\s*([a-zA-Z\s]+)', caseSensitive: false),
+            RegExp(r'jenis\s*[:=]?\s*([a-zA-Z\s]+)', caseSensitive: false),
+            RegExp(r'type\s*[:=]?\s*([a-zA-Z\s]+)', caseSensitive: false),
+          ];
+
+          for (final pattern in explicitPatterns) {
+            final match = pattern.firstMatch(lower);
+            if (match != null) {
+              final raw = match.group(1)?.trim();
+              if (raw != null) {
+                final matched = _matchCategoryByName(raw);
+                if (matched != null) {
+                  foundCategory = matched;
+                  break;
+                }
               }
             }
-            if (foundCategory != null) break;
           }
-        }
 
-        // fallback to built-in category map
-        if (foundCategory == null) {
-          for (final entry in _categoryMap) {
-            final keywords = (entry['keywords'] as List).cast<String>();
-            for (final kw in keywords) {
-              if (lower.contains(kw)) {
-                foundCategory = entry['category'] as String;
+          // Ensure custom categories are loaded
+          if (!_customLoaded) {
+            await reloadCustomCategories();
+          }
+
+          // Get all available categories (personal + group if in group context)
+          List<Category> availableCategories = [];
+          try {
+            availableCategories = await DBService.instance.getCategories(
+              groupId: groupId,
+              includePersonal: true,
+              includeGroup: groupId != null,
+            );
+          } catch (_) {
+            availableCategories = [];
+          }
+
+          // If no explicit category, use intelligent keyword matching
+          if (foundCategory == null) {
+            // Enhanced keyword scoring system
+            Map<String, double> categoryScores = {};
+
+            // Check custom categories first (personal + group)
+            if (availableCategories.isNotEmpty) {
+              for (final cat in availableCategories) {
+                final kwStr = (cat.keywords ?? '').toLowerCase();
+                if (kwStr.isEmpty) continue;
+                final kws = kwStr
+                    .split(',')
+                    .map((s) => s.trim())
+                    .where((s) => s.isNotEmpty);
+                double score = 0.0;
+
+                for (final kw in kws) {
+                  if (lower.contains(kw)) {
+                    // Exact match gets higher score
+                    score += 1.0;
+                    // Bonus for longer keywords (more specific)
+                    if (kw.length > 3) score += 0.5;
+                  } else {
+                    // Fuzzy match for partial matches
+                    final similarity = _similarity(lower, kw);
+                    if (similarity > 0.7) {
+                      score += similarity * 0.8;
+                    }
+                  }
+                }
+
+                if (score > 0) {
+                  categoryScores[cat.name] =
+                      (categoryScores[cat.name] ?? 0) + score;
+                  if (cat.type != 'expense') finalType = cat.type;
+                }
+              }
+            }
+
+            // Check built-in categories with enhanced scoring
+            for (final entry in _categoryMap) {
+              final keywords = (entry['keywords'] as List).cast<String>();
+              double score = 0.0;
+
+              for (final kw in keywords) {
+                if (lower.contains(kw)) {
+                  score += 1.0;
+                  // Context bonuses
+                  if (kw.length > 4)
+                    score += 0.3; // Longer keywords more specific
+                  if (lower.split(' ').contains(kw))
+                    score += 0.2; // Whole word match
+                } else {
+                  // Fuzzy matching for typos or variations
+                  final similarity = _similarity(lower, kw);
+                  if (similarity > 0.75) {
+                    score += similarity * 0.6;
+                  }
+                }
+              }
+
+              if (score > 0) {
+                final catName = entry['category'] as String;
+                categoryScores[catName] =
+                    (categoryScores[catName] ?? 0) + score;
                 finalType = entry['type'] as String;
-                break;
               }
             }
-            if (foundCategory != null) break;
+
+            // Select the highest scoring category
+            if (categoryScores.isNotEmpty) {
+              var bestCategory = categoryScores.entries.reduce(
+                (a, b) => a.value > b.value ? a : b,
+              );
+              if (bestCategory.value >= 0.8) {
+                // Minimum confidence threshold
+                foundCategory = bestCategory.key;
+              }
+            }
           }
         }
 
-        // If the user explicitly indicates the source is savings (paid from savings),
-        // treat this transaction as type 'saving' (reduces saving) rather than expense from income.
-        final usedSavingPhrases = ['dari tabungan', 'pakai tabungan', 'ambil dari tabungan', 'dari simpanan', 'pakai simpanan', 'tabungan', 'tabung', 'simpan', 'setor', 'menabung', 'tarik dari tabungan'];
-        if (usedSavingPhrases.any((p) => lower.contains(p))) {
-          finalType = 'saving';
+        // Enhanced context-aware category detection for common Indonesian patterns
+        if (foundCategory == null) {
+          // Food and beverage patterns
+          if (lower.contains('makan') ||
+              lower.contains('food') ||
+              lower.contains('kuliner')) {
+            if (lower.contains('restoran') ||
+                lower.contains('cafe') ||
+                lower.contains('warung') ||
+                lower.contains('rumah makan')) {
+              foundCategory = 'Makanan & Minuman';
+            } else if (lower.contains('gorengan') ||
+                lower.contains('bakso') ||
+                lower.contains('mie') ||
+                lower.contains('nasi')) {
+              foundCategory = 'Makanan & Minuman';
+            }
+          }
+
+          // Transportation patterns
+          if (lower.contains('transport') ||
+              lower.contains('bensin') ||
+              lower.contains('pertalite') ||
+              lower.contains('pertamax')) {
+            foundCategory = 'Transportasi';
+          } else if (lower.contains('ojek') ||
+              lower.contains('grab') ||
+              lower.contains('gojek') ||
+              lower.contains('taksi')) {
+            foundCategory = 'Transportasi';
+          }
+
+          // Shopping patterns
+          if (lower.contains('belanja') || lower.contains('beli')) {
+            if (lower.contains('online') ||
+                lower.contains('tokopedia') ||
+                lower.contains('shopee') ||
+                lower.contains('lazada')) {
+              foundCategory = 'Belanja Online';
+            } else if (lower.contains('sembako') ||
+                lower.contains('kebutuhan rumah') ||
+                lower.contains('supermarket')) {
+              foundCategory = 'Belanja';
+            }
+          }
+
+          // Utilities patterns
+          if (lower.contains('listrik') ||
+              lower.contains('pln') ||
+              lower.contains('token listrik')) {
+            foundCategory = 'Utilitas';
+          } else if (lower.contains('air') ||
+              lower.contains('pdam') ||
+              lower.contains('air bersih')) {
+            foundCategory = 'Utilitas';
+          } else if (lower.contains('internet') ||
+              lower.contains('wifi') ||
+              lower.contains('paket data')) {
+            foundCategory = 'Internet & Pulsa';
+          } else if (lower.contains('pulsa') ||
+              lower.contains('top up') ||
+              lower.contains('isi ulang')) {
+            foundCategory = 'Internet & Pulsa';
+          }
+
+          // Health patterns
+          if (lower.contains('obat') ||
+              lower.contains('apotik') ||
+              lower.contains('farmasi') ||
+              lower.contains('dokter')) {
+            foundCategory = 'Kesehatan';
+          }
+
+          // Entertainment patterns
+          if (lower.contains('bioskop') ||
+              lower.contains('nonton') ||
+              lower.contains('film') ||
+              lower.contains('cgv') ||
+              lower.contains('xxi')) {
+            foundCategory = 'Hiburan';
+          } else if (lower.contains('streaming') ||
+              lower.contains('netflix') ||
+              lower.contains('spotify') ||
+              lower.contains('disney')) {
+            foundCategory = 'Hiburan';
+          }
         }
-        if (investmentKeywords.any((p) => lower.contains(p))) {
-          finalType = 'investment';
+
+        // If still not found, try fuzzy match against custom categories (levenshtein)
+        if (foundCategory == null &&
+            _customLoaded &&
+            _customCategoriesCache.isNotEmpty) {
+          double bestScore = 0.0;
+          String? bestCat;
+          for (final cat in _customCategoriesCache) {
+            final score = _similarity(lower, cat.name.toLowerCase());
+            if (score > bestScore) {
+              bestScore = score;
+              bestCat = cat.name;
+            }
+          }
+          if (bestScore >= 0.75 && bestCat != null) {
+            foundCategory = bestCat;
+            finalType = _customCategoriesCache
+                .firstWhere((c) => c.name == bestCat)
+                .type;
+          }
+        }
+
+        // As a last resort, try FastText model if available to predict label
+        if (foundCategory == null) {
+          try {
+            final hasModel = await FastTextService.instance.isModelPresent();
+            if (hasModel) {
+              final preds = await FastTextService.instance.predict(text, k: 3);
+              if (preds.isNotEmpty) {
+                for (final p in preds) {
+                  final label = (p['label'] as String?) ?? '';
+                  final score = (p['score'] as num?)?.toDouble() ?? 0.0;
+                  final labelClean = label
+                      .replaceAll('__label__', '')
+                      .replaceAll('label__', '')
+                      .trim();
+                  if (score >= 0.4 && labelClean.isNotEmpty) {
+                    // map predicted label to category if it matches our built-in map
+                    final lookup = _categoryMap.firstWhere(
+                      (e) =>
+                          (e['category'] as String).toLowerCase() ==
+                          labelClean.toLowerCase(),
+                      orElse: () => {},
+                    );
+                    if (lookup.isNotEmpty) {
+                      foundCategory = lookup['category'] as String;
+                      finalType = lookup['type'] as String;
+                      break;
+                    } else {
+                      // if label itself looks like a category name, accept it
+                      foundCategory =
+                          labelClean[0].toUpperCase() + labelClean.substring(1);
+                      finalType = 'expense';
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          } catch (e) {
+            // ignore model errors, not critical
+          }
+        }
+
+        // CRITICAL: If goalId detected, DON'T override to 'saving' type!
+        // Goal transactions should use 'income' (deposit) or 'expense' (withdrawal)
+        // Only set type='saving' if it's NOT a goal transaction
+        if (goalId == null) {
+          // If the user explicitly indicates the source is savings (paid from savings),
+          // treat this transaction as type 'saving' (reduces saving) rather than expense from income.
+          final usedSavingPhrases = [
+            'dari tabungan',
+            'pakai tabungan',
+            'ambil dari tabungan',
+            'dari simpanan',
+            'pakai simpanan',
+            'tabungan',
+            'tabung',
+            'simpan',
+            'setor',
+            'menabung',
+            'tarik dari tabungan',
+          ];
+          if (usedSavingPhrases.any((p) => lower.contains(p))) {
+            finalType = 'saving';
+          }
+          if (investmentKeywords.any((p) => lower.contains(p))) {
+            finalType = 'investment';
+          }
+        } else {
+          // Goal transaction: use income/expense based on deposit/withdrawal
+          // Will be determined in isIncome logic below
+          finalType =
+              'income'; // Default to income, will be overridden if withdrawal detected
         }
 
         // detect shared/personal scope
-        final sharedKeywords = ['bersama', 'patungan', 'split', 'split bill', 'share', 'barengan', 'bagi', 'bayar bersama', 'patungan dengan', 'bersama-sama', 'keluarga', 'teman', 'bersama teman'];
-        final personalKeywords = ['pribadi', 'sendiri', 'untuk saya', 'personal'];
+        final sharedKeywords = [
+          'bersama',
+          'patungan',
+          'split',
+          'split bill',
+          'share',
+          'barengan',
+          'bagi',
+          'bayar bersama',
+          'patungan dengan',
+          'bersama-sama',
+          'keluarga',
+          'teman',
+          'bersama teman',
+        ];
+        final personalKeywords = [
+          'pribadi',
+          'sendiri',
+          'untuk saya',
+          'personal',
+        ];
         String finalScope = 'personal';
         if (sharedKeywords.any((p) => lower.contains(p))) {
           finalScope = 'shared';
@@ -352,7 +667,9 @@ class ParserService {
         String? category;
         if (foundCategory != null) {
           category = foundCategory;
-        } else if (lower.contains('makan') || lower.contains('beli') || lower.contains('belanja')) {
+        } else if (lower.contains('makan') ||
+            lower.contains('beli') ||
+            lower.contains('belanja')) {
           category = 'Belanja';
         } else if (likelySaving) {
           category = 'Saving';
@@ -365,43 +682,225 @@ class ParserService {
           category = 'Investasi';
         }
 
-        // Parse account/sumber dana mentions (including savings)
-        String? accountName;
-        String? accountId;
-        final accountKeywords = ['dari', 'pakai', 'gunakan', 'lewat', 'via', 'melalui', 'dengan'];
-        for (final keyword in accountKeywords) {
-          // Try to extract account name after keyword
-          // Pattern: "keyword [account_name]"
-          final pattern = RegExp('$keyword\\s+([a-zA-Z0-9\\s]+?)(?:\\s+(?:beli|bayar|untuk|ke|\\d+)|\\s*\$)', caseSensitive: false);
+        // Enhanced account/source detection with better patterns
+        final accountPatterns = [
+          // Direct patterns: "dari [account]", "pakai [account]", "lewat [account]"
+          RegExp(
+            r'(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            caseSensitive: false,
+          ),
+          // Account type patterns: "rekening [account]", "kartu [account]", "dompet [account]"
+          RegExp(
+            r'(?:rekening|kartu|dompet|e-wallet|ewallet)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            caseSensitive: false,
+          ),
+          // Bank patterns: "bank [bank_name]", "[bank_name] bank"
+          RegExp(
+            r'(?:bank\s+([a-zA-Z0-9\s\.\-\(\)]+?)|([a-zA-Z0-9\s\.\-\(\)]+?)\s+bank)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            caseSensitive: false,
+          ),
+          // Digital wallet patterns: "gopay", "ovo", "dana", "shopeepay", "linkaja"
+          RegExp(
+            r'\b(gopay|ovo|dana|shopeepay|shopee\s*pay|linkaja|sakuku|jenius|bca|mandiri|bni|bri|cimb|danamon|permata|panin|uob|ocbc|dbs|hsbc|citibank|standard\s*chartered|maybank)\b',
+            caseSensitive: false,
+          ),
+        ];
+
+        for (final pattern in accountPatterns) {
           final match = pattern.firstMatch(text);
           if (match != null) {
-            final candidate = match.group(1)?.trim();
-            if (candidate != null && candidate.length > 2) {
-              // Check if this matches any known account (including savings)
-              final accounts = await DBService.instance.getAccountsWithSavings();
-              for (final acc in accounts) {
-                if (acc.name.toLowerCase().contains(candidate.toLowerCase()) || 
-                    candidate.toLowerCase().contains(acc.name.toLowerCase())) {
-                  accountName = acc.name;
-                  accountId = acc.id;
+            // Get the captured group (some patterns have multiple groups)
+            String? candidate;
+            for (int i = 1; i <= match.groupCount; i++) {
+              candidate = match.group(i)?.trim();
+              if (candidate != null && candidate.isNotEmpty) break;
+            }
+
+            if (candidate != null && candidate.length > 1) {
+              // Clean up the candidate
+              candidate = candidate
+                  .replaceAll(RegExp(r'[^\w\s\.\-\(\)]'), '')
+                  .trim();
+              if (candidate.length > 1) {
+                // Check against known accounts (including savings)
+                final accounts = await DBService.instance
+                    .getAccountsWithSavings(groupId: groupId);
+                for (final acc in accounts) {
+                  if (acc.name.toLowerCase().contains(
+                        candidate.toLowerCase(),
+                      ) ||
+                      candidate.toLowerCase().contains(
+                        acc.name.toLowerCase(),
+                      ) ||
+                      _similarity(
+                            acc.name.toLowerCase(),
+                            candidate.toLowerCase(),
+                          ) >
+                          0.8) {
+                    accountName = acc.name;
+                    accountId = acc.id;
+                    break;
+                  }
+                }
+                if (accountId == null && candidate.isNotEmpty) {
+                  // Store the mentioned name even if not found in accounts
+                  accountName = candidate;
+                }
+                break;
+              }
+            }
+          }
+        }
+
+        // If we have an account name but no accountId, try fuzzy-match existing accounts
+        if (accountName != null && (accountId == null || accountId.isEmpty)) {
+          try {
+            final allAccounts = await DBService.instance.getAccounts();
+            double bestScore = 0.0;
+            Account? bestAcc;
+            for (final acc in allAccounts) {
+              final score = _similarity(
+                accountName.toLowerCase(),
+                acc.name.toLowerCase(),
+              );
+              if (score > bestScore) {
+                bestScore = score;
+                bestAcc = acc;
+              }
+            }
+            if (bestScore >= 0.6 && bestAcc != null) {
+              accountId = bestAcc.id;
+              accountName = bestAcc.name;
+            } else {
+              // Auto-create a simple account entry to represent this source (avoid data loss)
+              final newAccId = 'acc_${const Uuid().v4()}';
+              final newAcc = Account(
+                id: newAccId,
+                name: accountName,
+                type: 'bank',
+                icon: null,
+                balance: 0.0,
+                color: null,
+                createdAt: DateTime.now(),
+                deletedAt: null,
+                scope: groupId == null ? 'personal' : 'group',
+                groupId: groupId,
+              );
+              try {
+                await DBService.instance.insertAccount(newAcc);
+                accountId = newAccId;
+              } catch (e) {
+                // ignore insertion errors
+              }
+            }
+          } catch (e) {
+            // ignore account lookup/create errors
+          }
+        }
+
+        // Goal detection: "Tabungan [name]", "untuk tabungan [name]", "ke tabungan [name]"
+        final goalPatterns = [
+          RegExp(
+            r'(?:tabungan|nabung|menabung)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:dari|pakai|lewat|via|beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            caseSensitive: false,
+          ),
+          RegExp(
+            r'(?:untuk|ke|dari)\s+(?:tabungan|nabung)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:dari|pakai|lewat|via|beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            caseSensitive: false,
+          ),
+        ];
+
+        for (final pattern in goalPatterns) {
+          final match = pattern.firstMatch(text);
+          if (match != null) {
+            String? candidate = match.group(1)?.trim();
+
+            if (candidate != null && candidate.length > 1) {
+              candidate = candidate
+                  .replaceAll(RegExp(r'[^\w\s\.\-\(\)]'), '')
+                  .trim();
+              if (candidate.length > 1) {
+                // Check against existing goals
+                final goals = await DBService.instance.getGoals(
+                  activeOnly: true,
+                  groupId: groupId,
+                );
+                double bestScore = 0.0;
+                Goal? bestGoal;
+
+                for (final goal in goals) {
+                  final score = _similarity(
+                    goal.name.toLowerCase(),
+                    candidate.toLowerCase(),
+                  );
+                  if (score > bestScore) {
+                    bestScore = score;
+                    bestGoal = goal;
+                  }
+                }
+
+                if (bestScore >= 0.6 && bestGoal != null) {
+                  goalId = bestGoal.id;
+                  goalName = bestGoal.name;
                   break;
+                } else {
+                  // Store the mentioned name even if not found
+                  goalName = candidate;
                 }
               }
-              if (accountId == null && candidate.isNotEmpty) {
-                // Store the mentioned name even if not found in accounts
-                accountName = candidate;
-              }
-              break;
             }
           }
         }
 
         // determine isIncome: prefer explicit mapping, otherwise use heuristic
-        final isIncome = finalType == 'income' ? true : (finalType == 'saving' || finalType == 'investment' ? false : likelyIncome && !likelyExpense);
+        // Prioritize income detection when clear income keywords are present
+        bool isIncome;
+
+        // CRITICAL: For goal transactions, determine deposit vs withdrawal FIRST
+        if (goalId != null) {
+          // Check for withdrawal keywords - expanded list!
+          final withdrawalKeywords = [
+            'ambil dari tabungan',
+            'tarik dari tabungan',
+            'pakai tabungan',
+            'dari tabungan',
+            'bayar dari tabungan',
+            'ambil tabungan',
+            'tarik tabungan',
+            'bayar pakai tabungan',
+            'gunakan tabungan',
+            'beli',
+            'belanja',
+            'bayar',
+            'buat',
+            'untuk beli',
+            'untuk bayar',
+          ];
+          final isWithdrawal = withdrawalKeywords.any((k) => lower.contains(k));
+
+          if (isWithdrawal) {
+            isIncome = false; // Withdrawal from goal
+            finalType = 'expense';
+          } else {
+            isIncome = true; // Deposit to goal
+            finalType = 'income';
+          }
+        } else if (finalType == 'income') {
+          isIncome = true;
+        } else if (finalType == 'saving' || finalType == 'investment') {
+          isIncome = false;
+        } else {
+          // If we have strong income indicators, classify as income
+          // unless there are also strong expense indicators
+          isIncome = likelyIncome && !likelyExpense;
+        }
 
         // split bill: "patungan 3 orang" + "per orang"/"masing-masing" -> divide amount
-        final splitCountMatch = RegExp(r'(?:patungan|split)\s*(\d{1,2})\s*(?:orang|org|pax)').firstMatch(lower);
-        if (splitCountMatch != null && (lower.contains('per orang') || lower.contains('masing-masing'))) {
+        final splitCountMatch = RegExp(
+          r'(?:patungan|split)\s*(\d{1,2})\s*(?:orang|org|pax)',
+        ).firstMatch(lower);
+        if (splitCountMatch != null &&
+            (lower.contains('per orang') || lower.contains('masing-masing'))) {
           final n = int.tryParse(splitCountMatch.group(1) ?? '0') ?? 0;
           if (n > 1) {
             return ParsedTransaction(
@@ -415,6 +914,8 @@ class ParserService {
               date: parsedDate,
               accountId: accountId,
               accountName: accountName,
+              goalId: goalId,
+              goalName: goalName,
             );
           }
         }
@@ -430,6 +931,8 @@ class ParserService {
           date: parsedDate,
           accountId: accountId,
           accountName: accountName,
+          goalId: goalId,
+          goalName: goalName,
         );
       }
     } catch (e) {
@@ -440,31 +943,44 @@ class ParserService {
 
   Future<Map<String, dynamic>?> parseDeleteIntent(String text) async {
     final lower = text.toLowerCase();
-    if (!lower.contains('hapus') && !lower.contains('delete') && !lower.contains('hapuskan')) return null;
+    if (!lower.contains('hapus') &&
+        !lower.contains('delete') &&
+        !lower.contains('hapuskan'))
+      return null;
 
     // match "hapus 3 transaksi terakhir"
-    final lastMatch = RegExp(r'hapus\s+(\d+)\s+transaksi\s+terakhir').firstMatch(lower);
+    final lastMatch = RegExp(
+      r'hapus\s+(\d+)\s+transaksi\s+terakhir',
+    ).firstMatch(lower);
     if (lastMatch != null) {
       final n = int.tryParse(lastMatch.group(1) ?? '0') ?? 0;
       if (n > 0) return {'mode': 'last', 'count': n};
     }
 
     // match "hapus transaksi terakhir" or "hapus terakhir" -> default to 1
-    final lastImplicit = RegExp(r'hapus(?:\s+transaksi)?\s+(?:yang\s+)?terakhir').firstMatch(lower);
+    final lastImplicit = RegExp(
+      r'hapus(?:\s+transaksi)?\s+(?:yang\s+)?terakhir',
+    ).firstMatch(lower);
     if (lastImplicit != null) {
       return {'mode': 'last', 'count': 1};
     }
 
     // match "hapus transaksi 09/08(/2025)" or "hapus 09-08-2025"
-    final numericDate = RegExp(r'hapus(?:\s+transaksi)?\s+(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{4}))?');
+    final numericDate = RegExp(
+      r'hapus(?:\s+transaksi)?\s+(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{4}))?',
+    );
     final mNum = numericDate.firstMatch(lower);
     if (mNum != null) {
       final d = int.tryParse(mNum.group(1) ?? '0') ?? 0;
       final m = int.tryParse(mNum.group(2) ?? '0') ?? 0;
-      final y = int.tryParse(mNum.group(3) ?? '${DateTime.now().year}') ?? DateTime.now().year;
+      final y =
+          int.tryParse(mNum.group(3) ?? '${DateTime.now().year}') ??
+          DateTime.now().year;
       if (d > 0 && m > 0) {
         final start = DateTime(y, m, d);
-        final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
+        final end = start
+            .add(const Duration(days: 1))
+            .subtract(const Duration(milliseconds: 1));
         return {'mode': 'range', 'start': start, 'end': end};
       }
     }
@@ -473,23 +989,37 @@ class ParserService {
     final now = DateTime.now();
     if (lower.contains('hari ini') || lower.contains('today')) {
       final start = DateTime(now.year, now.month, now.day);
-      final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
+      final end = start
+          .add(const Duration(days: 1))
+          .subtract(const Duration(milliseconds: 1));
       return {'mode': 'range', 'start': start, 'end': end};
     }
     if (lower.contains('kemarin') || lower.contains('yesterday')) {
-      final day = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+      final day = DateTime(
+        now.year,
+        now.month,
+        now.day,
+      ).subtract(const Duration(days: 1));
       final start = DateTime(day.year, day.month, day.day);
-      final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
+      final end = start
+          .add(const Duration(days: 1))
+          .subtract(const Duration(milliseconds: 1));
       return {'mode': 'range', 'start': start, 'end': end};
     }
     if (lower.contains('bulan ini') || lower.contains('this month')) {
       final start = DateTime(now.year, now.month, 1);
-      final end = DateTime(now.year, now.month + 1, 1).subtract(const Duration(milliseconds: 1));
+      final end = DateTime(
+        now.year,
+        now.month + 1,
+        1,
+      ).subtract(const Duration(milliseconds: 1));
       return {'mode': 'range', 'start': start, 'end': end};
     }
 
     // match "hapus seluruh transaksi" or "hapus semua transaksi" -> all transactions
-    if (lower.contains('seluruh transaksi') || lower.contains('semua transaksi') || lower.contains('hapus semua')) {
+    if (lower.contains('seluruh transaksi') ||
+        lower.contains('semua transaksi') ||
+        lower.contains('hapus semua')) {
       return {'mode': 'all'};
     }
 
@@ -497,10 +1027,52 @@ class ParserService {
   }
 
   // --- New: Rule-based intent parser to return structured intents for the chat UI ---
-  Future<Map<String, dynamic>> parseIntent(String text) async {
+  Future<Map<String, dynamic>> parseIntent(
+    String text, {
+    String? groupId,
+  }) async {
     final lower = text.toLowerCase().trim();
 
-    // 1) delete intent (explicit)
+    // 1) reset intent (per kantong/group)
+    final resetKeywords = [
+      'reset',
+      'clear',
+      'hapus semua',
+      'kosongkan',
+      'clear all',
+      '0kan',
+      'bersihkan',
+      'reset semua',
+    ];
+    if (resetKeywords.any((k) => lower.contains(k))) {
+      // Extract target: personal atau group name
+      String? target;
+
+      // Check if personal
+      if (lower.contains('personal') || lower.contains('pribadi')) {
+        target = 'personal';
+      } else {
+        // Try to extract group name after reset keyword
+        // e.g., "reset family", "reset kantor", "clear keluarga"
+        for (final keyword in resetKeywords) {
+          final pattern = RegExp('$keyword\\s+(.+)', caseSensitive: false);
+          final match = pattern.firstMatch(text);
+          if (match != null) {
+            target = match.group(1)?.trim();
+            break;
+          }
+        }
+      }
+
+      return {
+        'intent': 'reset',
+        'confidence': 0.95,
+        'target': target, // 'personal', group name, or null (ask user)
+        'raw': text,
+      };
+    }
+
+    // 2) delete intent (explicit)
     final deleteSpec = await parseDeleteIntent(text);
     if (deleteSpec != null) {
       return {
@@ -511,32 +1083,78 @@ class ParserService {
       };
     }
 
-    // 2) check for summary/list intents
-    final wantsSummary = ['ringkasan', 'total', 'berapa', 'pendapatan', 'pengeluaran', 'saldo'].any((k) => lower.contains(k));
-    final wantsList = ['daftar', 'tampilkan', 'catatan', 'list', 'show', 'lihat'].any((k) => lower.contains(k));
+    // 3) check for summary/list intents
+    final wantsSummary = [
+      'ringkasan',
+      'total',
+      'berapa',
+      'pendapatan',
+      'pengeluaran',
+      'saldo',
+    ].any((k) => lower.contains(k));
+    final wantsList = [
+      'daftar',
+      'tampilkan',
+      'catatan',
+      'list',
+      'show',
+      'lihat',
+    ].any((k) => lower.contains(k));
 
-    // 3) attempt to parse period from text (basic)
+    // 4) attempt to parse period from text (basic)
     Map<String, dynamic> parsePeriod(String input) {
       final now = DateTime.now();
       if (input.contains('hari ini') || input.contains('today')) {
         final start = DateTime(now.year, now.month, now.day);
-        final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
-        return {'isPeriod': true, 'start': start, 'end': end, 'label': 'hari ini', 'periodKey': 'day'};
+        final end = start
+            .add(const Duration(days: 1))
+            .subtract(const Duration(milliseconds: 1));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': 'hari ini',
+          'periodKey': 'day',
+        };
       }
       if (input.contains('kemarin') || input.contains('yesterday')) {
-        final d = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+        final d = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 1));
         final start = DateTime(d.year, d.month, d.day);
-        final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
-        return {'isPeriod': true, 'start': start, 'end': end, 'label': 'kemarin', 'periodKey': 'day'};
+        final end = start
+            .add(const Duration(days: 1))
+            .subtract(const Duration(milliseconds: 1));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': 'kemarin',
+          'periodKey': 'day',
+        };
       }
       if (input.contains('bulan ini') || input.contains('this month')) {
         final start = DateTime(now.year, now.month, 1);
-        final end = DateTime(now.year, now.month + 1, 1).subtract(const Duration(milliseconds: 1));
-        return {'isPeriod': true, 'start': start, 'end': end, 'label': 'bulan ini', 'periodKey': 'month'};
+        final end = DateTime(
+          now.year,
+          now.month + 1,
+          1,
+        ).subtract(const Duration(milliseconds: 1));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': 'bulan ini',
+          'periodKey': 'month',
+        };
       }
 
       // numeric date dd/mm[/yyyy]
-      final numericDate = RegExp(r'(?:pada\s*)?(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{4}))?');
+      final numericDate = RegExp(
+        r'(?:pada\s*)?(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{4}))?',
+      );
       final m = numericDate.firstMatch(input);
       if (m != null) {
         final d = int.tryParse(m.group(1) ?? '0') ?? 0;
@@ -544,8 +1162,17 @@ class ParserService {
         final yy = int.tryParse(m.group(3) ?? '${now.year}') ?? now.year;
         if (d > 0 && mm > 0) {
           final start = DateTime(yy, mm, d);
-          final end = start.add(const Duration(days: 1)).subtract(const Duration(milliseconds: 1));
-          return {'isPeriod': true, 'start': start, 'end': end, 'label': '${d.toString().padLeft(2,'0')}/${mm.toString().padLeft(2,'0')}/${yy}', 'periodKey': 'day'};
+          final end = start
+              .add(const Duration(days: 1))
+              .subtract(const Duration(milliseconds: 1));
+          return {
+            'isPeriod': true,
+            'start': start,
+            'end': end,
+            'label':
+                '${d.toString().padLeft(2, '0')}/${mm.toString().padLeft(2, '0')}/$yy',
+            'periodKey': 'day',
+          };
         }
       }
 
@@ -561,11 +1188,24 @@ class ParserService {
         final m = RegExp(r'(?:daftar|tampilkan)\s+(\d{1,3})').firstMatch(s);
         if (m != null) return int.tryParse(m.group(1) ?? '0');
         // also support word numbers like 'daftar sepuluh' (basic)
-        final wordMatch = RegExp(r'(?:daftar|tampilkan)\s+([a-z\-\s]+)\s+transaksi').firstMatch(s);
+        final wordMatch = RegExp(
+          r'(?:daftar|tampilkan)\s+([a-z\-\s]+)\s+transaksi',
+        ).firstMatch(s);
         if (wordMatch != null) {
           final w = (wordMatch.group(1) ?? '').trim();
           // simple mapping for common words
-          final map = {'satu':1,'dua':2,'tiga':3,'empat':4,'lima':5,'enam':6,'tujuh':7,'delapan':8,'sembilan':9,'sepuluh':10};
+          final map = {
+            'satu': 1,
+            'dua': 2,
+            'tiga': 3,
+            'empat': 4,
+            'lima': 5,
+            'enam': 6,
+            'tujuh': 7,
+            'delapan': 8,
+            'sembilan': 9,
+            'sepuluh': 10,
+          };
           if (map.containsKey(w)) return map[w];
         }
         return null;
@@ -594,13 +1234,18 @@ class ParserService {
 
     // 4) parse transactions (single or batch) -- only if not explicitly asking for list/summary
     final parts = text
-        .split(RegExp(r'[,;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|\blalu\b|\bterus\b|\bserta\b', caseSensitive: false))
+        .split(
+          RegExp(
+            r'[,;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|\blalu\b|\bterus\b|\bserta\b',
+            caseSensitive: false,
+          ),
+        )
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
     final parsedList = <ParsedTransaction>[];
     for (final p in parts) {
-      final pParsed = await parseText(p);
+      final pParsed = await parseText(p, groupId: groupId);
       if (pParsed != null) parsedList.add(pParsed);
     }
 
@@ -629,5 +1274,4 @@ class ParserService {
     // 6) fallback: return unknown with low confidence
     return {'intent': 'unknown', 'confidence': 0.3, 'raw': text};
   }
-
 }
