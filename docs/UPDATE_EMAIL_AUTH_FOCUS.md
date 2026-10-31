@@ -29,7 +29,7 @@ File baru: `docs/supabase_setup.md`
 - Perbandingan dengan VPS self-hosted
 
 ### 3. **Documentation Updated ✅**
-File: `AUTH_IMPLEMENTATION.md`
+File: `docs/archive/AUTH_IMPLEMENTATION.md`
 
 **Update:**
 - Tandai Google Sign-In sebagai DISABLED

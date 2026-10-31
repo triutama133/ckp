@@ -1,0 +1,39 @@
+-- =========================================================
+-- SUPABASE CONFIGURATION FOR PASSWORD RESET DEEP LINKS
+-- =========================================================
+-- 
+-- To enable password reset emails with deep links to your Flutter app,
+-- configure the redirect URL in Supabase:
+--
+-- 1. Go to Supabase Dashboard → Authentication → URL Configuration
+--    https://supabase.com/dashboard/project/YOUR_PROJECT_ID/settings/auth
+--
+-- 2. Set "Redirect URLs" to include your deep link scheme:
+--    Add: ckp://reset-password?token={{.token}}
+--
+-- 3. Save the configuration
+--
+-- When users click "Lupa Password?" and submit their email,
+-- Supabase will send them a reset link. The link will be formatted as:
+--    ckp://reset-password?token=<JWT_TOKEN>
+--
+-- The Flutter app will intercept this deep link and open the
+-- ResetPasswordScreen with the token, allowing users to set a new password.
+--
+-- =========================================================
+-- IMPORTANT NOTES
+-- =========================================================
+--
+-- - The `{{.token}}` placeholder is automatically replaced by Supabase
+--   with the actual reset token
+--
+-- - Make sure the deep link scheme "ckp" matches what you configured
+--   in your AndroidManifest.xml and ios/Runner/Info.plist
+--
+-- - If you change the scheme, update it everywhere:
+--   1. This file (ckp://reset-password?token=...)
+--   2. main.dart (_handleDeepLink function)
+--   3. AndroidManifest.xml (intent-filter)
+--   4. ios/Runner/Info.plist (CFBundleURLSchemes)
+--
+-- =========================================================

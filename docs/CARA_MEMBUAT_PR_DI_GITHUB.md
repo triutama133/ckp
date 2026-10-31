@@ -32,7 +32,7 @@ Jika Anda mengalami kesulitan membuat Pull Request di GitHub, ikuti panduan ini.
 
 7. **Isi informasi PR:**
    - **Title**: Misalnya "Implement group member email, wallet categories, app icon, and user hints"
-   - **Description**: Copy dari `IMPLEMENTATION_COMPLETE.md` atau tulis ringkasan
+   - **Description**: Copy dari `docs/archive/IMPLEMENTATION_COMPLETE.md` atau tulis ringkasan
 
 8. **Klik "Create pull request"** lagi untuk finalisasi
 

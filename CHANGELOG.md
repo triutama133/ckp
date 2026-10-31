@@ -1,5 +1,29 @@
 # Changelog - Catatan Keuangan Pintar
 
+## [Unreleased] - 2026-10-31
+
+### 🔐 Security
+- App now bundles `.env.client` (public keys only) instead of `.env`, which held the service-role key and Firebase service account. **Rotate those keys.**
+- `send_push` Edge Function now requires a valid JWT and only pushes to the caller or users who share a group with them.
+- Release builds no longer print debug logs (user IDs/emails) to device logs.
+
+### 🐛 Fixes (chat parsing)
+- `beli 3 kopi 25000` no longer parses as Rp 3.000, and `2 mangga 30000` no longer as Rp 2.000.000. Suffixes `k`/`m`/`b` must end a word.
+- With several plain numbers, the largest is taken as the amount (`beli 2 roti 15000` → Rp 15.000).
+- Words like `satu`, `lemon`, `wedang` and `jajan` no longer shift the transaction date.
+- A bare weekday (`makan senin`) now means the most recent one, not next week. Use `senin depan` for upcoming.
+
+### 🎨 UI/UX
+- Dark theme now has the same component styling as light (buttons, chips, nav bar, snackbars, list tiles, dividers).
+- Manual entry screen is readable in dark mode (theme colors instead of hard-coded grays).
+- Consistent `Rp 1.250.000` formatting in group push messages and insights (the emergency-fund insight was missing `Rp`).
+
+### 🛠️ Workflow
+- GitHub Actions CI: env guard, format check, analyze, tests.
+- `scripts/check_client_env.sh` guards the bundled env.
+- Tests: 2 → 32 (parser, formatter, theme).
+- Repo root tidied: historical notes moved to `docs/archive/`. New docs: ARCHITECTURE, CODE_STYLE, DATABASE, DESIGN_SYSTEM, PRD, SECURITY, TESTING.
+
 ## [Unreleased] - 2026-02-08
 
 ### 🔐 Authentication System (NEW)

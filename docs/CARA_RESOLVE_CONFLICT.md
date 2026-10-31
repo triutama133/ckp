@@ -81,4 +81,4 @@ PR ini mengimplementasikan 4 fitur utama:
 3. 🎨 Konfigurasi untuk mengganti app icon
 4. 💡 Sistem hint dan tutorial untuk user baru
 
-Lihat detail lengkap di `IMPLEMENTATION_COMPLETE.md`
+Lihat detail lengkap di `docs/archive/IMPLEMENTATION_COMPLETE.md`
