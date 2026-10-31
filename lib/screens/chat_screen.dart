@@ -1609,7 +1609,7 @@ class ChatScreen extends HookWidget {
                         Icon(
                           Icons.chat_bubble_outline,
                           size: 64,
-                          color: Colors.grey.shade300,
+                          color: Theme.of(context).colorScheme.outlineVariant,
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -1617,13 +1617,19 @@ class ChatScreen extends HookWidget {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w500,
-                            color: Colors.grey.shade600,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           'Mulai chat dengan mengirim pesan!',
-                          style: TextStyle(color: Colors.grey.shade500),
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -1660,14 +1666,18 @@ class ChatScreen extends HookWidget {
                                     vertical: 6,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.grey.shade200,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest,
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
                                     _formatDateSeparator(msg.createdAt),
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: Colors.grey.shade700,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -1693,7 +1703,9 @@ class ChatScreen extends HookWidget {
                                       width: 32,
                                       height: 32,
                                       decoration: BoxDecoration(
-                                        color: Colors.blue.shade100,
+                                        color: Colors.blue.withValues(
+                                          alpha: 0.14,
+                                        ),
                                         shape: BoxShape.circle,
                                       ),
                                       child: Center(
@@ -1825,10 +1837,12 @@ class ChatScreen extends HookWidget {
                                         ),
                                         decoration: BoxDecoration(
                                           color: isMe
-                                              ? const Color(
-                                                  0xFF128C7E,
-                                                ) // WhatsApp green
-                                              : Colors.white,
+                                              ? Theme.of(
+                                                  context,
+                                                ).colorScheme.primary
+                                              : Theme.of(context)
+                                                    .colorScheme
+                                                    .surfaceContainerHigh,
                                           borderRadius: BorderRadius.only(
                                             topLeft: const Radius.circular(16),
                                             topRight: const Radius.circular(16),
@@ -1839,15 +1853,6 @@ class ChatScreen extends HookWidget {
                                               isMe ? 4 : 16,
                                             ),
                                           ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.08,
-                                              ),
-                                              blurRadius: 3,
-                                              offset: const Offset(0, 1),
-                                            ),
-                                          ],
                                         ),
                                         child: Column(
                                           crossAxisAlignment:
@@ -1862,7 +1867,9 @@ class ChatScreen extends HookWidget {
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,
-                                                  color: Colors.blue.shade700,
+                                                  color: Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary,
                                                 ),
                                               ),
                                               const SizedBox(height: 4),
@@ -1874,8 +1881,12 @@ class ChatScreen extends HookWidget {
                                               style: TextStyle(
                                                 fontSize: 15,
                                                 color: isMe
-                                                    ? Colors.white
-                                                    : Colors.black87,
+                                                    ? Theme.of(
+                                                        context,
+                                                      ).colorScheme.onPrimary
+                                                    : Theme.of(
+                                                        context,
+                                                      ).colorScheme.onSurface,
                                                 height: 1.4,
                                               ),
                                             ),
@@ -1893,11 +1904,15 @@ class ChatScreen extends HookWidget {
                                                   style: TextStyle(
                                                     fontSize: 11,
                                                     color: isMe
-                                                        ? Colors.white
+                                                        ? Theme.of(context)
+                                                              .colorScheme
+                                                              .onPrimary
                                                               .withValues(
                                                                 alpha: 0.7,
                                                               )
-                                                        : Colors.grey.shade600,
+                                                        : Theme.of(context)
+                                                              .colorScheme
+                                                              .onSurfaceVariant,
                                                   ),
                                                 ),
                                                 if (isMe) ...[
@@ -1908,8 +1923,12 @@ class ChatScreen extends HookWidget {
                                                     color:
                                                         selectedGroupId.value !=
                                                             null
-                                                        ? Colors.blue.shade200
-                                                        : Colors.white
+                                                        ? Theme.of(context)
+                                                              .colorScheme
+                                                              .onPrimary
+                                                        : Theme.of(context)
+                                                              .colorScheme
+                                                              .onPrimary
                                                               .withValues(
                                                                 alpha: 0.7,
                                                               ),
@@ -1941,14 +1960,7 @@ class ChatScreen extends HookWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, -2),
-                ),
-              ],
+              color: Theme.of(context).colorScheme.surfaceContainer,
             ),
             child: Row(
               children: [
@@ -2079,13 +2091,15 @@ class ChatScreen extends HookWidget {
                                     ),
                                   ),
                                   if (receipt.items.length > 10)
-                                    const Padding(
+                                    Padding(
                                       padding: EdgeInsets.only(top: 6),
                                       child: Text(
                                         '...dan item lainnya',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: Colors.grey,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
                                         ),
                                       ),
                                     ),
@@ -2165,7 +2179,7 @@ class ChatScreen extends HookWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: TextField(
@@ -2190,12 +2204,12 @@ class ChatScreen extends HookWidget {
                 // Send button
                 Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF128C7E),
+                    color: Theme.of(context).colorScheme.primary,
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
                     icon: const Icon(Icons.send),
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimary,
                     iconSize: 20,
                     onPressed: () async {
                       final text = controller.text.trim();

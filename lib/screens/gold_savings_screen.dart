@@ -330,8 +330,8 @@ class GoldSavingsScreen extends HookWidget {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: gainLoss >= 0
-                              ? Colors.green.shade50
-                              : Colors.red.shade50,
+                              ? Colors.green.withValues(alpha: 0.14)
+                              : Colors.red.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: gainLoss >= 0
@@ -868,16 +868,11 @@ class GoldSavingsScreen extends HookWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade300),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String?>(
@@ -946,7 +941,9 @@ class GoldSavingsScreen extends HookWidget {
                     selected: {selectedTab.value},
                     onSelectionChanged: (s) => selectedTab.value = s.first,
                     style: SegmentedButton.styleFrom(
-                      selectedBackgroundColor: Colors.amber.shade100,
+                      selectedBackgroundColor: Colors.amber.withValues(
+                        alpha: 0.14,
+                      ),
                     ),
                   ),
                 ),
@@ -1037,15 +1034,8 @@ class GoldSavingsScreen extends HookWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1058,7 +1048,9 @@ class GoldSavingsScreen extends HookWidget {
           if (types.isEmpty)
             Text(
               'Belum ada tipe emas',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ...types.map(
             (t) => ListTile(
@@ -1144,12 +1136,18 @@ class GoldSavingsScreen extends HookWidget {
                 const SizedBox(height: 16),
                 Text(
                   'Belum ada kepemilikan emas',
-                  style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Tambahkan tipe emas lalu catat emas yang kamu pegang',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1178,15 +1176,8 @@ class GoldSavingsScreen extends HookWidget {
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -1202,7 +1193,7 @@ class GoldSavingsScreen extends HookWidget {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
+                            color: Colors.amber.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
@@ -1227,7 +1218,9 @@ class GoldSavingsScreen extends HookWidget {
                                 '${holding.grams.toStringAsFixed(2)} gram',
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: Colors.grey.shade600,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             ],
@@ -1251,8 +1244,8 @@ class GoldSavingsScreen extends HookWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: gainLoss >= 0
-                                      ? Colors.green.shade50
-                                      : Colors.red.shade50,
+                                      ? Colors.green.withValues(alpha: 0.14)
+                                      : Colors.red.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
@@ -1275,7 +1268,9 @@ class GoldSavingsScreen extends HookWidget {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerLow,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
@@ -1288,7 +1283,9 @@ class GoldSavingsScreen extends HookWidget {
                                     'Harga Beli',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.grey.shade600,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                   Text(
@@ -1304,7 +1301,7 @@ class GoldSavingsScreen extends HookWidget {
                             Icon(
                               Icons.arrow_forward,
                               size: 16,
-                              color: Colors.grey.shade400,
+                              color: Theme.of(context).colorScheme.outline,
                             ),
                             Expanded(
                               child: Column(
@@ -1314,7 +1311,9 @@ class GoldSavingsScreen extends HookWidget {
                                     'Harga Jual',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.grey.shade600,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                   Text(
@@ -1348,7 +1347,7 @@ class GoldSavingsScreen extends HookWidget {
                             'long-press untuk hapus',
                             style: TextStyle(
                               fontSize: 10,
-                              color: Colors.grey.shade400,
+                              color: Theme.of(context).colorScheme.outline,
                               fontStyle: FontStyle.italic,
                             ),
                           ),
@@ -1378,11 +1377,18 @@ class GoldSavingsScreen extends HookWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.receipt_long, size: 60, color: Colors.grey.shade300),
+            Icon(
+              Icons.receipt_long,
+              size: 60,
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
             const SizedBox(height: 16),
             Text(
               'Belum ada transaksi emas',
-              style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -1418,15 +1424,8 @@ class GoldSavingsScreen extends HookWidget {
         return Container(
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
           ),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(
@@ -1437,7 +1436,9 @@ class GoldSavingsScreen extends HookWidget {
             leading: Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isSell ? Colors.red.shade50 : Colors.green.shade50,
+                color: isSell
+                    ? Colors.red.withValues(alpha: 0.14)
+                    : Colors.green.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
@@ -1453,7 +1454,10 @@ class GoldSavingsScreen extends HookWidget {
             subtitle: Text(
               '${tx.grams.toStringAsFixed(2)}g x Rp ${nf.format(tx.pricePerGram)}/g - $modeLabel'
               '${tx.note != null ? '\n${tx.note}' : ''}',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1469,7 +1473,10 @@ class GoldSavingsScreen extends HookWidget {
                 ),
                 Text(
                   DateFormat('dd MMM yy', 'id').format(tx.date),
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1495,14 +1502,17 @@ class _SummaryRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+          style: TextStyle(
+            fontSize: 13,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
         Text(
           value,
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.bold,
-            color: valueColor ?? Colors.grey.shade900,
+            color: valueColor ?? Theme.of(context).colorScheme.onSurface,
           ),
         ),
       ],

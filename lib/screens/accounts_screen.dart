@@ -154,7 +154,10 @@ class AccountsScreen extends HookWidget {
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Colors.blue.shade50, Colors.blue.shade100],
+                        colors: [
+                          Colors.blue.withValues(alpha: 0.14),
+                          Colors.blue.withValues(alpha: 0.14),
+                        ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -186,24 +189,28 @@ class AccountsScreen extends HookWidget {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            const Expanded(
+                            Expanded(
                               child: Text(
                                 'Kategori Akun',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
-                                  color: Colors.black87,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
                                 ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'Pilih apakah akun ini untuk Personal atau Grup',
                           style: TextStyle(
                             fontSize: 13,
-                            color: Colors.black54,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -236,12 +243,18 @@ class AccountsScreen extends HookWidget {
                                   ],
                                 ),
                                 selected: selectedScope == 'personal',
-                                selectedColor: Colors.green.shade100,
-                                backgroundColor: Colors.white,
+                                selectedColor: Colors.green.withValues(
+                                  alpha: 0.14,
+                                ),
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerLow,
                                 side: BorderSide(
                                   color: selectedScope == 'personal'
                                       ? Colors.green
-                                      : Colors.grey.shade300,
+                                      : Theme.of(
+                                          context,
+                                        ).colorScheme.outlineVariant,
                                   width: 2,
                                 ),
                                 onSelected: (selected) {
@@ -281,12 +294,18 @@ class AccountsScreen extends HookWidget {
                                   ],
                                 ),
                                 selected: selectedScope == 'group',
-                                selectedColor: Colors.purple.shade100,
-                                backgroundColor: Colors.white,
+                                selectedColor: Colors.purple.withValues(
+                                  alpha: 0.14,
+                                ),
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerLow,
                                 side: BorderSide(
                                   color: selectedScope == 'group'
                                       ? Colors.purple
-                                      : Colors.grey.shade300,
+                                      : Theme.of(
+                                          context,
+                                        ).colorScheme.outlineVariant,
                                   width: 2,
                                 ),
                                 onSelected: (selected) {
@@ -306,7 +325,7 @@ class AccountsScreen extends HookWidget {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: Colors.orange.shade50,
+                                color: Colors.orange.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
                                   color: Colors.orange.shade300,
@@ -343,7 +362,9 @@ class AccountsScreen extends HookWidget {
                                   vertical: 12,
                                 ),
                                 filled: true,
-                                fillColor: Colors.white,
+                                fillColor: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerHigh,
                                 prefixIcon: const Icon(Icons.groups),
                               ),
                               items: groups.value
@@ -425,8 +446,10 @@ class AccountsScreen extends HookWidget {
                           height: 50,
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? Colors.blue.shade100
-                                : Colors.grey.shade200,
+                                ? Colors.blue.withValues(alpha: 0.14)
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(8),
                             border: isSelected
                                 ? Border.all(color: Colors.blue, width: 2)
@@ -777,7 +800,7 @@ class AccountsScreen extends HookWidget {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: Theme.of(context).colorScheme.outlineVariant,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -888,16 +911,13 @@ class AccountsScreen extends HookWidget {
                           vertical: 12,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerLow,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 4,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -1055,7 +1075,9 @@ class AccountsScreen extends HookWidget {
                                     Icon(
                                       Icons.account_balance_wallet,
                                       size: 64,
-                                      color: Colors.grey.shade300,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
@@ -1064,7 +1086,9 @@ class AccountsScreen extends HookWidget {
                                           : 'Belum ada akun untuk grup ini',
                                       style: TextStyle(
                                         fontSize: 18,
-                                        color: Colors.grey.shade600,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
                                       ),
                                     ),
                                   ],
@@ -1223,7 +1247,9 @@ class AccountsScreen extends HookWidget {
                                                   const SizedBox(height: 4),
                                                   Icon(
                                                     Icons.chevron_right,
-                                                    color: Colors.grey.shade400,
+                                                    color: Theme.of(
+                                                      context,
+                                                    ).colorScheme.outline,
                                                     size: 20,
                                                   ),
                                                 ],

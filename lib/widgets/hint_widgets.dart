@@ -16,7 +16,7 @@ class HintIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      icon: Icon(icon, color: Colors.grey.shade600),
+      icon: Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
       tooltip: 'Bantuan',
       onPressed: () {
         showDialog(
@@ -102,7 +102,7 @@ class InfoCard extends StatelessWidget {
               IconButton(
                 icon: const Icon(Icons.close),
                 onPressed: onDismiss,
-                color: Colors.grey,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
           ],
         ),
@@ -137,7 +137,7 @@ class FeatureGuideSheet {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.grey.shade300,
+                color: Theme.of(context).colorScheme.outlineVariant,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -208,7 +208,11 @@ class FeatureGuideSheet {
                               Text(
                                 step.description,
                                 style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: Colors.grey.shade700),
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
                               ),
                             ],
                           ),

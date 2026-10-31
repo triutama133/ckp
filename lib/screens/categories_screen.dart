@@ -766,7 +766,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey.shade300),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: DropdownButtonHideUnderline(
@@ -979,7 +981,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
                   if (c.scope == 'personal') {
                     scopeLabel = '👤 Personal';
-                    scopeBgColor = Colors.blue.shade50;
+                    scopeBgColor = Colors.blue.withValues(alpha: 0.14);
                     scopeBorderColor = Colors.blue.shade200;
                     scopeTextColor = Colors.blue.shade700;
                   } else {
@@ -994,7 +996,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       ),
                     );
                     scopeLabel = '👥 ${group.name}';
-                    scopeBgColor = Colors.purple.shade50;
+                    scopeBgColor = Colors.purple.withValues(alpha: 0.14);
                     scopeBorderColor = Colors.purple.shade200;
                     scopeTextColor = Colors.purple.shade700;
                   }

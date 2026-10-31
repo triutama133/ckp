@@ -3,6 +3,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:intl/intl.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 
 class TransactionHistoryScreen extends HookWidget {
   const TransactionHistoryScreen({super.key});
@@ -522,473 +524,443 @@ class TransactionHistoryScreen extends HookWidget {
       return sub.cancel;
     }, const []);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text('Riwayat Transaksi'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: loadTransactions,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Date Range Picker
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+    String pocketLabel() {
+      final v = selectedGroupId.value;
+      if (v == 'personal') return 'Personal';
+      if (v == 'all') return 'Semua kantong';
+      for (final g in groups.value) {
+        if (g.id == v) return g.name;
+      }
+      return 'Kantong';
+    }
+
+    Future<void> pickPocket() async {
+      final picked = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) {
+          Widget option(String value, IconData icon, String label) {
+            return ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              trailing: selectedGroupId.value == value
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(sheetContext, value),
+            );
+          }
+
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                option('personal', Icons.person_outline, 'Personal'),
+                option('all', Icons.layers_outlined, 'Semua kantong'),
+                ...groups.value.map(
+                  (g) => option(g.id, Icons.groups_outlined, g.name),
                 ),
+                const SizedBox(height: 8),
               ],
             ),
-            child: InkWell(
-              onTap: pickDateRange,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 14,
-                  horizontal: 16,
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(12),
-                  color: Colors.grey.shade50,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+          );
+        },
+      );
+      if (picked != null) selectedGroupId.value = picked;
+    }
+
+    final income = getTotalIncome();
+    final expense = getTotalExpense();
+    final rangeText = startDate.value != null && endDate.value != null
+        ? '${DateFormat('d MMM', 'id').format(startDate.value!)} – ${DateFormat('d MMM yy', 'id').format(endDate.value!)}'
+        : 'Semua waktu';
+
+    // Flatten into day headers + rows.
+    final items = <Object>[];
+    DateTime? lastDay;
+    for (final tx in transactions.value) {
+      final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
+      if (lastDay == null || day != lastDay) {
+        items.add(day);
+        lastDay = day;
+      }
+      items.add(tx);
+    }
+
+    double dayNet(DateTime day) {
+      var total = 0.0;
+      for (final tx in transactions.value) {
+        if (tx.date.year == day.year &&
+            tx.date.month == day.month &&
+            tx.date.day == day.day) {
+          total += tx.isIncome ? tx.amount : -tx.amount;
+        }
+      }
+      return total;
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Riwayat')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Column(
+              children: [
+                Row(
                   children: [
-                    const Icon(Icons.date_range, size: 22),
-                    const SizedBox(width: 12),
-                    Text(
-                      startDate.value != null && endDate.value != null
-                          ? '${df.format(startDate.value!)} - ${df.format(endDate.value!)}'
-                          : 'Pilih Periode',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: startDate.value != null
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.grey.shade700,
+                    Expanded(
+                      child: _Pill(
+                        icon: Icons.calendar_today_outlined,
+                        label: rangeText,
+                        onTap: pickDateRange,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(Icons.arrow_drop_down, color: Colors.grey.shade600),
+                    Expanded(
+                      child: _Pill(
+                        icon: selectedGroupId.value == 'personal'
+                            ? Icons.person_outline
+                            : Icons.groups_outlined,
+                        label: pocketLabel(),
+                        onTap: pickPocket,
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ),
-
-          // Group/Personal Filter
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+                const SizedBox(height: 12),
+                AppCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      _SummaryCell(
+                        label: 'Masuk',
+                        amount: income,
+                        color: context.finance.income,
+                      ),
+                      _SummaryCell(
+                        label: 'Keluar',
+                        amount: expense,
+                        color: context.finance.expense,
+                      ),
+                      _SummaryCell(
+                        label: 'Selisih',
+                        amount: income - expense,
+                        color: cs.onSurface,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.filter_alt, size: 20),
-                const SizedBox(width: 8),
-                const Text(
-                  'Kantong:',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SingleChildScrollView(
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 36,
+                  child: ListView(
                     scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Personal'),
-                          selected: selectedGroupId.value == 'personal',
-                          onSelected: (_) {
-                            selectedGroupId.value = 'personal';
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('Semua'),
-                          selected: selectedGroupId.value == 'all',
-                          onSelected: (_) {
-                            selectedGroupId.value = 'all';
-                          },
-                        ),
-                        ...groups.value.map(
-                          (g) => Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: ChoiceChip(
-                              label: Text(g.name),
-                              selected: selectedGroupId.value == g.id,
-                              onSelected: (_) {
-                                selectedGroupId.value = g.id;
-                              },
-                            ),
+                    children: [
+                      for (final f in const [
+                        ['all', 'Semua'],
+                        ['income', 'Pemasukan'],
+                        ['expense', 'Pengeluaran'],
+                        ['saving', 'Tabungan'],
+                        ['investment', 'Investasi'],
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(f[1]),
+                            selected: selectedFilter.value == f[0],
+                            showCheckmark: false,
+                            onSelected: (_) => selectedFilter.value = f[0],
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-
-          // Summary Cards
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: Colors.grey.shade50,
-            child: GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 2,
-              children: [
-                _buildSummaryCard(
-                  'Pemasukan',
-                  getTotalIncome(),
-                  Colors.green,
-                  nf,
-                ),
-                _buildSummaryCard(
-                  'Pengeluaran',
-                  getTotalExpense(),
-                  Colors.red,
-                  nf,
-                ),
-                _buildSummaryCard(
-                  'Tabungan',
-                  getTotalSaving(),
-                  Colors.blue,
-                  nf,
-                ),
-                _buildSummaryCard(
-                  'Investasi',
-                  getTotalInvestment(),
-                  Colors.purple,
-                  nf,
-                ),
-              ],
-            ),
-          ),
-
-          // Filter Tabs
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                _buildFilterChip(
-                  'Semua',
-                  'all',
-                  selectedFilter,
-                  loadTransactions,
-                ),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'Pemasukan',
-                  'income',
-                  selectedFilter,
-                  loadTransactions,
-                ),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'Pengeluaran',
-                  'expense',
-                  selectedFilter,
-                  loadTransactions,
-                ),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'Tabungan',
-                  'saving',
-                  selectedFilter,
-                  loadTransactions,
-                ),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'Investasi',
-                  'investment',
-                  selectedFilter,
-                  loadTransactions,
-                ),
-              ],
-            ),
-          ),
-
-          // Transaction List
           Expanded(
-            child: isLoading.value
-                ? const Center(child: CircularProgressIndicator())
-                : transactions.value.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.receipt_long,
-                          size: 64,
-                          color: Colors.grey.shade300,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Tidak ada transaksi',
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
+            child: isLoading.value && transactions.value.isEmpty
+                ? ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [
+                      for (var i = 0; i < 6; i++) ...[
+                        const Skeleton(height: 60),
+                        const SizedBox(height: 10),
                       ],
-                    ),
+                    ],
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: transactions.value.length,
-                    itemBuilder: (context, index) {
-                      final tx = transactions.value[index];
-                      return _buildTransactionCard(
-                        context,
-                        tx,
-                        nf,
-                        df,
-                        getCategoryName,
-                        () => editTransaction(tx),
-                        () => deleteTransaction(tx),
-                      );
-                    },
+                : RefreshIndicator(
+                    onRefresh: () async => loadTransactions(),
+                    child: transactions.value.isEmpty
+                        ? ListView(
+                            children: const [
+                              SizedBox(height: 60),
+                              EmptyState(
+                                icon: Icons.receipt_long_outlined,
+                                title: 'Tidak ada transaksi',
+                                message:
+                                    'Coba ubah periode, kantong, atau filter.',
+                              ),
+                            ],
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                            itemCount: items.length,
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              if (item is DateTime) {
+                                final net = dayNet(item);
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    top: index == 0 ? 0 : 16,
+                                    bottom: 6,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _dayLabel(item),
+                                          style: tt.labelLarge?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      MoneyText(
+                                        net,
+                                        signed: true,
+                                        style: tt.labelLarge?.copyWith(
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }
+                              final tx = item as TransactionModel;
+                              return _HistoryRow(
+                                tx: tx,
+                                categoryName: getCategoryName(tx.category),
+                                onTap: () => editTransaction(tx),
+                                onDelete: () => deleteTransaction(tx),
+                              );
+                            },
+                          ),
                   ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildSummaryCard(
-    String label,
-    double amount,
-    Color color,
-    NumberFormat nf,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
+String _dayLabel(DateTime day) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return 'Hari ini';
+  if (diff == 1) return 'Kemarin';
+  if (day.year == now.year) return DateFormat('EEE, d MMM', 'id').format(day);
+  return DateFormat('d MMM yyyy', 'id').format(day);
+}
+
+class _Pill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  const _Pill({required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
+            ],
           ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+class _SummaryCell extends StatelessWidget {
+  final String label;
+  final double amount;
+  final Color color;
+
+  const _SummaryCell({
+    required this.label,
+    required this.amount,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Expanded(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey.shade600,
-              fontWeight: FontWeight.w500,
+            style: tt.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
-              'Rp ${nf.format(amount)}',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              amount,
+              color: color,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildFilterChip(
-    String label,
-    String value,
-    ValueNotifier<String> selectedFilter,
-    Function() onChanged,
-  ) {
-    final isSelected = selectedFilter.value == value;
-    return InkWell(
-      onTap: () {
-        selectedFilter.value = value;
-        onChanged();
-      },
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.blue : Colors.grey.shade200,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey.shade700,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            fontSize: 13,
-          ),
-        ),
-      ),
-    );
+class _HistoryRow extends StatelessWidget {
+  final TransactionModel tx;
+  final String? categoryName;
+  final VoidCallback onTap;
+  final Future<void> Function() onDelete;
+
+  const _HistoryRow({
+    required this.tx,
+    required this.categoryName,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  String get _typeLabel {
+    if (tx.isIncome) return 'Pemasukan';
+    switch (tx.type) {
+      case 'saving':
+        return 'Tabungan';
+      case 'saving_out':
+        return 'Tarik tabungan';
+      case 'investment':
+        return 'Investasi';
+      case 'investment_out':
+        return 'Jual investasi';
+      default:
+        return 'Pengeluaran';
+    }
   }
 
-  Widget _buildTransactionCard(
-    BuildContext context,
-    TransactionModel tx,
-    NumberFormat nf,
-    DateFormat df,
-    String Function(String?) getCategoryName,
-    VoidCallback onEdit,
-    VoidCallback onDelete,
-  ) {
-    Color getTypeColor() {
-      if (tx.isIncome) return Colors.green;
-      if (tx.type == 'saving' || tx.type == 'saving_out') return Colors.blue;
-      if (tx.type == 'investment' || tx.type == 'investment_out')
-        return Colors.purple;
-      return Colors.red;
+  IconData get _icon {
+    if (tx.isIncome) return Icons.south_west_rounded;
+    if (tx.type == 'saving' || tx.type == 'saving_out') {
+      return Icons.savings_outlined;
     }
-
-    IconData getTypeIcon() {
-      if (tx.isIncome) return Icons.arrow_downward;
-      if (tx.type == 'saving' || tx.type == 'saving_out') return Icons.savings;
-      if (tx.type == 'investment' || tx.type == 'investment_out')
-        return Icons.trending_up;
-      return Icons.arrow_upward;
+    if (tx.type == 'investment' || tx.type == 'investment_out') {
+      return Icons.trending_up_rounded;
     }
+    return Icons.north_east_rounded;
+  }
 
-    String getTypeLabel() {
-      if (tx.isIncome) return 'Pemasukan';
-      if (tx.type == 'saving') return 'Tabungan +';
-      if (tx.type == 'saving_out') return 'Tabungan -';
-      if (tx.type == 'investment') return 'Investasi +';
-      if (tx.type == 'investment_out') return 'Investasi -';
-      return 'Pengeluaran';
-    }
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final type = (tx.type ?? '').replaceAll('_out', '');
+    final color = f.forType(type, isIncome: tx.isIncome);
+    final title = (tx.description?.trim().isNotEmpty ?? false)
+        ? tx.description!.trim()
+        : (categoryName ?? 'Transaksi');
+    final subtitle = [
+      _typeLabel,
+      if (categoryName != null && categoryName != title) categoryName!,
+      DateFormat('HH:mm').format(tx.date),
+    ].join(' · ');
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(12),
-        leading: Container(
-          padding: const EdgeInsets.all(10),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Dismissible(
+        key: ValueKey('tx_${tx.id}'),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
-            color: getTypeColor().withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+            color: cs.errorContainer,
+            borderRadius: BorderRadius.circular(16),
           ),
-          child: Icon(getTypeIcon(), color: getTypeColor(), size: 24),
+          child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
         ),
-        title: Text(
-          tx.description ??
-              getCategoryName(tx.category) ??
-              'Tidak ada deskripsi',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              '${getTypeLabel()} • ${getCategoryName(tx.category) ?? '-'}',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              df.format(tx.date),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-            ),
-          ],
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              'Rp ${nf.format(tx.amount)}',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: getTypeColor(),
+        // deleteTransaction confirms and reloads the list itself.
+        confirmDismiss: (_) async {
+          await onDelete();
+          return false;
+        },
+        child: AppCard(
+          onTap: onTap,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              IconBadge(_icon, color: color, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkWell(
-                  onTap: onEdit,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.edit,
-                      size: 16,
-                      color: Colors.blue.shade700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: onDelete,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.delete,
-                      size: 16,
-                      color: Colors.red.shade700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              const SizedBox(width: 8),
+              MoneyText(
+                tx.isIncome ? tx.amount : -tx.amount,
+                signed: true,
+                color: tx.isIncome ? f.income : cs.onSurface,
+                style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
         ),
       ),
     );

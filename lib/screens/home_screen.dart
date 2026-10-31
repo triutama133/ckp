@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
@@ -228,12 +229,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const SizedBox(height: 20),
-        const Text(
-          'Pengaturan & Lainnya',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 8),
+        Text('Lainnya', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 16),
         _MenuCard(
           showcaseKey: _goalsShowcaseKey,
           showcaseTitle: 'Target & Goals',
@@ -250,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _accountsShowcaseKey,
           showcaseTitle: 'Akun & Sumber Dana',
@@ -266,7 +264,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _categoriesShowcaseKey,
           showcaseTitle: 'Kategori',
@@ -283,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _historyShowcaseKey,
           showcaseTitle: 'Riwayat Transaksi',
@@ -302,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _goldShowcaseKey,
           showcaseTitle: 'Tabungan Emas',
@@ -319,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _notificationsShowcaseKey,
           showcaseTitle: 'Notifikasi',
@@ -335,7 +333,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _syncShowcaseKey,
           showcaseTitle: 'Sinkronisasi',
@@ -352,7 +350,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         _MenuCard(
           showcaseKey: _settingsShowcaseKey,
           showcaseTitle: 'Pengaturan',
@@ -360,7 +358,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           icon: Icons.settings,
           title: 'Pengaturan',
           subtitle: 'Pengaturan akun',
-          color: Colors.grey,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
           onTap: () {
             Navigator.push(
               context,
@@ -381,9 +379,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,8 +394,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       backgroundColor: Theme.of(context).colorScheme.primary,
                       child: Text(
                         (AuthService.instance.userName ?? 'U')[0].toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onPrimary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -415,7 +415,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           Text(
                             AuthService.instance.userEmail ?? '',
                             style: TextStyle(
-                              color: Colors.grey.shade600,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                               fontSize: 12,
                             ),
                           ),
@@ -444,8 +446,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ElevatedButton(
                               onPressed: () => Navigator.pop(ctx, true),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red,
-                                foregroundColor: Colors.white,
+                                backgroundColor: Theme.of(
+                                  ctx,
+                                ).colorScheme.error,
+                                foregroundColor: Theme.of(
+                                  ctx,
+                                ).colorScheme.onError,
                               ),
                               child: const Text('Logout'),
                             ),
@@ -596,7 +602,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Text(
                   'Login untuk sinkronisasi data ke cloud dan akses dari berbagai perangkat',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -731,51 +740,32 @@ class _MenuCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final card = AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          IconBadge(icon, color: color, size: 40),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                 ),
-                child: Icon(icon, color: color, size: 28),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
+                Text(
+                  subtitle,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
-              ),
-              Icon(Icons.chevron_right, color: Colors.grey.shade400),
-            ],
+              ],
+            ),
           ),
-        ),
+          Icon(Icons.chevron_right, color: cs.outline),
+        ],
       ),
     );
     if (showcaseKey == null ||

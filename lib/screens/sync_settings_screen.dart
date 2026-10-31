@@ -296,9 +296,12 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '💡 Gunakan Force Full Sync jika data tidak muncul setelah sync normal',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 24),
               const Divider(),

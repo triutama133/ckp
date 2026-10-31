@@ -178,14 +178,19 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               data: deep,
               version: QrVersions.auto,
               size: 200.0,
-              backgroundColor: Colors.white,
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerLow,
             ),
             const SizedBox(height: 16),
             Text('Token: $token', style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Scan QR code ini untuk bergabung',
-              style: TextStyle(fontSize: 10, color: Colors.grey),
+              style: TextStyle(
+                fontSize: 10,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -361,7 +366,6 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -532,7 +536,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                 Icon(
                                   Icons.people_outline,
                                   size: 64,
-                                  color: Colors.grey.shade300,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.outlineVariant,
                                 ),
                                 const SizedBox(height: 16),
                                 Text(
@@ -540,13 +546,19 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                   style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w500,
-                                    color: Colors.grey.shade600,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
                                   'Undang anggota untuk bergabung',
-                                  style: TextStyle(color: Colors.grey.shade500),
+                                  style: TextStyle(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ],
                             ),
@@ -591,8 +603,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                                 Colors.blue.shade600,
                                               ]
                                             : [
-                                                Colors.grey.shade400,
-                                                Colors.grey.shade600,
+                                                Theme.of(
+                                                  context,
+                                                ).colorScheme.outline,
+                                                Theme.of(
+                                                  context,
+                                                ).colorScheme.onSurfaceVariant,
                                               ],
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
@@ -628,7 +644,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                             vertical: 4,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: Colors.amber.shade100,
+                                            color: Colors.amber.withValues(
+                                              alpha: 0.14,
+                                            ),
                                             borderRadius: BorderRadius.circular(
                                               8,
                                             ),
@@ -660,7 +678,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                             vertical: 4,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: Colors.blue.shade100,
+                                            color: Colors.blue.withValues(
+                                              alpha: 0.14,
+                                            ),
                                             borderRadius: BorderRadius.circular(
                                               8,
                                             ),
@@ -698,7 +718,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                             _displaySubtitle(m)!,
                                             style: TextStyle(
                                               fontSize: 13,
-                                              color: Colors.grey.shade700,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.onSurfaceVariant,
                                             ),
                                           ),
                                         if (_displaySubtitle(m) != null)
@@ -811,14 +833,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -4),
-                ),
-              ],
+              color: Theme.of(context).colorScheme.surfaceContainer,
             ),
             child: SafeArea(
               child: Column(

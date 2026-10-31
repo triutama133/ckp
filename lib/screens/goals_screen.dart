@@ -264,7 +264,9 @@ class GoalsScreen extends HookWidget {
                       ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String?>(
@@ -337,7 +339,11 @@ class GoalsScreen extends HookWidget {
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.grey.shade300),
+                              border: Border.all(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              ),
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String?>(
@@ -369,9 +375,11 @@ class GoalsScreen extends HookWidget {
                                                 ),
                                                 Text(
                                                   '(Rp ${nf.format(acct.balance)})',
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.grey,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
                                                   ),
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -410,8 +418,10 @@ class GoalsScreen extends HookWidget {
                           height: 50,
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? Colors.blue.shade100
-                                : Colors.grey.shade200,
+                                ? Colors.blue.withValues(alpha: 0.14)
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(8),
                             border: isSelected
                                 ? Border.all(color: Colors.blue, width: 2)
@@ -574,7 +584,9 @@ class GoalsScreen extends HookWidget {
             children: [
               Text(
                 'Sisa: Rp ${nf.format(goal.targetAmount - goal.currentAmount)}',
-                style: const TextStyle(color: Colors.grey),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 16),
               TextField(
@@ -705,7 +717,9 @@ class GoalsScreen extends HookWidget {
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: Colors.grey.shade300,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.outlineVariant,
                                   ),
                                 ),
                                 child: DropdownButtonHideUnderline(
@@ -760,21 +774,27 @@ class GoalsScreen extends HookWidget {
                                     Icon(
                                       Icons.flag,
                                       size: 64,
-                                      color: Colors.grey.shade300,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
                                       'Belum ada target',
                                       style: TextStyle(
                                         fontSize: 18,
-                                        color: Colors.grey.shade600,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
                                     Text(
                                       'Buat target pertama Anda!',
                                       style: TextStyle(
-                                        color: Colors.grey.shade500,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
                                       ),
                                     ),
                                   ],
@@ -1042,7 +1062,9 @@ class GoalsScreen extends HookWidget {
                                                   value: progress / 100,
                                                   minHeight: 10,
                                                   backgroundColor:
-                                                      Colors.grey.shade200,
+                                                      Theme.of(context)
+                                                          .colorScheme
+                                                          .surfaceContainerHighest,
                                                   valueColor:
                                                       AlwaysStoppedAnimation<
                                                         Color
@@ -1066,8 +1088,9 @@ class GoalsScreen extends HookWidget {
                                                   Text(
                                                     'Target: Rp ${nf.format(goal.targetAmount)}',
                                                     style: TextStyle(
-                                                      color:
-                                                          Colors.grey.shade600,
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
                                                       fontSize: 12,
                                                     ),
                                                   ),
@@ -1083,8 +1106,9 @@ class GoalsScreen extends HookWidget {
                                                     'Target: ${DateFormat('dd MMM yyyy').format(goal.targetDate!)}',
                                                     style: TextStyle(
                                                       fontSize: 11,
-                                                      color:
-                                                          Colors.grey.shade500,
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
                                                     ),
                                                   ),
                                                 ),

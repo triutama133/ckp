@@ -175,7 +175,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (_realtimeNotifs.isEmpty)
             Text(
               'Belum ada notifikasi.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           if (_realtimeNotifs.isNotEmpty)
             ..._realtimeNotifs.take(20).map((n) {
@@ -300,9 +302,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             label: const Text('Kirim Notifikasi Test'),
           ),
           const SizedBox(height: 24),
-          const Text(
+          Text(
             'Catatan: Pengingat harian berjalan di background. Insight detail akan tampil saat aplikasi aktif.',
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
