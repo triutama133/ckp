@@ -38,6 +38,31 @@ class ParsedTransaction {
     this.goalName,
     this.groupId,
   });
+
+  ParsedTransaction copyWith({
+    double? amount,
+    String? category,
+    String? description,
+    DateTime? date,
+    bool? isIncome,
+    String? type,
+  }) {
+    return ParsedTransaction(
+      amount: amount ?? this.amount,
+      currency: currency,
+      category: category ?? this.category,
+      description: description ?? this.description,
+      date: date ?? this.date,
+      isIncome: isIncome ?? this.isIncome,
+      type: type ?? this.type,
+      scope: scope,
+      accountId: accountId,
+      accountName: accountName,
+      goalId: goalId,
+      goalName: goalName,
+      groupId: groupId,
+    );
+  }
 }
 
 class ParserService {

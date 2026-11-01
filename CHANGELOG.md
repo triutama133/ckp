@@ -8,7 +8,16 @@
 - Gold has one action button with a sheet instead of three stacked buttons.
 - Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
 
+### 💬 Chat is now a conversation
+- **Tap to answer.** Confirmations use buttons (**Ya, simpan / Ubah / Batal**) instead of typing "ya".
+- **It asks when it's unsure.** No category: "Rp 35.000 untuk apa?" with your most-used categories as buttons. No amount: "Berapa jumlahnya?" with quick amounts. Batches have a **Ubah #N** button per item.
+- **It learns your choices.** Pick or change a category once and the same words map to it next time.
+- **Undo.** After saving, **Urungkan** and **Ganti kategori** buttons appear.
+- **Shorter replies.** "✓ Tercatat: Pengeluaran Rp 35.000 · Makanan" plus a one-line month summary.
+- **Voice** no longer auto-saves unless "Auto-save voice" is on in Settings.
+
 ### 🐛 Fixes
+- **Chat answers were matched by substring**: typing a new message such as "bayar listrik" or "token listrik" while a confirmation was pending was read as "ya"/"ok" and saved the old transaction, or confirmed a pending *delete*. Answers are now matched as whole words.
 - History now shows group transactions (it queried personal only) and opens on the dashboard's pocket.
 - Dashboard values group gold correctly (price lookup ignored group gold types).
 - Group members who accepted an invite were labeled "Nonaktif".

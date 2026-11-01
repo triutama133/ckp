@@ -1222,6 +1222,34 @@ class DBService {
     }
   }
 
+  /// Changes only the category of a saved transaction. Unlike re-inserting the
+  /// row, this does not notify group members about a "new" transaction.
+  Future<void> updateTransactionCategory(String id, String category) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _runWithSqliteBusyRetry(() async {
+      await db.rawUpdate(
+        'UPDATE transactions SET category = ?, updatedAt = ?, '
+        'version = COALESCE(version, 0) + 1 WHERE id = ?',
+        [category, now, id],
+      );
+    });
+    final rows = await db.query(
+      'transactions',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      final tx = TransactionModel.fromMap(rows.first);
+      unawaited(
+        _upsertRemoteGroupTransaction(
+          tx,
+        ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+      );
+    }
+  }
+
   Future<void> deleteTransactionsSoft(List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await database;

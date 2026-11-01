@@ -1,3 +1,9 @@
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
+import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
+    show parseAmount;
+import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -41,6 +47,9 @@ class ChatScreen extends HookWidget {
     final realtimeChannel = useRef<RealtimeChannel?>(null);
     final groupsState = useState<List<Group>>(<Group>[]);
     final selectedGroupId = useState<String?>(null);
+    final quickReplies = useState<List<QuickReply>>(<QuickReply>[]);
+    final pendingCategory = useRef<Map<String, dynamic>?>(null);
+    final pendingAmount = useRef<Map<String, dynamic>?>(null);
 
     const prefKeySelectedGroup = 'selectedGroupId';
 
@@ -195,7 +204,7 @@ class ChatScreen extends HookWidget {
     }
 
     // Helper: save parsed transaction
-    Future<void> saveParsed(
+    Future<List<TransactionModel>> saveParsed(
       ParsedTransaction parsedPart,
       String messageId,
       DateTime timestamp,
@@ -255,6 +264,7 @@ class ChatScreen extends HookWidget {
         await DBService.instance.insertTransaction(cashTx);
         // Auto-sync to cloud
         AutoSyncService.instance.syncTransaction(cashTx);
+        return [assetTx, cashTx];
       } else {
         final tx = TransactionModel(
           id: uuid.v4(),
@@ -273,7 +283,638 @@ class ChatScreen extends HookWidget {
         await DBService.instance.insertTransaction(tx);
         // Auto-sync to cloud
         AutoSyncService.instance.syncTransaction(tx);
+        return [tx];
       }
+    }
+
+    // Forward references: these flows call each other in cycles (answering a
+    // question can re-ask it), and Dart needs declaration before use.
+    late Future<void> Function(
+      ParsedTransaction, {
+      required String source,
+      bool autoSave,
+    })
+    promptConfirmRef;
+    late Future<ParsedTransaction?> Function(ParsedTransaction)
+    showEditDialogRef;
+    late String Function(List<ParsedTransaction>) batchSummaryRef;
+    late Future<void> Function(String, String, DateTime) handleTextRef;
+    late List<QuickReply> Function() confirmRepliesRef;
+    late Future<void> Function(int) batchEditRef;
+
+    // ---------------------------------------------------------------
+    // Conversation helpers: quick replies, pending questions, learning
+    // ---------------------------------------------------------------
+    const learnedPrefKey = 'learned_categories';
+
+    Future<Map<String, String>> loadLearned() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(learnedPrefKey);
+        if (raw == null || raw.isEmpty) return {};
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        return decoded.map((k, v) => MapEntry(k, v.toString()));
+      } catch (_) {
+        return {};
+      }
+    }
+
+    Future<void> learn(String text, String category) async {
+      if (category.trim().isEmpty) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final next = learnCategory(await loadLearned(), text, category);
+        await prefs.setString(learnedPrefKey, jsonEncode(next));
+      } catch (_) {}
+    }
+
+    /// The user's own past choices beat the parser's guess.
+    Future<ParsedTransaction> applyLearned(
+      ParsedTransaction p,
+      String text,
+    ) async {
+      if (p.type != 'expense' && p.type != 'income') return p;
+      final suggestion = suggestCategory(
+        await loadLearned(),
+        p.description ?? text,
+      );
+      if (suggestion == null || suggestion == p.category) return p;
+      return p.copyWith(category: suggestion);
+    }
+
+    void setReplies(List<QuickReply> replies) => quickReplies.value = replies;
+
+    void clearReplies() {
+      if (quickReplies.value.isNotEmpty) quickReplies.value = <QuickReply>[];
+    }
+
+    // Shows the tapped option as the user's own message (local only).
+    Future<void> echoUser(String text) async {
+      final msg = Message(
+        id: uuid.v4(),
+        text: text,
+        createdAt: DateTime.now(),
+        parsedTransaction: null,
+        isSystem: false,
+        groupId: selectedGroupId.value,
+      );
+      await DBService.instance.insertMessage(msg);
+      messagesState.value = [msg, ...messagesState.value];
+      listKey.value.currentState?.insertItem(
+        0,
+        duration: const Duration(milliseconds: 300),
+      );
+    }
+
+    Future<void> runQuick(String label, Future<void> Function() action) async {
+      clearReplies();
+      await echoUser(label);
+      await action();
+    }
+
+    QuickReply quick(
+      String label,
+      Future<void> Function() action, {
+      IconData? icon,
+      bool primary = false,
+      bool destructive = false,
+    }) {
+      return QuickReply(
+        label,
+        icon: icon,
+        primary: primary,
+        destructive: destructive,
+        onTap: () => runQuick(label, action),
+      );
+    }
+
+    String typeLabelOf(ParsedTransaction p) => p.type == 'saving'
+        ? 'Tabungan'
+        : p.type == 'investment'
+        ? 'Investasi'
+        : (p.isIncome ? 'Pemasukan' : 'Pengeluaran');
+
+    String savedLine(ParsedTransaction p) {
+      final cat = (p.category?.trim().isNotEmpty ?? false)
+          ? ' · ${p.category}'
+          : '';
+      final date = (p.date != null && !_isSameDay(p.date!, DateTime.now()))
+          ? ' · ${DateFormat('d MMM', 'id').format(p.date!)}'
+          : '';
+      return '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date';
+    }
+
+    Future<String> monthLine(DateTime ts) async {
+      final totals = await DBService.instance.getTotalsBetween(
+        DateTime(ts.year, ts.month, 1),
+        DateTime(
+          ts.year,
+          ts.month + 1,
+          1,
+        ).subtract(const Duration(milliseconds: 1)),
+        groupId: selectedGroupId.value,
+      );
+      final income = (totals['income'] as num).toDouble();
+      final expense = (totals['expense'] as num).toDouble();
+      final balance = (totals['balance'] as num).toDouble();
+      return 'Bulan ini: masuk ${formatRupiah(income)} · keluar ${formatRupiah(expense)} · saldo ${formatRupiah(balance)}';
+    }
+
+    Future<void> sendHelp() async {
+      const help =
+          '❓ Aku belum mengerti pesan itu.\n\n'
+          '📝 Coba tulis seperti:\n'
+          '  • "makan siang 35rb"\n'
+          '  • "gaji bulan ini 7jt"\n'
+          '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n'
+          '  • "tabung dana darurat 500rb"\n\n'
+          '📊 Atau tanya:\n'
+          '  • "ringkasan bulan ini"\n'
+          '  • "daftar transaksi hari ini"\n'
+          '  • "hapus transaksi terakhir"';
+      await sendSystemReply(help, groupId: selectedGroupId.value);
+    }
+
+    // ---- After saving: undo / change category ----
+    Future<void> undoSaved(List<String> ids) async {
+      await DBService.instance.deleteTransactionsSoft(ids);
+      await sendSystemReply(
+        '↩️ Dibatalkan. Transaksi dihapus.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<void> changeCategoryTo(
+      TransactionModel tx,
+      String text,
+      String name,
+    ) async {
+      await DBService.instance.updateTransactionCategory(tx.id, name);
+      await learn(text, name);
+      await sendSystemReply(
+        '✓ Kategori diubah ke $name. Lain kali aku ingat.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<List<String>> categoryChoices({
+      required bool isIncome,
+      required String text,
+    }) async {
+      final type = isIncome ? 'income' : 'expense';
+      final inGroup = selectedGroupId.value != null;
+      final cats = await DBService.instance.getCategories(
+        groupId: selectedGroupId.value,
+        includePersonal: !inGroup,
+        includeGroup: inGroup,
+      );
+      final names = [
+        for (final c in cats)
+          if (c.type == type) c.name,
+      ];
+      final usage = <String, int>{};
+      final recent = await DBService.instance.getRecentTransactions(
+        200,
+        groupId: selectedGroupId.value,
+      );
+      for (final t in recent) {
+        final c = t.category;
+        if (c != null && c.isNotEmpty) usage[c] = (usage[c] ?? 0) + 1;
+      }
+      final ranked = rankCategories(
+        names,
+        usage,
+        suggested: suggestCategory(await loadLearned(), text),
+      );
+      return ranked.isEmpty ? <String>['Lainnya'] : ranked;
+    }
+
+    Future<String> resolveCategoryName(String input, bool isIncome) async {
+      final typed = input.trim();
+      final low = typed.toLowerCase();
+      final inGroup = selectedGroupId.value != null;
+      final cats = await DBService.instance.getCategories(
+        groupId: selectedGroupId.value,
+        includePersonal: !inGroup,
+        includeGroup: inGroup,
+      );
+      final type = isIncome ? 'income' : 'expense';
+      for (final c in cats) {
+        if (c.type == type && c.name.toLowerCase() == low) return c.name;
+      }
+      for (final c in cats) {
+        if (c.type == type && c.name.toLowerCase().startsWith(low)) {
+          return c.name;
+        }
+      }
+      return typed.isEmpty
+          ? typed
+          : typed[0].toUpperCase() + typed.substring(1);
+    }
+
+    Future<void> askChangeCategory(TransactionModel tx, String text) async {
+      final names = await categoryChoices(isIncome: tx.isIncome, text: text);
+      await sendSystemReply(
+        'Pindahkan ke kategori apa?',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        for (final n in names) quick(n, () => changeCategoryTo(tx, text, n)),
+        quick('Tidak jadi', () async {
+          await sendSystemReply(
+            'Oke, tidak diubah.',
+            groupId: selectedGroupId.value,
+          );
+        }),
+      ]);
+    }
+
+    List<QuickReply> afterSaveReplies(
+      List<TransactionModel> txs,
+      ParsedTransaction p,
+    ) {
+      final ids = txs.map((t) => t.id).toList();
+      final canRecategorize =
+          txs.length == 1 && (p.type == 'expense' || p.type == 'income');
+      return [
+        quick('Urungkan', () => undoSaved(ids), icon: Icons.undo),
+        if (canRecategorize)
+          quick(
+            'Ganti kategori',
+            () => askChangeCategory(txs.first, p.description ?? ''),
+            icon: Icons.sell_outlined,
+          ),
+      ];
+    }
+
+    // ---- Single transaction ----
+    Future<void> saveSingle(
+      ParsedTransaction parsed,
+      String id,
+      DateTime timestamp,
+    ) async {
+      final txs = await saveParsed(parsed, id, timestamp);
+      final main = txs.first;
+
+      try {
+        final idx = messagesState.value.indexWhere((m) => m.id == id);
+        if (idx != -1) {
+          final old = messagesState.value[idx];
+          final newList = [...messagesState.value];
+          newList[idx] = Message(
+            id: old.id,
+            text: old.text,
+            createdAt: old.createdAt,
+            parsedTransaction: main,
+            isSystem: old.isSystem,
+            groupId: old.groupId,
+          );
+          messagesState.value = newList;
+        }
+      } catch (_) {}
+
+      await sendSystemReply(
+        '${savedLine(parsed)}\n${await monthLine(timestamp)}',
+        tx: txs.length == 1 ? main : null,
+        groupId: selectedGroupId.value,
+      );
+      setReplies(afterSaveReplies(txs, parsed));
+    }
+
+    // ---- Missing category: ask ----
+    Future<void> cancelCategory() async {
+      pendingCategory.value = null;
+      await sendSystemReply(
+        'Oke, tidak dicatat.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<void> pickCategory(String name) async {
+      final pc = pendingCategory.value;
+      if (pc == null) return;
+      pendingCategory.value = null;
+      final p = (pc['parsed'] as ParsedTransaction).copyWith(category: name);
+      await learn(p.description ?? '', name);
+      await saveSingle(p, pc['id'] as String, pc['ts'] as DateTime);
+    }
+
+    Future<void> askCategory(
+      ParsedTransaction p,
+      String id,
+      DateTime ts,
+    ) async {
+      pendingCategory.value = {'parsed': p, 'id': id, 'ts': ts};
+      final names = await categoryChoices(
+        isIncome: p.isIncome,
+        text: p.description ?? '',
+      );
+      await sendSystemReply(
+        '${formatRupiah(p.amount)} ${p.isIncome ? 'dari' : 'untuk'} apa? Pilih kategori atau ketik sendiri.',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        for (final n in names) quick(n, () => pickCategory(n)),
+        quick('Batal', cancelCategory, destructive: true),
+      ]);
+    }
+
+    // ---- Missing amount: ask ----
+    Future<void> notTransaction() async {
+      pendingAmount.value = null;
+      await sendSystemReply(
+        'Oke 👍 Kalau mau mencatat, tulis seperti "makan siang 35rb".',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<void> fillAmount(String amountText) async {
+      final pa = pendingAmount.value;
+      if (pa == null) return;
+      pendingAmount.value = null;
+      await handleTextRef(
+        '${pa['text']} $amountText',
+        pa['id'] as String,
+        pa['ts'] as DateTime,
+      );
+    }
+
+    Future<void> askAmountOrHelp(String text, String id, DateTime ts) async {
+      if (!looksLikeTransactionAttempt(text)) {
+        await sendHelp();
+        return;
+      }
+      pendingAmount.value = {'text': text, 'id': id, 'ts': ts};
+      await sendSystemReply(
+        'Aku belum menangkap nominalnya. Berapa jumlahnya?\nKetik angka (mis. 35rb) atau pilih:',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        for (final a in const ['10rb', '25rb', '50rb', '100rb'])
+          quick(a, () => fillAmount(a)),
+        quick('Bukan transaksi', notTransaction),
+      ]);
+    }
+
+    // ---- Confirm (voice / OCR) ----
+    Future<void> confirmYes() async {
+      final pc = pendingConfirm.value;
+      if (pc == null) return;
+      autoConfirmTimer.value?.cancel();
+      final p = pc['parsed'] as ParsedTransaction;
+      pendingConfirm.value = null;
+      final now = DateTime.now();
+      final txs = await saveParsed(p, uuid.v4(), now);
+      await sendSystemReply(
+        '${savedLine(p)}\n${await monthLine(now)}',
+        tx: txs.length == 1 ? txs.first : null,
+        groupId: selectedGroupId.value,
+      );
+      setReplies(afterSaveReplies(txs, p));
+    }
+
+    Future<void> confirmEdit() async {
+      final pc = pendingConfirm.value;
+      if (pc == null) return;
+      autoConfirmTimer.value?.cancel();
+      final p = pc['parsed'] as ParsedTransaction;
+      final source = pc['source'] as String;
+      final edited = await showEditDialogRef(p);
+      if (edited == null) {
+        setReplies(confirmRepliesRef());
+        return;
+      }
+      if (edited.category != null && edited.category != p.category) {
+        await learn(p.description ?? '', edited.category!);
+      }
+      await promptConfirmRef(edited, source: source, autoSave: false);
+    }
+
+    Future<void> confirmCancel() async {
+      autoConfirmTimer.value?.cancel();
+      pendingConfirm.value = null;
+      await sendSystemReply(
+        'Oke, tidak disimpan.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    List<QuickReply> confirmReplies() => [
+      quick('Ya, simpan', confirmYes, primary: true),
+      quick('Ubah', confirmEdit, icon: Icons.edit_outlined),
+      quick('Batal', confirmCancel, destructive: true),
+    ];
+    confirmRepliesRef = confirmReplies;
+
+    // ---- Batch ----
+    Future<void> batchSave() async {
+      final pb = pendingBatch.value;
+      if (pb == null) return;
+      final batch = pb['batch'] as List<ParsedTransaction>;
+      pendingBatch.value = null;
+      final now = DateTime.now();
+      final ids = <String>[];
+      for (final p in batch) {
+        final txs = await saveParsed(p, uuid.v4(), now);
+        ids.addAll(txs.map((t) => t.id));
+      }
+      await sendSystemReply(
+        '✓ ${batch.length} transaksi tersimpan.\n${await monthLine(now)}',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        quick('Urungkan semua', () => undoSaved(ids), icon: Icons.undo),
+      ]);
+    }
+
+    Future<void> batchCancel() async {
+      pendingBatch.value = null;
+      await sendSystemReply(
+        'Oke, batch tidak disimpan.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    List<QuickReply> batchReplies() {
+      final pb = pendingBatch.value;
+      final count = pb == null ? 0 : (pb['batch'] as List).length;
+      return [
+        quick('Simpan semua', batchSave, primary: true),
+        for (var i = 1; i <= count && i <= 6; i++)
+          quick('Ubah #$i', () => batchEditRef(i), icon: Icons.edit_outlined),
+        quick('Batal', batchCancel, destructive: true),
+      ];
+    }
+
+    Future<void> batchEdit(int n) async {
+      final pb = pendingBatch.value;
+      if (pb == null) return;
+      final batch = pb['batch'] as List<ParsedTransaction>;
+      if (n < 1 || n > batch.length) {
+        await sendSystemReply(
+          'Nomor $n tidak ada. Pilih 1-${batch.length}.',
+          groupId: selectedGroupId.value,
+        );
+        setReplies(batchReplies());
+        return;
+      }
+      final edited = await showEditDialogRef(batch[n - 1]);
+      if (edited != null) {
+        final newBatch = [...batch];
+        newBatch[n - 1] = edited;
+        pendingBatch.value = {'batch': newBatch};
+        await sendSystemReply(
+          batchSummaryRef(newBatch),
+          groupId: selectedGroupId.value,
+        );
+      }
+      setReplies(batchReplies());
+    }
+
+    batchEditRef = batchEdit;
+
+    // ---- Delete ----
+    Future<void> deleteYes() async {
+      final pd = pendingDelete.value;
+      if (pd == null) return;
+      final ids = (pd['ids'] as List<String>?) ?? <String>[];
+      pendingDelete.value = null;
+      if (ids.isEmpty) {
+        await sendSystemReply(
+          'Tidak ada transaksi untuk dihapus.',
+          groupId: selectedGroupId.value,
+        );
+        return;
+      }
+      await DBService.instance.deleteTransactionsSoft(ids);
+      await sendSystemReply(
+        '✓ ${ids.length} transaksi dihapus.\n${await monthLine(DateTime.now())}',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<void> deleteCancel() async {
+      pendingDelete.value = null;
+      await sendSystemReply(
+        'Oke, tidak ada yang dihapus.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    List<QuickReply> deleteReplies() => [
+      quick('Ya, hapus', deleteYes, destructive: true),
+      quick('Batal', deleteCancel),
+    ];
+
+    // ---- Typed answers to a pending question ----
+    // Returns true when [text] answered a pending question. Anything else is
+    // a new message: the unfinished one is dropped (and the user is told).
+    Future<bool> handlePendingReply(String text) async {
+      Future<void> dropped(String what) => sendSystemReply(
+        '$what tidak disimpan.',
+        groupId: selectedGroupId.value,
+      );
+
+      if (pendingConfirm.value != null) {
+        switch (classifyReply(text)) {
+          case ReplyKind.yes:
+            await confirmYes();
+            return true;
+          case ReplyKind.edit:
+            await confirmEdit();
+            return true;
+          case ReplyKind.cancel:
+            await confirmCancel();
+            return true;
+          case ReplyKind.other:
+            autoConfirmTimer.value?.cancel();
+            pendingConfirm.value = null;
+            await dropped('Transaksi sebelumnya');
+        }
+      }
+
+      if (pendingBatch.value != null) {
+        final editMatch = RegExp(
+          r'^\s*edit\s+(\d+)\s*$',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (editMatch != null) {
+          await batchEdit(int.parse(editMatch.group(1)!));
+          return true;
+        }
+        switch (classifyReply(text)) {
+          case ReplyKind.yes:
+            await batchSave();
+            return true;
+          case ReplyKind.cancel:
+            await batchCancel();
+            return true;
+          case ReplyKind.edit:
+            await sendSystemReply(
+              'Pakai tombol "Ubah #N", atau ketik "edit 1" untuk item pertama.',
+              groupId: selectedGroupId.value,
+            );
+            setReplies(batchReplies());
+            return true;
+          case ReplyKind.other:
+            pendingBatch.value = null;
+            await dropped('Batch sebelumnya');
+        }
+      }
+
+      if (pendingDelete.value != null) {
+        // "hapus" alone confirms; "hapus transaksi terakhir" is a new command.
+        final exactHapus = text.trim().toLowerCase() == 'hapus';
+        final kind = exactHapus
+            ? ReplyKind.yes
+            : classifyReply(text, extraYes: const {'konfirmasi', 'confirm'});
+        switch (kind) {
+          case ReplyKind.yes:
+            await deleteYes();
+            return true;
+          case ReplyKind.cancel:
+            await deleteCancel();
+            return true;
+          case ReplyKind.edit:
+          case ReplyKind.other:
+            pendingDelete.value = null;
+            await sendSystemReply(
+              'Penghapusan sebelumnya dibatalkan.',
+              groupId: selectedGroupId.value,
+            );
+        }
+      }
+
+      if (pendingCategory.value != null) {
+        if (classifyReply(text) == ReplyKind.cancel) {
+          await cancelCategory();
+          return true;
+        }
+        final trimmed = text.trim();
+        if (trimmed.isNotEmpty &&
+            trimmed.length <= 40 &&
+            parseAmount(trimmed) == null) {
+          final isIncome =
+              (pendingCategory.value!['parsed'] as ParsedTransaction).isIncome;
+          await pickCategory(await resolveCategoryName(trimmed, isIncome));
+          return true;
+        }
+        pendingCategory.value = null;
+        await dropped('Transaksi sebelumnya');
+      }
+
+      if (pendingAmount.value != null) {
+        if (classifyReply(text) == ReplyKind.cancel) {
+          await notTransaction();
+          return true;
+        }
+        if (parseAmount(text) != null) {
+          await fillAmount(text);
+          return true;
+        }
+        pendingAmount.value = null;
+      }
+      return false;
     }
 
     // Helper: prompt confirmation for voice/OCR
@@ -313,10 +954,11 @@ class ChatScreen extends HookWidget {
         '- Kategori: $catLabel\n'
         '- Tanggal: $dateLabel'
         '$accountInfo\n'
-        'Ketik "ya" untuk simpan, "edit" untuk ubah, atau "batal".'
+        'Simpan transaksi ini?'
         '${autoSave ? '\nJika tidak ada respon dalam 5 detik, transaksi akan disimpan otomatis.' : ''}',
         groupId: selectedGroupId.value,
       );
+      setReplies(confirmReplies());
 
       if (autoSave) {
         final msgId = uuid.v4();
@@ -341,6 +983,8 @@ class ChatScreen extends HookWidget {
       }
     }
 
+    promptConfirmRef = promptConfirm;
+
     // Helper: batch summary
     String batchSummary(List<ParsedTransaction> list) {
       final sb = StringBuffer();
@@ -360,10 +1004,12 @@ class ChatScreen extends HookWidget {
         );
       }
       sb.writeln(
-        'Ketik "simpan" untuk menyimpan semuanya, "edit N" untuk ubah item ke-N, atau "batal".',
+        'Simpan semuanya? Pakai tombol di bawah, atau ketik "edit N" untuk ubah item ke-N.',
       );
       return sb.toString();
     }
+
+    batchSummaryRef = batchSummary;
 
     // Helper: show edit dialog
     Future<ParsedTransaction?> showEditDialog(
@@ -481,6 +1127,8 @@ class ChatScreen extends HookWidget {
       return result;
     }
 
+    showEditDialogRef = showEditDialog;
+
     // Send message logic
     Future<void> sendMessage(String text) async {
       if (text.isEmpty) return;
@@ -511,193 +1159,13 @@ class ChatScreen extends HookWidget {
         duration: const Duration(milliseconds: 300),
       );
 
-      // Handle pending confirmation
-      if (pendingConfirm.value != null) {
-        final textLower = text.toLowerCase();
-        final p = pendingConfirm.value!['parsed'] as ParsedTransaction;
+      clearReplies();
+      if (await handlePendingReply(text)) return;
+      await handleTextRef(text, id, timestamp);
+    }
 
-        if (textLower.contains('ya') ||
-            textLower.contains('ok') ||
-            textLower.contains('oke')) {
-          autoConfirmTimer.value?.cancel();
-          await saveParsed(p, uuid.v4(), DateTime.now());
-          pendingConfirm.value = null;
-
-          final monthStart = DateTime(timestamp.year, timestamp.month, 1);
-          final monthEnd = DateTime(
-            timestamp.year,
-            timestamp.month + 1,
-            1,
-          ).subtract(const Duration(milliseconds: 1));
-          final totals = await DBService.instance.getTotalsBetween(
-            monthStart,
-            monthEnd,
-            groupId: selectedGroupId.value,
-          );
-
-          final income = (totals['income'] as num).toDouble();
-          final expense = (totals['expense'] as num).toDouble();
-          final saving = (totals['saving'] as num).toDouble();
-          final investment = (totals['investment'] as num).toDouble();
-          final balance = (totals['balance'] as num).toDouble();
-
-          final formatted = StringBuffer();
-          formatted.writeln('Pencatatan (1 transaksi) berhasil:');
-          formatted.writeln('- Ringkasan bulan ini:');
-          formatted.writeln('  • Pendapatan: Rp ${nf.format(income)}');
-          formatted.writeln('  • Pengeluaran: Rp ${nf.format(expense)}');
-          formatted.writeln('  • Tabungan: Rp ${nf.format(saving)}');
-          formatted.writeln('  • Investasi: Rp ${nf.format(investment)}');
-          formatted.writeln('  • Saldo bersih: Rp ${nf.format(balance)}');
-
-          await sendSystemReply(
-            formatted.toString(),
-            groupId: selectedGroupId.value,
-          );
-          return;
-        } else if (textLower.contains('edit')) {
-          autoConfirmTimer.value?.cancel();
-          final edited = await showEditDialog(p);
-          if (edited != null) {
-            pendingConfirm.value = {
-              'parsed': edited,
-              'source': pendingConfirm.value!['source'],
-            };
-            await promptConfirm(
-              edited,
-              source: pendingConfirm.value!['source'] as String,
-              autoSave: false,
-            );
-          }
-          return;
-        } else if (textLower.contains('batal')) {
-          autoConfirmTimer.value?.cancel();
-          pendingConfirm.value = null;
-          await sendSystemReply(
-            'Transaksi dibatalkan.',
-            groupId: selectedGroupId.value,
-          );
-          return;
-        }
-      }
-
-      // Handle pending batch
-      if (pendingBatch.value != null) {
-        final textLower = text.toLowerCase();
-        final batch = pendingBatch.value!['batch'] as List<ParsedTransaction>;
-
-        if (textLower.contains('simpan')) {
-          for (final p in batch) {
-            await saveParsed(p, uuid.v4(), DateTime.now());
-          }
-          pendingBatch.value = null;
-          await sendSystemReply(
-            '${batch.length} transaksi berhasil disimpan.',
-            groupId: selectedGroupId.value,
-          );
-          return;
-        } else if (textLower.startsWith('edit ')) {
-          final numStr = textLower.replaceFirst('edit ', '').trim();
-          final num = int.tryParse(numStr);
-          if (num != null && num > 0 && num <= batch.length) {
-            final edited = await showEditDialog(batch[num - 1]);
-            if (edited != null) {
-              final newBatch = [...batch];
-              newBatch[num - 1] = edited;
-              pendingBatch.value = {'batch': newBatch};
-              await sendSystemReply(
-                batchSummary(newBatch),
-                groupId: selectedGroupId.value,
-              );
-            }
-          }
-          return;
-        } else if (textLower.contains('batal')) {
-          pendingBatch.value = null;
-          await sendSystemReply(
-            'Batch transaksi dibatalkan.',
-            groupId: selectedGroupId.value,
-          );
-          return;
-        }
-      }
-
-      // Handle pending delete confirmation
-      if (pendingDelete.value != null) {
-        final textLower = text.toLowerCase();
-        final confirmWords = [
-          'hapus',
-          'ya',
-          'konfirmasi',
-          'confirm',
-          'ok',
-          'oke',
-        ];
-        final cancelWords = ['batal', 'cancel', 'tidak', 'no'];
-
-        if (confirmWords.any((w) => textLower == w || textLower.contains(w))) {
-          final ids =
-              (pendingDelete.value!['ids'] as List<String>?) ?? <String>[];
-          if (ids.isEmpty) {
-            await sendSystemReply(
-              'Tidak ada transaksi untuk dihapus.',
-              groupId: selectedGroupId.value,
-            );
-            pendingDelete.value = null;
-            return;
-          }
-
-          await DBService.instance.deleteTransactionsSoft(ids);
-
-          // Auto-sync deletions to cloud
-          for (final id in ids) {
-            // Sync will handle soft-delete flag automatically
-          }
-
-          final monthStart = DateTime(timestamp.year, timestamp.month, 1);
-          final monthEnd = DateTime(
-            timestamp.year,
-            timestamp.month + 1,
-            1,
-          ).subtract(const Duration(milliseconds: 1));
-          final totals = await DBService.instance.getTotalsBetween(
-            monthStart,
-            monthEnd,
-            groupId: selectedGroupId.value,
-          );
-          final income = (totals['income'] as num).toDouble();
-          final expense = (totals['expense'] as num).toDouble();
-          final saving = (totals['saving'] as num).toDouble();
-          final investment = (totals['investment'] as num).toDouble();
-          final balance = (totals['balance'] as num).toDouble();
-
-          final sb = StringBuffer();
-          sb.writeln(
-            '✅ Berhasil menghapus ${ids.length} transaksi (soft-delete).',
-          );
-          sb.writeln('');
-          sb.writeln('📊 Ringkasan bulan ini setelah penghapusan:');
-          sb.writeln('  • Pendapatan: Rp ${nf.format(income)}');
-          sb.writeln('  • Pengeluaran: Rp ${nf.format(expense)}');
-          sb.writeln('  • Tabungan: Rp ${nf.format(saving)}');
-          sb.writeln('  • Investasi: Rp ${nf.format(investment)}');
-          sb.writeln('  • Saldo bersih: Rp ${nf.format(balance)}');
-
-          pendingDelete.value = null;
-          await sendSystemReply(sb.toString(), groupId: selectedGroupId.value);
-          return;
-        }
-
-        if (cancelWords.any((w) => textLower == w || textLower.contains(w))) {
-          pendingDelete.value = null;
-          await sendSystemReply(
-            '❌ Perintah penghapusan dibatalkan. Tidak ada data yang dihapus.',
-            groupId: selectedGroupId.value,
-          );
-          return;
-        }
-      }
-
+    // Parse and act on a message (not an answer to a pending question).
+    Future<void> handleText(String text, String id, DateTime timestamp) async {
       // Parse as normal message using parseIntent to handle batch transactions and delete commands
       final intent = await ParserService.instance.parseIntent(text);
 
@@ -767,10 +1235,10 @@ class ChatScreen extends HookWidget {
         }
 
         sb.writeln('');
-        sb.writeln('Balas dengan "hapus" atau "ya" untuk konfirmasi,');
-        sb.writeln('atau "batal" untuk membatalkan.');
+        sb.writeln('Hapus transaksi ini?');
 
         await sendSystemReply(sb.toString(), groupId: selectedGroupId.value);
+        setReplies(deleteReplies());
         return;
       }
 
@@ -955,229 +1423,37 @@ class ChatScreen extends HookWidget {
             (intent['transactions'] as List?)?.cast<ParsedTransaction>() ?? [];
 
         if (transactions.isEmpty) {
-          // No valid transactions parsed
-          final help =
-              'Maaf, saya tidak mengerti perintah tersebut. Contoh perintah yang didukung:\n'
-              '- Catat transaksi: "Beli roti 5000"\n'
-              '- Batch: "Beli bakso 5rb, sayur 5rb, jajan 10rb"\n'
-              '- Lihat ringkasan: "Ringkasan hari ini"';
-          await sendSystemReply(help, groupId: selectedGroupId.value);
+          await askAmountOrHelp(text, id, timestamp);
           return;
         }
 
         if (transactions.length > 1) {
-          // Batch transactions - prompt for confirmation
+          // Batch transactions - ask before saving
           pendingBatch.value = {'batch': transactions};
           await sendSystemReply(
             batchSummary(transactions),
             groupId: selectedGroupId.value,
           );
+          setReplies(batchReplies());
           return;
         }
 
-        // Single transaction - auto save
-        final parsed = transactions[0];
-        final descLower = (parsed.description ?? '').toLowerCase();
-        final isAssetType =
-            parsed.type == 'saving' || parsed.type == 'investment';
-        final withdrawalPhrases = [
-          'ambil',
-          'dari',
-          'tarik',
-          'pakai',
-          'gunakan',
-          'ambil dari',
-        ];
-        final isWithdrawal =
-            isAssetType && withdrawalPhrases.any((p) => descLower.contains(p));
-
-        if (isWithdrawal) {
-          final assetOutType = '${parsed.type}_out';
-          final assetTx = TransactionModel(
-            id: uuid.v4(),
-            messageId: id,
-            amount: parsed.amount,
-            currency: parsed.currency ?? 'IDR',
-            category:
-                parsed.category ??
-                (parsed.type == 'saving' ? 'Tabungan' : 'Investasi'),
-            description: parsed.description,
-            date: parsed.date ?? timestamp,
-            createdAt: timestamp,
-            isIncome: false,
-            type: assetOutType,
-            scope: _currentScope(),
-            groupId: selectedGroupId.value,
-          );
-          await DBService.instance.insertTransaction(assetTx);
-          // Auto-sync
-          AutoSyncService.instance.syncTransaction(assetTx);
-
-          final cashTx = TransactionModel(
-            id: uuid.v4(),
-            messageId: id,
-            amount: parsed.amount,
-            currency: parsed.currency ?? 'IDR',
-            category: 'Transfer dari ${parsed.type}',
-            description: 'Transfer dari ${parsed.type}: ${parsed.description}',
-            date: parsed.date ?? timestamp,
-            createdAt: timestamp,
-            isIncome: false,
-            type: 'transfer_in',
-            scope: _currentScope(),
-            groupId: selectedGroupId.value,
-          );
-          await DBService.instance.insertTransaction(cashTx);
-          // Auto-sync
-          AutoSyncService.instance.syncTransaction(cashTx);
-
-          try {
-            final idx = messagesState.value.indexWhere((m) => m.id == id);
-            if (idx != -1) {
-              final old = messagesState.value[idx];
-              final updated = Message(
-                id: old.id,
-                text: old.text,
-                createdAt: old.createdAt,
-                parsedTransaction: assetTx,
-                isSystem: old.isSystem,
-                groupId: old.groupId,
-              );
-              final newList = [...messagesState.value];
-              newList[idx] = updated;
-              messagesState.value = newList;
-            }
-          } catch (_) {}
-
-          final totals = await DBService.instance.getTotalsBetween(
-            DateTime(timestamp.year, timestamp.month, 1),
-            DateTime(
-              timestamp.year,
-              timestamp.month + 1,
-              1,
-            ).subtract(const Duration(milliseconds: 1)),
-            groupId: selectedGroupId.value,
-          );
-
-          final income = (totals['income'] as num).toDouble();
-          final expense = (totals['expense'] as num).toDouble();
-          final saving = (totals['saving'] as num).toDouble();
-          final investment = (totals['investment'] as num).toDouble();
-          final balance = (totals['balance'] as num).toDouble();
-
-          final formatted = StringBuffer();
-          formatted.writeln('Pencatatan (1 transaksi) berhasil:');
-          formatted.writeln('- Ringkasan bulan ini:');
-          formatted.writeln('  • Pendapatan: Rp ${nf.format(income)}');
-          formatted.writeln('  • Pengeluaran: Rp ${nf.format(expense)}');
-          formatted.writeln('  • Tabungan: Rp ${nf.format(saving)}');
-          formatted.writeln('  • Investasi: Rp ${nf.format(investment)}');
-          formatted.writeln('  • Saldo bersih: Rp ${nf.format(balance)}');
-
-          await sendSystemReply(
-            formatted.toString(),
-            groupId: selectedGroupId.value,
-          );
-        } else {
-          final tx = TransactionModel(
-            id: uuid.v4(),
-            messageId: id,
-            amount: parsed.amount,
-            currency: parsed.currency ?? 'IDR',
-            category: parsed.category,
-            description: parsed.description,
-            date: parsed.date ?? timestamp,
-            createdAt: timestamp,
-            isIncome: parsed.isIncome,
-            type: parsed.type,
-            scope: _currentScope(),
-            groupId: selectedGroupId.value,
-          );
-          await DBService.instance.insertTransaction(tx);
-          // Auto-sync
-          AutoSyncService.instance.syncTransaction(tx);
-
-          try {
-            final idx = messagesState.value.indexWhere((m) => m.id == id);
-            if (idx != -1) {
-              final old = messagesState.value[idx];
-              final updated = Message(
-                id: old.id,
-                text: old.text,
-                createdAt: old.createdAt,
-                parsedTransaction: tx,
-                isSystem: old.isSystem,
-                groupId: old.groupId,
-              );
-              final newList = [...messagesState.value];
-              newList[idx] = updated;
-              messagesState.value = newList;
-            }
-          } catch (_) {}
-
-          final monthStart = DateTime(timestamp.year, timestamp.month, 1);
-          final monthEnd = DateTime(
-            timestamp.year,
-            timestamp.month + 1,
-            1,
-          ).subtract(const Duration(milliseconds: 1));
-          final totals = await DBService.instance.getTotalsBetween(
-            monthStart,
-            monthEnd,
-            groupId: selectedGroupId.value,
-          );
-
-          final income = (totals['income'] as num).toDouble();
-          final expense = (totals['expense'] as num).toDouble();
-          final saving = (totals['saving'] as num).toDouble();
-          final investment = (totals['investment'] as num).toDouble();
-          final balance = (totals['balance'] as num).toDouble();
-
-          final formatted = StringBuffer();
-          formatted.writeln('Pencatatan (1 transaksi) berhasil:');
-          formatted.writeln('- Ringkasan bulan ini:');
-          formatted.writeln('  • Pendapatan: Rp ${nf.format(income)}');
-          formatted.writeln('  • Pengeluaran: Rp ${nf.format(expense)}');
-          formatted.writeln('  • Tabungan: Rp ${nf.format(saving)}');
-          formatted.writeln('  • Investasi: Rp ${nf.format(investment)}');
-          formatted.writeln('  • Saldo bersih: Rp ${nf.format(balance)}');
-
-          await sendSystemReply(
-            formatted.toString(),
-            tx: tx,
-            groupId: selectedGroupId.value,
-          );
+        var parsed = await applyLearned(transactions[0], text);
+        final missingCategory =
+            (parsed.type == 'expense' || parsed.type == 'income') &&
+            (parsed.category == null || parsed.category!.trim().isEmpty);
+        if (missingCategory) {
+          await askCategory(parsed, id, timestamp);
+          return;
         }
+        await saveSingle(parsed, id, timestamp);
       } else {
-        // Not a transaction or delete command, provide comprehensive help
-        final help =
-            '❓ Maaf, saya tidak mengerti perintah tersebut.\n\n'
-            '📝 Contoh perintah yang didukung:\n\n'
-            '💰 Catat Transaksi:\n'
-            '  • "Beli roti 5000"\n'
-            '  • "Beli bakso 5rb, sayur 5rb, jajan 10rb" (batch)\n'
-            '  • "Terima gaji 5juta"\n'
-            '  • "Tabung dana darurat 500rb"\n\n'
-            '🗑️ Hapus Transaksi:\n'
-            '  • "Hapus transaksi terakhir"\n'
-            '  • "Hapus 3 transaksi terakhir"\n'
-            '  • "Hapus transaksi kemarin"\n'
-            '  • "Hapus transaksi 09/01/2026"\n'
-            '  • "Hapus transaksi hari ini"\n\n'
-            '📊 Lihat Ringkasan:\n'
-            '  • "Ringkasan hari ini"\n'
-            '  • "Ringkasan kemarin"\n'
-            '  • "Ringkasan minggu ini"\n'
-            '  • "Ringkasan bulan ini"\n'
-            '  • "Ringkasan 09 Agustus 2025"\n'
-            '  • "Tabungan Juli 2025" (detail per kategori)\n\n'
-            '📋 Lihat Daftar:\n'
-            '  • "Daftar transaksi"\n'
-            '  • "Daftar transaksi hari ini"\n'
-            '  • "Tampilkan 20 transaksi terakhir"';
-        await sendSystemReply(help, groupId: selectedGroupId.value);
+        // Not a transaction or command: ask for the amount, or show help.
+        await askAmountOrHelp(text, id, timestamp);
       }
     }
+
+    handleTextRef = handleText;
 
     // Initialize
     useEffect(() {
@@ -1207,6 +1483,18 @@ class ChatScreen extends HookWidget {
         autoConfirmTimer.value?.cancel();
       };
     }, []);
+
+    // A pending question belongs to the chat it was asked in.
+    useEffect(() {
+      pendingConfirm.value = null;
+      pendingBatch.value = null;
+      pendingDelete.value = null;
+      pendingCategory.value = null;
+      pendingAmount.value = null;
+      autoConfirmTimer.value?.cancel();
+      clearReplies();
+      return null;
+    }, [selectedGroupId.value]);
 
     return Scaffold(
       appBar: AppBar(
@@ -2007,6 +2295,8 @@ class ChatScreen extends HookWidget {
                   ),
           ),
 
+          QuickReplyBar(replies: quickReplies.value),
+
           // Input bar
           Container(
             padding: const EdgeInsets.all(8),
@@ -2042,15 +2332,19 @@ class ChatScreen extends HookWidget {
                               final parsed = await ParserService.instance
                                   .parseText(result);
                               if (parsed != null) {
+                                final prefs =
+                                    await SharedPreferences.getInstance();
                                 await promptConfirm(
                                   parsed,
                                   source: 'voice',
-                                  autoSave: true,
+                                  autoSave:
+                                      prefs.getBool('voice_auto_save') ?? false,
                                 );
                               } else {
-                                await sendSystemReply(
-                                  'Maaf, saya tidak dapat memahami input voice tersebut.',
-                                  groupId: selectedGroupId.value,
+                                await askAmountOrHelp(
+                                  result,
+                                  uuid.v4(),
+                                  DateTime.now(),
                                 );
                               }
                             }
