@@ -1,0 +1,603 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart'
+    show ParsedTransaction;
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+
+/// Rich content for a chat reply. The reply's plain text is still stored
+/// (and synced); a card is only shown while it is in memory, so after a
+/// restart the same message falls back to its text.
+sealed class ChatCardData {}
+
+class SummaryCardData extends ChatCardData {
+  final String periodLabel;
+  final double income;
+  final double expense;
+  final double saving;
+  final double investment;
+  final double balance;
+  final int count;
+
+  SummaryCardData({
+    required this.periodLabel,
+    required this.income,
+    required this.expense,
+    required this.saving,
+    required this.investment,
+    required this.balance,
+    required this.count,
+  });
+}
+
+/// A table of saved transactions. Rows are tappable.
+class TxListCardData extends ChatCardData {
+  final String title;
+  final List<TransactionModel> txs;
+  final int hiddenCount;
+  final void Function(TransactionModel tx) onTap;
+  final VoidCallback? onOpenHistory;
+
+  TxListCardData({
+    required this.title,
+    required this.txs,
+    required this.onTap,
+    this.hiddenCount = 0,
+    this.onOpenHistory,
+  });
+}
+
+/// A table of not-yet-saved transactions with edit and remove per row.
+class BatchCardData extends ChatCardData {
+  List<ParsedTransaction> items;
+  final void Function(int index) onEdit;
+  final void Function(int index) onRemove;
+
+  BatchCardData({
+    required this.items,
+    required this.onEdit,
+    required this.onRemove,
+  });
+}
+
+class DeleteCardData extends ChatCardData {
+  final List<TransactionModel> txs;
+
+  DeleteCardData({required this.txs});
+}
+
+class SavingsRow {
+  final String category;
+  final double net;
+  final double deposits;
+  final double withdrawals;
+  final int count;
+
+  const SavingsRow({
+    required this.category,
+    required this.net,
+    required this.deposits,
+    required this.withdrawals,
+    required this.count,
+  });
+}
+
+class SavingsCardData extends ChatCardData {
+  final List<SavingsRow> rows;
+
+  SavingsCardData({required this.rows});
+}
+
+/// One-line title for a transaction row.
+String transactionTitle(TransactionModel t) {
+  final cat = t.category?.trim() ?? '';
+  if (cat.isNotEmpty) return cat;
+  final desc = t.description?.trim() ?? '';
+  return desc.isNotEmpty ? desc : 'Transaksi';
+}
+
+class ChatCardView extends StatelessWidget {
+  final ChatCardData data;
+
+  const ChatCardView(this.data, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Tables need room; the bubble otherwise shrinks to its content.
+    final width = math.min(MediaQuery.sizeOf(context).width * 0.74, 360.0);
+    return SizedBox(
+      width: width,
+      child: switch (data) {
+        SummaryCardData d => _SummaryView(d),
+        TxListCardData d => _ListView(d),
+        BatchCardData d => _BatchView(d),
+        DeleteCardData d => _DeleteView(d),
+        SavingsCardData d => _SavingsView(d),
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+Widget _header(
+  BuildContext context,
+  IconData icon,
+  String title, {
+  Color? color,
+  String? trailing,
+}) {
+  final tt = Theme.of(context).textTheme;
+  final cs = Theme.of(context).colorScheme;
+  final c = color ?? cs.onSurface;
+  return Row(
+    children: [
+      Icon(icon, size: 20, color: c),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: c),
+        ),
+      ),
+      if (trailing != null)
+        Text(
+          trailing,
+          style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+        ),
+    ],
+  );
+}
+
+IconData _iconForTx(TransactionModel t) {
+  final type = (t.type ?? '').replaceAll('_out', '');
+  if (t.isIncome) return Icons.south_west_rounded;
+  if (type == 'saving') return Icons.savings_outlined;
+  if (type == 'investment') return Icons.trending_up_rounded;
+  return Icons.north_east_rounded;
+}
+
+Color _colorForTx(BuildContext context, TransactionModel t) => context.finance
+    .forType((t.type ?? '').replaceAll('_out', ''), isIncome: t.isIncome);
+
+// ------------------------------- summary -----------------------------------
+
+class _SummaryView extends StatelessWidget {
+  final SummaryCardData d;
+
+  const _SummaryView(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+
+    Widget row(String label, double amount, Color dot) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, style: tt.bodyMedium)),
+            MoneyText(
+              amount,
+              style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          Icons.insights_outlined,
+          'Ringkasan ${d.periodLabel.isNotEmpty ? d.periodLabel : 'periode'}',
+          trailing: '${d.count} transaksi',
+        ),
+        const SizedBox(height: 8),
+        row('Pemasukan', d.income, f.income),
+        row('Pengeluaran', d.expense, f.expense),
+        if (d.saving > 0) row('Tabungan', d.saving, f.saving),
+        if (d.investment > 0) row('Investasi', d.investment, f.investment),
+        Divider(height: 20, color: cs.outlineVariant),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Saldo bersih',
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            MoneyText(
+              d.balance,
+              color: d.balance >= 0 ? f.income : f.expense,
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// -------------------------------- list -------------------------------------
+
+class _ListView extends StatelessWidget {
+  final TxListCardData d;
+
+  const _ListView(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final shown = d.txs;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          Icons.receipt_long_outlined,
+          d.title,
+          trailing: '${shown.length + d.hiddenCount}',
+        ),
+        const SizedBox(height: 6),
+        if (shown.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'Tidak ada transaksi.',
+              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        for (final t in shown)
+          InkWell(
+            onTap: () => d.onTap(t),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  IconBadge(
+                    _iconForTx(t),
+                    color: _colorForTx(context, t),
+                    size: 32,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          transactionTitle(t),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          DateFormat('d MMM', 'id').format(t.date),
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  MoneyText(
+                    t.isIncome ? t.amount : -t.amount,
+                    signed: t.isIncome,
+                    color: t.isIncome ? context.finance.income : null,
+                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Icon(Icons.chevron_right, size: 18, color: cs.outline),
+                ],
+              ),
+            ),
+          ),
+        if (d.hiddenCount > 0 && d.onOpenHistory != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: d.onOpenHistory,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 36),
+              ),
+              child: Text('+${d.hiddenCount} lainnya · Buka Riwayat'),
+            ),
+          ),
+        if (shown.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Ketuk baris untuk mengubah atau menghapus',
+              style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// -------------------------------- batch ------------------------------------
+
+class _BatchView extends StatelessWidget {
+  final BatchCardData d;
+
+  const _BatchView(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final total = d.items.fold<double>(
+      0,
+      (sum, p) => sum + (p.isIncome ? p.amount : -p.amount),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          Icons.playlist_add_check_rounded,
+          'Simpan ${d.items.length} transaksi?',
+        ),
+        const SizedBox(height: 6),
+        for (var i = 0; i < d.items.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 12,
+                  backgroundColor: cs.surfaceContainerHighest,
+                  child: Text('${i + 1}', style: tt.labelSmall),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (d.items[i].category?.trim().isNotEmpty ?? false)
+                            ? d.items[i].category!
+                            : (d.items[i].description ?? 'Transaksi'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        d.items[i].isIncome ? 'Pemasukan' : 'Pengeluaran',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                MoneyText(
+                  d.items[i].amount,
+                  color: d.items[i].isIncome ? f.income : null,
+                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Ubah',
+                  icon: Icon(Icons.edit_outlined, size: 18, color: cs.primary),
+                  onPressed: () => d.onEdit(i),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Hapus dari daftar',
+                  icon: Icon(Icons.close, size: 18, color: cs.onSurfaceVariant),
+                  onPressed: () => d.onRemove(i),
+                ),
+              ],
+            ),
+          ),
+        Divider(height: 16, color: cs.outlineVariant),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total',
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            MoneyText(
+              total,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------- delete ------------------------------------
+
+class _DeleteView extends StatelessWidget {
+  final DeleteCardData d;
+
+  const _DeleteView(this.d);
+
+  static const _maxRows = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final total = d.txs.fold<double>(0, (sum, t) => sum + t.amount);
+    final shown = d.txs.take(_maxRows).toList();
+    final hidden = d.txs.length - shown.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          Icons.warning_amber_rounded,
+          'Hapus ${d.txs.length} transaksi?',
+          color: cs.error,
+        ),
+        const SizedBox(height: 6),
+        for (final t in shown)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    DateFormat('d MMM', 'id').format(t.date),
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    transactionTitle(t),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.bodyMedium,
+                  ),
+                ),
+                MoneyText(
+                  t.amount,
+                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        if (hidden > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '+$hidden transaksi lainnya',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        Divider(height: 16, color: cs.outlineVariant),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total',
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            MoneyText(
+              total,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------- savings -----------------------------------
+
+class _SavingsView extends StatelessWidget {
+  final SavingsCardData d;
+
+  const _SavingsView(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final totalNet = d.rows.fold<double>(0, (sum, r) => sum + r.net);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          Icons.savings_outlined,
+          'Tabungan per kategori',
+          color: f.saving,
+        ),
+        const SizedBox(height: 6),
+        for (final r in d.rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.category,
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        'masuk ${formatRupiah(r.deposits)} · keluar ${formatRupiah(r.withdrawals)} · ${r.count}x',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                MoneyText(
+                  r.net,
+                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+        Divider(height: 16, color: cs.outlineVariant),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Total saldo',
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            MoneyText(
+              totalNet,
+              color: f.saving,
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

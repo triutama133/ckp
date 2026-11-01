@@ -1222,32 +1222,52 @@ class DBService {
     }
   }
 
-  /// Changes only the category of a saved transaction. Unlike re-inserting the
-  /// row, this does not notify group members about a "new" transaction.
-  Future<void> updateTransactionCategory(String id, String category) async {
+  Future<TransactionModel?> getTransactionById(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'transactions',
+      where: 'id = ? AND deletedAt IS NULL',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : TransactionModel.fromMap(rows.first);
+  }
+
+  Future<void> _updateTransactionColumn(
+    String id,
+    String column,
+    Object value,
+  ) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
     await _runWithSqliteBusyRetry(() async {
       await db.rawUpdate(
-        'UPDATE transactions SET category = ?, updatedAt = ?, '
+        'UPDATE transactions SET $column = ?, updatedAt = ?, '
         'version = COALESCE(version, 0) + 1 WHERE id = ?',
-        [category, now, id],
+        [value, now, id],
       );
     });
-    final rows = await db.query(
-      'transactions',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
-    );
-    if (rows.isNotEmpty) {
-      final tx = TransactionModel.fromMap(rows.first);
+    final tx = await getTransactionById(id);
+    if (tx != null) {
       unawaited(
         _upsertRemoteGroupTransaction(
           tx,
         ).timeout(const Duration(seconds: 3), onTimeout: () {}),
       );
     }
+  }
+
+  /// Changes only the category of a saved transaction. Unlike re-inserting the
+  /// row, this does not notify group members about a "new" transaction.
+  Future<void> updateTransactionCategory(String id, String category) =>
+      _updateTransactionColumn(id, 'category', category);
+
+  /// Changes only the amount of a saved transaction and refreshes balances.
+  Future<void> updateTransactionAmount(String id, double amount) async {
+    await _updateTransactionColumn(id, 'amount', amount);
+    try {
+      await recalculateAccountBalances();
+    } catch (_) {}
   }
 
   Future<void> deleteTransactionsSoft(List<String> ids) async {

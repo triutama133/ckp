@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
+import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
@@ -50,6 +52,9 @@ class ChatScreen extends HookWidget {
     final quickReplies = useState<List<QuickReply>>(<QuickReply>[]);
     final pendingCategory = useRef<Map<String, dynamic>?>(null);
     final pendingAmount = useRef<Map<String, dynamic>?>(null);
+    final pendingEditAmount = useRef<Map<String, dynamic>?>(null);
+    final richCards = useRef<Map<String, ChatCardData>>({});
+    final batchCard = useRef<BatchCardData?>(null);
 
     const prefKeySelectedGroup = 'selectedGroupId';
 
@@ -76,6 +81,7 @@ class ChatScreen extends HookWidget {
     Future<void> sendSystemReply(
       String reply, {
       TransactionModel? tx,
+      ChatCardData? card,
       String? groupId,
     }) async {
       if (!context.mounted) return;
@@ -95,6 +101,8 @@ class ChatScreen extends HookWidget {
         AutoSyncService.instance.syncMessage(sysMsg);
       }
 
+      // The text stays the stored/synced fallback; the card is in-memory only.
+      if (card != null) richCards.value[sysMsg.id] = card;
       messagesState.value = [sysMsg, ...messagesState.value];
       listKey.value.currentState?.insertItem(
         0,
@@ -348,6 +356,28 @@ class ChatScreen extends HookWidget {
       if (quickReplies.value.isNotEmpty) quickReplies.value = <QuickReply>[];
     }
 
+    // Re-render bubbles after a card's data changed in place.
+    void refreshMessages() => messagesState.value = [...messagesState.value];
+
+    // Re-read a transaction into every list card that shows it (or drop the
+    // row when it was deleted).
+    Future<void> refreshTx(String id) async {
+      final fresh = await DBService.instance.getTransactionById(id);
+      var changed = false;
+      for (final c in richCards.value.values) {
+        if (c is! TxListCardData) continue;
+        final i = c.txs.indexWhere((t) => t.id == id);
+        if (i == -1) continue;
+        if (fresh == null) {
+          c.txs.removeAt(i);
+        } else {
+          c.txs[i] = fresh;
+        }
+        changed = true;
+      }
+      if (changed) refreshMessages();
+    }
+
     // Shows the tapped option as the user's own message (local only).
     Future<void> echoUser(String text) async {
       final msg = Message(
@@ -443,6 +473,9 @@ class ChatScreen extends HookWidget {
     // ---- After saving: undo / change category ----
     Future<void> undoSaved(List<String> ids) async {
       await DBService.instance.deleteTransactionsSoft(ids);
+      for (final id in ids) {
+        await refreshTx(id);
+      }
       await sendSystemReply(
         '↩️ Dibatalkan. Transaksi dihapus.',
         groupId: selectedGroupId.value,
@@ -455,6 +488,7 @@ class ChatScreen extends HookWidget {
       String name,
     ) async {
       await DBService.instance.updateTransactionCategory(tx.id, name);
+      await refreshTx(tx.id);
       await learn(text, name);
       await sendSystemReply(
         '✓ Kategori diubah ke $name. Lain kali aku ingat.',
@@ -740,15 +774,30 @@ class ChatScreen extends HookWidget {
       );
     }
 
-    List<QuickReply> batchReplies() {
+    List<QuickReply> batchReplies() => [
+      quick('Simpan semua', batchSave, primary: true),
+      quick('Batal', batchCancel, destructive: true),
+    ];
+
+    Future<void> batchRemove(int index) async {
       final pb = pendingBatch.value;
-      final count = pb == null ? 0 : (pb['batch'] as List).length;
-      return [
-        quick('Simpan semua', batchSave, primary: true),
-        for (var i = 1; i <= count && i <= 6; i++)
-          quick('Ubah #$i', () => batchEditRef(i), icon: Icons.edit_outlined),
-        quick('Batal', batchCancel, destructive: true),
-      ];
+      if (pb == null) return;
+      final batch = [...(pb['batch'] as List<ParsedTransaction>)];
+      if (index < 0 || index >= batch.length) return;
+      batch.removeAt(index);
+      if (batch.isEmpty) {
+        pendingBatch.value = null;
+        clearReplies();
+        await sendSystemReply(
+          'Semua item dihapus, tidak ada yang disimpan.',
+          groupId: selectedGroupId.value,
+        );
+        return;
+      }
+      pendingBatch.value = {'batch': batch};
+      batchCard.value?.items = batch;
+      refreshMessages();
+      setReplies(batchReplies());
     }
 
     Future<void> batchEdit(int n) async {
@@ -768,10 +817,15 @@ class ChatScreen extends HookWidget {
         final newBatch = [...batch];
         newBatch[n - 1] = edited;
         pendingBatch.value = {'batch': newBatch};
-        await sendSystemReply(
-          batchSummaryRef(newBatch),
-          groupId: selectedGroupId.value,
-        );
+        if (batchCard.value != null) {
+          batchCard.value!.items = newBatch;
+          refreshMessages();
+        } else {
+          await sendSystemReply(
+            batchSummaryRef(newBatch),
+            groupId: selectedGroupId.value,
+          );
+        }
       }
       setReplies(batchReplies());
     }
@@ -792,6 +846,9 @@ class ChatScreen extends HookWidget {
         return;
       }
       await DBService.instance.deleteTransactionsSoft(ids);
+      for (final id in ids) {
+        await refreshTx(id);
+      }
       await sendSystemReply(
         '✓ ${ids.length} transaksi dihapus.\n${await monthLine(DateTime.now())}',
         groupId: selectedGroupId.value,
@@ -810,6 +867,76 @@ class ChatScreen extends HookWidget {
       quick('Ya, hapus', deleteYes, destructive: true),
       quick('Batal', deleteCancel),
     ];
+
+    // ---- Edit a saved transaction from a list card ----
+    Future<void> applyNewAmount(String id, double amount) async {
+      pendingEditAmount.value = null;
+      await DBService.instance.updateTransactionAmount(id, amount);
+      await refreshTx(id);
+      await sendSystemReply(
+        '✓ Nominal diubah menjadi ${formatRupiah(amount)}.',
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<void> askNewAmount(TransactionModel tx) async {
+      pendingEditAmount.value = {'id': tx.id};
+      await sendSystemReply(
+        'Nominal baru untuk ${transactionTitle(tx)}? Ketik angka (mis. 40rb).',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        quick('Batal', () async {
+          pendingEditAmount.value = null;
+          await sendSystemReply(
+            'Oke, tidak diubah.',
+            groupId: selectedGroupId.value,
+          );
+        }, destructive: true),
+      ]);
+    }
+
+    Future<void> confirmDeleteOne(TransactionModel tx) async {
+      pendingDelete.value = {
+        'ids': <String>[tx.id],
+        'txs': [tx],
+      };
+      await sendSystemReply(
+        'Hapus transaksi ini?',
+        card: DeleteCardData(txs: [tx]),
+        groupId: selectedGroupId.value,
+      );
+      setReplies(deleteReplies());
+    }
+
+    Future<void> openTxActions(TransactionModel tx) async {
+      final canRecategorize =
+          tx.type == null || tx.type == 'expense' || tx.type == 'income';
+      await sendSystemReply(
+        '${transactionTitle(tx)} · ${formatRupiah(tx.amount)}. Mau diapakan?',
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        if (canRecategorize)
+          quick(
+            'Ganti kategori',
+            () => askChangeCategory(tx, tx.description ?? ''),
+            icon: Icons.sell_outlined,
+          ),
+        quick(
+          'Ubah nominal',
+          () => askNewAmount(tx),
+          icon: Icons.edit_outlined,
+        ),
+        quick(
+          'Hapus',
+          () => confirmDeleteOne(tx),
+          icon: Icons.delete_outline,
+          destructive: true,
+        ),
+        QuickReply('Tutup', onTap: clearReplies),
+      ]);
+    }
 
     // ---- Typed answers to a pending question ----
     // Returns true when [text] answered a pending question. Anything else is
@@ -906,6 +1033,26 @@ class ChatScreen extends HookWidget {
         }
         pendingCategory.value = null;
         await dropped('Transaksi sebelumnya');
+      }
+
+      if (pendingEditAmount.value != null) {
+        if (classifyReply(text) == ReplyKind.cancel) {
+          pendingEditAmount.value = null;
+          await sendSystemReply(
+            'Oke, tidak diubah.',
+            groupId: selectedGroupId.value,
+          );
+          return true;
+        }
+        final amount = parseAmount(text);
+        if (amount != null && amount > 0) {
+          await applyNewAmount(
+            pendingEditAmount.value!['id'] as String,
+            amount,
+          );
+          return true;
+        }
+        pendingEditAmount.value = null;
       }
 
       if (pendingAmount.value != null) {
@@ -1242,7 +1389,11 @@ class ChatScreen extends HookWidget {
         sb.writeln('');
         sb.writeln('Hapus transaksi ini?');
 
-        await sendSystemReply(sb.toString(), groupId: selectedGroupId.value);
+        await sendSystemReply(
+          sb.toString(),
+          card: DeleteCardData(txs: txs),
+          groupId: selectedGroupId.value,
+        );
         setReplies(deleteReplies());
         return;
       }
@@ -1300,8 +1451,28 @@ class ChatScreen extends HookWidget {
 
           await sendSystemReply(
             buffer.toString(),
+            card: SummaryCardData(
+              periodLabel: periodLabel,
+              income: income,
+              expense: expense,
+              saving: saving,
+              investment: investment,
+              balance: balance,
+              count: count,
+            ),
             groupId: selectedGroupId.value,
           );
+          setReplies([
+            quick(
+              'Lihat transaksi',
+              () => handleTextRef(
+                'daftar transaksi ${periodLabel.isNotEmpty ? periodLabel : 'bulan ini'}',
+                id,
+                timestamp,
+              ),
+              icon: Icons.receipt_long_outlined,
+            ),
+          ]);
 
           // If user asked for savings specifically, show detailed breakdown
           if (text.toLowerCase().contains('tabungan') ||
@@ -1358,6 +1529,19 @@ class ChatScreen extends HookWidget {
 
               await sendSystemReply(
                 sb.toString(),
+                card: SavingsCardData(
+                  rows: [
+                    for (final r in rows)
+                      SavingsRow(
+                        category: (r['category'] as String?) ?? '-',
+                        net: (r['net'] as num?)?.toDouble() ?? 0,
+                        deposits: (r['deposits'] as num?)?.toDouble() ?? 0,
+                        withdrawals:
+                            (r['withdrawals'] as num?)?.toDouble() ?? 0,
+                        count: (r['count'] as int?) ?? 0,
+                      ),
+                  ],
+                ),
                 groupId: selectedGroupId.value,
               );
             }
@@ -1414,8 +1598,26 @@ class ChatScreen extends HookWidget {
               buffer.writeln('...dan transaksi lainnya');
             }
 
+            const maxRows = 10;
+            final shownTxs = txs.take(maxRows).toList();
             await sendSystemReply(
               buffer.toString(),
+              card: TxListCardData(
+                title:
+                    'Daftar transaksi${periodLabel.isNotEmpty ? ' · $periodLabel' : ''}',
+                txs: shownTxs,
+                hiddenCount: txs.length - shownTxs.length,
+                onTap: (t) => openTxActions(t),
+                onOpenHistory: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TransactionHistoryScreen(
+                        initialPocket: selectedGroupId.value ?? 'personal',
+                      ),
+                    ),
+                  );
+                },
+              ),
               groupId: selectedGroupId.value,
             );
           }
@@ -1435,8 +1637,17 @@ class ChatScreen extends HookWidget {
         if (transactions.length > 1) {
           // Batch transactions - ask before saving
           pendingBatch.value = {'batch': transactions};
+          final card = BatchCardData(
+            items: [...transactions],
+            onEdit: (i) {
+              if (pendingBatch.value != null) batchEditRef(i + 1);
+            },
+            onRemove: (i) => batchRemove(i),
+          );
+          batchCard.value = card;
           await sendSystemReply(
             batchSummary(transactions),
+            card: card,
             groupId: selectedGroupId.value,
           );
           setReplies(batchReplies());
@@ -1496,6 +1707,7 @@ class ChatScreen extends HookWidget {
       pendingDelete.value = null;
       pendingCategory.value = null;
       pendingAmount.value = null;
+      pendingEditAmount.value = null;
       autoConfirmTimer.value?.cancel();
       clearReplies();
       return null;
@@ -2221,7 +2433,11 @@ class ChatScreen extends HookWidget {
 
                                             // Message text (saved transactions get a card;
                                             // the text is the fallback after a restart)
-                                            if (msg.isSystem &&
+                                            if (richCards.value[msg.id] != null)
+                                              ChatCardView(
+                                                richCards.value[msg.id]!,
+                                              )
+                                            else if (msg.isSystem &&
                                                 msg.parsedTransaction != null)
                                               _SavedCard(
                                                 tx: msg.parsedTransaction!,

@@ -14,6 +14,8 @@
 - **It learns your choices.** Pick or change a category once and the same words map to it next time.
 - **Undo.** After saving, **Urungkan** and **Ganti kategori** buttons appear.
 - **Shorter replies.** "✓ Tercatat: Pengeluaran Rp 35.000 · Makanan" plus a one-line month summary.
+- **Tables in the chat.** Summary, transaction list, batch preview, delete preview and savings breakdown are cards, not emoji text. Tap a row in a list to change its category or amount, or delete it; batch rows have edit and remove buttons. After a restart the same message shows as plain text.
+- **Saved transactions are a card** (big colored amount, category and date chips, month line).
 - **Voice** no longer auto-saves unless "Auto-save voice" is on in Settings.
 
 ### 🐛 Fixes
