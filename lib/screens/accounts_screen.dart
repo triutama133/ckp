@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
@@ -872,12 +874,62 @@ class AccountsScreen extends HookWidget {
       },
       builder: (showcaseContext) {
         accountsShowcaseContext.value = showcaseContext;
+        String scopeLabel() {
+          if (filterScope.value == 'personal') return 'Personal';
+          for (final g in groups.value) {
+            if (g.id == selectedFilterGroupId.value) return g.name;
+          }
+          return 'Grup';
+        }
+
+        Future<void> pickScope() async {
+          final picked = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: const Text('Personal'),
+                    trailing: filterScope.value == 'personal'
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => Navigator.pop(sheetContext, 'personal'),
+                  ),
+                  ...groups.value.map(
+                    (g) => ListTile(
+                      leading: Text(
+                        g.icon ?? '👥',
+                        style: const TextStyle(fontSize: 22),
+                      ),
+                      title: Text(g.name),
+                      trailing:
+                          filterScope.value == 'group' &&
+                              selectedFilterGroupId.value == g.id
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () => Navigator.pop(sheetContext, g.id),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+          if (picked == null) return;
+          if (picked == 'personal') {
+            filterScope.value = 'personal';
+            selectedFilterGroupId.value = null;
+          } else {
+            filterScope.value = 'group';
+            selectedFilterGroupId.value = picked;
+          }
+        }
+
         return Scaffold(
           appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
             title: const Text('Akun & Sumber Dana'),
             actions: [
               HintIcon(
@@ -895,172 +947,49 @@ class AccountsScreen extends HookWidget {
             ],
           ),
           body: isLoading.value
-              ? const Center(child: CircularProgressIndicator())
+              ? ListView(
+                  padding: const EdgeInsets.all(16),
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: const [
+                    Skeleton(height: 44, radius: 12),
+                    SizedBox(height: 12),
+                    Skeleton(height: 124, radius: 24),
+                    SizedBox(height: 16),
+                    Skeleton(height: 68),
+                    SizedBox(height: 8),
+                    Skeleton(height: 68),
+                    SizedBox(height: 8),
+                    Skeleton(height: 68),
+                  ],
+                )
               : Column(
                   children: [
-                    // Filter Dropdown - Personal/Grup
                     Showcase(
                       key: filterShowcaseKey,
                       title: 'Filter Dompet Akun',
                       description:
                           'Pilih Personal atau Grup untuk melihat akun sesuai konteks dompet aktif.',
-                      child: Container(
-                        margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.filter_list,
-                              color: Theme.of(context).colorScheme.primary,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  isExpanded: true,
-                                  value: filterScope.value == 'personal'
-                                      ? 'personal'
-                                      : selectedFilterGroupId.value ??
-                                            'personal',
-                                  items: [
-                                    const DropdownMenuItem(
-                                      value: 'personal',
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            '👤 ',
-                                            style: TextStyle(fontSize: 18),
-                                          ),
-                                          Text(
-                                            'Personal',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (groups.value.isNotEmpty)
-                                      const DropdownMenuItem(
-                                        value: 'divider',
-                                        enabled: false,
-                                        child: Divider(height: 1),
-                                      ),
-                                    ...groups.value.map(
-                                      (group) => DropdownMenuItem(
-                                        value: group.id,
-                                        child: Row(
-                                          children: [
-                                            Text(
-                                              '${group.icon ?? '👥'} ',
-                                              style: const TextStyle(
-                                                fontSize: 18,
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Text(
-                                                group.name,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (val) {
-                                    if (val == null || val == 'divider') return;
-                                    if (val == 'personal') {
-                                      filterScope.value = 'personal';
-                                      selectedFilterGroupId.value = null;
-                                    } else {
-                                      filterScope.value = 'group';
-                                      selectedFilterGroupId.value = val;
-                                    }
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: _ScopePill(
+                          icon: filterScope.value == 'personal'
+                              ? Icons.person_outline
+                              : Icons.groups_outlined,
+                          label: scopeLabel(),
+                          onTap: groups.value.isEmpty ? null : pickScope,
                         ),
                       ),
                     ),
-
-                    // Total Balance Card
                     Showcase(
                       key: totalShowcaseKey,
                       title: 'Total Saldo',
                       description:
                           'Ringkasan total saldo semua akun pada filter yang sedang dipilih.',
-                      child: Container(
-                        margin: const EdgeInsets.all(16),
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Theme.of(context).colorScheme.primary,
-                              Theme.of(context).colorScheme.secondary,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.primary.withValues(alpha: 0.3),
-                              blurRadius: 12,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          children: [
-                            const Text(
-                              'Total Saldo',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Rp ${nf.format(totalBalance)}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 32,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${filteredAccounts.length} akun',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: _TotalBalanceCard(
+                        total: totalBalance,
+                        count: filteredAccounts.length,
                       ),
                     ),
-
-                    // Accounts List
                     Expanded(
                       child: Showcase(
                         key: listShowcaseKey,
@@ -1068,196 +997,56 @@ class AccountsScreen extends HookWidget {
                         description:
                             'Ketuk akun untuk edit cepat. Tekan lama untuk opsi lanjutan seperti sesuaikan saldo atau hapus akun.',
                         child: filteredAccounts.isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.account_balance_wallet,
-                                      size: 64,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.outlineVariant,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      filterScope.value == 'personal'
-                                          ? 'Belum ada akun personal'
-                                          : 'Belum ada akun untuk grup ini',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            ? EmptyState(
+                                icon: Icons.account_balance_wallet_outlined,
+                                title: filterScope.value == 'personal'
+                                    ? 'Belum ada akun personal'
+                                    : 'Belum ada akun untuk grup ini',
+                                message:
+                                    'Tambahkan rekening, e-wallet, atau kas agar saldo tercatat per sumber dana.',
+                                actionLabel: 'Tambah akun',
+                                onAction: () => _showAccountEditor(),
                               )
                             : RefreshIndicator(
                                 onRefresh: loadAccounts,
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
+                                child: ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    96,
                                   ),
                                   itemCount: filteredAccounts.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 8),
                                   itemBuilder: (context, index) {
                                     final account = filteredAccounts[index];
                                     final isVirtual = DBService.instance
                                         .isVirtualUnassignedAccountId(
                                           account.id,
                                         );
-                                    final color = Color(
-                                      int.parse(
-                                            (account.color ?? '#4CAF50')
-                                                .substring(1),
-                                            radix: 16,
-                                          ) +
-                                          0xFF000000,
-                                    );
-
-                                    return Card(
-                                      margin: const EdgeInsets.only(bottom: 12),
-                                      elevation: 2,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: InkWell(
-                                        onTap: isVirtual
-                                            ? null
-                                            : () => _showAccountEditor(
-                                                account: account,
-                                              ),
-                                        onLongPress: isVirtual
-                                            ? null
-                                            : () =>
-                                                  _showAccountOptions(account),
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(16),
-                                          child: Row(
-                                            children: [
-                                              Container(
-                                                width: 56,
-                                                height: 56,
-                                                decoration: BoxDecoration(
-                                                  color: color.withValues(
-                                                    alpha: 0.15,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                                child: Center(
-                                                  child: Text(
-                                                    account.icon ?? '💰',
-                                                    style: const TextStyle(
-                                                      fontSize: 28,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 16),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      account.name,
-                                                      style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        fontSize: 16,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 4),
-                                                    Text(
-                                                      account.type == 'virtual'
-                                                          ? 'Akun Virtual'
-                                                          : account.type ==
-                                                                'bank'
-                                                          ? 'Bank'
-                                                          : account.type ==
-                                                                'ewallet'
-                                                          ? 'E-Wallet'
-                                                          : account.type ==
-                                                                'credit_card'
-                                                          ? 'Kartu Kredit'
-                                                          : 'Tunai',
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: Colors
-                                                            .grey
-                                                            .shade600,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 2),
-                                                    Text(
-                                                      account.scope == 'group'
-                                                          ? (account.groupId !=
-                                                                    null
-                                                                ? groups.value
-                                                                          .where(
-                                                                            (
-                                                                              g,
-                                                                            ) =>
-                                                                                g.id ==
-                                                                                account.groupId,
-                                                                          )
-                                                                          .firstOrNull
-                                                                          ?.name ??
-                                                                      'Grup'
-                                                                : 'Grup')
-                                                          : 'Personal',
-                                                      style: TextStyle(
-                                                        fontSize: 11,
-                                                        color: Colors
-                                                            .grey
-                                                            .shade500,
-                                                      ),
-                                                    ),
-                                                    if (isVirtual) ...[
-                                                      const SizedBox(height: 4),
-                                                      Text(
-                                                        'Saldo dari transaksi tanpa sumber dana',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          color: Colors
-                                                              .grey
-                                                              .shade500,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                ),
-                                              ),
-                                              Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.end,
-                                                children: [
-                                                  Text(
-                                                    'Rp ${nf.format(account.balance)}',
-                                                    style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 16,
-                                                      color: color,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Icon(
-                                                    Icons.chevron_right,
-                                                    color: Theme.of(
-                                                      context,
-                                                    ).colorScheme.outline,
-                                                    size: 20,
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                                    return _AccountRow(
+                                      account: account,
+                                      groupName: account.scope == 'group'
+                                          ? (groups.value
+                                                    .where(
+                                                      (g) =>
+                                                          g.id ==
+                                                          account.groupId,
+                                                    )
+                                                    .firstOrNull
+                                                    ?.name ??
+                                                'Grup')
+                                          : 'Personal',
+                                      isVirtual: isVirtual,
+                                      onTap: isVirtual
+                                          ? null
+                                          : () => _showAccountEditor(
+                                              account: account,
+                                            ),
+                                      onLongPress: isVirtual
+                                          ? null
+                                          : () => _showAccountOptions(account),
                                     );
                                   },
                                 ),
@@ -1279,6 +1068,192 @@ class AccountsScreen extends HookWidget {
           ),
         );
       },
+    );
+  }
+}
+
+Color _parseAccountColor(String? hex, Color fallback) {
+  if (hex == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) {
+    return fallback;
+  }
+  return Color(int.parse(hex.substring(1), radix: 16) + 0xFF000000);
+}
+
+String _accountTypeLabel(String? type) {
+  switch (type) {
+    case 'virtual':
+      return 'Akun virtual';
+    case 'bank':
+      return 'Bank';
+    case 'ewallet':
+      return 'E-Wallet';
+    case 'credit_card':
+      return 'Kartu kredit';
+    default:
+      return 'Tunai';
+  }
+}
+
+class _ScopePill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  const _ScopePill({required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              if (onTap != null)
+                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TotalBalanceCard extends StatelessWidget {
+  final double total;
+  final int count;
+
+  const _TotalBalanceCard({required this.total, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? cs.primaryContainer : cs.primary;
+    final on = isDark ? cs.onPrimaryContainer : cs.onPrimary;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Total saldo',
+            style: tt.labelLarge?.copyWith(color: on.withValues(alpha: 0.8)),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              total,
+              style: tt.headlineLarge?.copyWith(
+                color: on,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$count akun',
+            style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.75)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountRow extends StatelessWidget {
+  final Account account;
+  final String groupName;
+  final bool isVirtual;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  const _AccountRow({
+    required this.account,
+    required this.groupName,
+    required this.isVirtual,
+    this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final color = _parseAccountColor(account.color, cs.primary);
+    return AppCard(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              account.icon ?? '💰',
+              style: const TextStyle(fontSize: 22),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  account.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  isVirtual
+                      ? 'Saldo dari transaksi tanpa sumber dana'
+                      : '${_accountTypeLabel(account.type)} · $groupName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          MoneyText(
+            account.balance,
+            color: account.balance < 0 ? context.finance.expense : null,
+            style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
     );
   }
 }

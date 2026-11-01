@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:flutter/material.dart';
@@ -180,12 +182,28 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _tryStartTutorial();
     });
-    if (_loading)
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Sinkronisasi')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          physics: const NeverScrollableScrollPhysics(),
+          children: const [
+            Skeleton(height: 150),
+            SizedBox(height: 12),
+            Skeleton(height: 130),
+          ],
+        ),
+      );
+    }
     final lastSyncText = _lastSync == 0
         ? 'Belum pernah'
         : DateFormat(
-            'dd MMM yyyy HH:mm',
+            'd MMM yyyy, HH:mm',
             'id',
           ).format(DateTime.fromMillisecondsSinceEpoch(_lastSync));
 
@@ -196,145 +214,197 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
       builder: (showcaseContext) {
         _showcaseContext = showcaseContext;
         return Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: const Text('Sinkronisasi'),
-          ),
+          appBar: AppBar(title: const Text('Sinkronisasi')),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              const Text(
-                'Status',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        IconBadge(
+                          Icons.cloud_done_outlined,
+                          color: f.income,
+                          size: 44,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Terakhir sinkron',
+                                style: tt.labelMedium?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              Text(
+                                lastSyncText,
+                                style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Showcase(
+                      key: _syncNowShowcaseKey,
+                      title: 'Sync Sekarang',
+                      description:
+                          'Jalankan sinkronisasi normal secara manual kapan pun dibutuhkan.',
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: _syncing ? null : _syncNow,
+                          icon: _syncing
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: cs.onSurface.withValues(alpha: 0.5),
+                                  ),
+                                )
+                              : const Icon(Icons.sync),
+                          label: Text(
+                            _syncing ? 'Menyinkron...' : 'Sinkronkan sekarang',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              Text('Terakhir sinkron: $lastSyncText'),
-              const SizedBox(height: 16),
-              const Text(
-                'Strategi Konflik',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              const SizedBox(height: 20),
+              const SectionHeader('Otomatis'),
+              AppCard(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+                child: Column(
+                  children: [
+                    Showcase(
+                      key: _autoSyncShowcaseKey,
+                      title: 'Auto Sync',
+                      description:
+                          'Aktifkan sinkronisasi berkala sebagai fallback saat realtime tidak tersedia.',
+                      child: SwitchListTile(
+                        title: const Text('Auto-sync'),
+                        subtitle: const Text(
+                          'Sinkron berkala di latar belakang',
+                        ),
+                        value: _autoSync,
+                        onChanged: _toggleAutoSync,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _intervalMinutes,
+                        items: const [
+                          DropdownMenuItem(value: 5, child: Text('5 menit')),
+                          DropdownMenuItem(value: 15, child: Text('15 menit')),
+                          DropdownMenuItem(value: 30, child: Text('30 menit')),
+                          DropdownMenuItem(value: 60, child: Text('60 menit')),
+                        ],
+                        onChanged: (v) => _setInterval(v ?? _intervalMinutes),
+                        decoration: const InputDecoration(
+                          labelText: 'Interval',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 20),
+              const SectionHeader('Jika data berbeda'),
               Showcase(
                 key: _strategyShowcaseKey,
                 title: 'Strategi Konflik',
                 description:
                     'Tentukan prioritas data saat terjadi konflik antara lokal dan cloud.',
-                child: DropdownButtonFormField<String>(
-                  initialValue: _strategy,
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'last_write_wins',
-                      child: Text('Prioritas terbaru'),
+                child: AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pilih data mana yang dipakai jika perangkat dan cloud berbeda.',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _strategy,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'last_write_wins',
+                            child: Text('Prioritas terbaru'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'local_wins',
+                            child: Text('Utamakan perangkat ini'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'remote_wins',
+                            child: Text('Utamakan cloud'),
+                          ),
+                        ],
+                        onChanged: (v) => _saveStrategy(v ?? _strategy),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const SectionHeader('Lanjutan'),
+              AppCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: [
+                    Showcase(
+                      key: _forceSyncShowcaseKey,
+                      title: 'Force Full Sync',
+                      description:
+                          'Gunakan jika data tidak muncul setelah sync normal; akan menarik ulang semua data cloud.',
+                      child: ListTile(
+                        leading: IconBadge(
+                          Icons.cloud_download_outlined,
+                          color: f.gold,
+                          size: 40,
+                        ),
+                        title: const Text('Tarik ulang semua data'),
+                        subtitle: const Text(
+                          'Pakai jika data tidak muncul setelah sync biasa',
+                        ),
+                        enabled: !_syncing,
+                        onTap: _forceFullSync,
+                      ),
                     ),
-                    DropdownMenuItem(
-                      value: 'local_wins',
-                      child: Text('Utamakan lokal'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'remote_wins',
-                      child: Text('Utamakan cloud'),
+                    ListTile(
+                      leading: IconBadge(
+                        Icons.pending_actions_outlined,
+                        color: f.saving,
+                        size: 40,
+                      ),
+                      title: const Text('Perubahan belum terkirim'),
+                      subtitle: const Text(
+                        'Lihat data lokal yang belum sinkron',
+                      ),
+                      trailing: Icon(Icons.chevron_right, color: cs.outline),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PendingChangesScreen(),
+                          ),
+                        );
+                      },
                     ),
                   ],
-                  onChanged: (v) => _saveStrategy(v ?? _strategy),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Showcase(
-                key: _syncNowShowcaseKey,
-                title: 'Sync Sekarang',
-                description:
-                    'Jalankan sinkronisasi normal secara manual kapan pun dibutuhkan.',
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: _syncing ? null : _syncNow,
-                    icon: const Icon(Icons.sync),
-                    label: Text(_syncing ? 'Menyinkron...' : 'Sync Sekarang'),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Showcase(
-                key: _forceSyncShowcaseKey,
-                title: 'Force Full Sync',
-                description:
-                    'Gunakan jika data tidak muncul setelah sync normal; akan menarik ulang semua data cloud.',
-                child: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _syncing ? null : _forceFullSync,
-                    icon: const Icon(Icons.cloud_download),
-                    label: const Text('Force Full Sync'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.orange,
-                      side: const BorderSide(color: Colors.orange),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PendingChangesScreen(),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.bug_report),
-                  label: const Text('Pending Local Changes'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '💡 Gunakan Force Full Sync jika data tidak muncul setelah sync normal',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 12),
-              const Text(
-                'Auto Sync',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Showcase(
-                key: _autoSyncShowcaseKey,
-                title: 'Auto Sync',
-                description:
-                    'Aktifkan sinkronisasi berkala sebagai fallback saat realtime tidak tersedia.',
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Aktifkan auto-sync'),
-                  value: _autoSync,
-                  onChanged: _toggleAutoSync,
-                ),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                initialValue: _intervalMinutes,
-                items: const [
-                  DropdownMenuItem(value: 5, child: Text('5 menit')),
-                  DropdownMenuItem(value: 15, child: Text('15 menit')),
-                  DropdownMenuItem(value: 30, child: Text('30 menit')),
-                  DropdownMenuItem(value: 60, child: Text('60 menit')),
-                ],
-                onChanged: (v) => _setInterval(v ?? _intervalMinutes),
-                decoration: const InputDecoration(
-                  labelText: 'Interval auto-sync',
                 ),
               ),
             ],

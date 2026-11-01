@@ -1,5 +1,20 @@
 # Changelog - Catatan Keuangan Pintar
 
+## [Unreleased] - 2026-11-01
+
+### 🎨 UI/UX
+- Dashboard, History, Chat, Lainnya, Accounts, Goals, Gold, Group settings, Categories, Settings, Notifications, Sync, Pending changes and Accept invite share one look: tonal cards, filter pills with bottom sheets, skeleton loading and empty states with a next step. Works in light and dark.
+- History groups transactions by day with daily totals; swipe to delete.
+- Gold has one action button with a sheet instead of three stacked buttons.
+- Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
+
+### 🐛 Fixes
+- History now shows group transactions (it queried personal only) and opens on the dashboard's pocket.
+- Dashboard values group gold correctly (price lookup ignored group gold types).
+- Group members who accepted an invite were labeled "Nonaktif".
+- Categories ask for confirmation before deleting.
+- Accepting or declining a group invite now reports failures instead of failing silently.
+
 ## [Unreleased] - 2026-10-31
 
 ### 🔐 Security

@@ -86,6 +86,30 @@ Cards and buttons use `level1`. AppBar scrolled-under uses `level2`. FAB and dia
 
 Light and dark themes are built by one function (`AppTheme._buildTheme(brightness)`), so every component style exists in both. Change component styling there once.
 
+## 7b. Shared building blocks (`lib/widgets/ui.dart`)
+
+Build screens from these instead of hand-made white cards, shadows and greys:
+
+| Widget | Use |
+|---|---|
+| `AppCard` | Flat tonal card (`surfaceContainerLow`, 16 px radius); optional `onTap` / `onLongPress` |
+| `SectionHeader` | Section title with optional trailing action ("Lihat semua") |
+| `MoneyText` | Rupiah with tabular figures; `signed: true` prefixes `+` |
+| `IconBadge` | Tinted rounded icon for list rows and stat tiles |
+| `StatTile` | Icon, label and amount tile |
+| `FilterPill` | Scope/period filter (icon, label, chevron). Open a bottom sheet on tap, never a dropdown |
+| `EmptyState` | Icon, title, message and an optional action button |
+| `Skeleton` | Shimmer placeholder. Use instead of a spinner for first loads |
+| `colorFromHex(hex, fallback)` | Safe `#RRGGBB` parsing for account/goal colors |
+
+Money colors come from `context.finance` (`lib/core/theme/finance_palette.dart`): `income`, `expense`, `saving`, `investment`, `transfer`, `gold`, plus `forType(type)`. They switch automatically in dark mode.
+
+Patterns used across screens:
+- **Hero cards** use `primary` in light mode and `primaryContainer` in dark mode so they don't glare.
+- **Lists** are `AppCard` rows (icon badge, title, subtitle, amount). Swipe to delete on history rows, long-press for options elsewhere. Always confirm destructive actions.
+- **Loading** is a skeleton that mirrors the layout. **Empty** is an `EmptyState` with a next step.
+- **Forms** use the theme's tonal fields. Don't override `border:` or `fillColor:` per field.
+
 ## 8. Content conventions
 
 - UI copy in **Indonesian**, sentence case, short (`'Kembali ke Home'`, `'Lainnya'`).

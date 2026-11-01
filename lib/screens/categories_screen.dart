@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
@@ -703,6 +705,63 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     );
   }
 
+  String _filterLabel() {
+    if (_accountFilter == 'all') return 'Semua kategori';
+    if (_accountFilter == 'global') return 'Personal saja';
+    for (final g in _groups) {
+      if (g.id == _accountFilter) return g.name;
+    }
+    return 'Grup';
+  }
+
+  Future<void> _pickFilter() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.layers_outlined),
+              title: const Text('Semua kategori'),
+              trailing: _accountFilter == 'all'
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(sheetContext, 'all'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('Personal saja'),
+              trailing: _accountFilter == 'global'
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(sheetContext, 'global'),
+            ),
+            ..._groups.map(
+              (g) => ListTile(
+                leading: Text(
+                  g.icon ?? '👥',
+                  style: const TextStyle(fontSize: 22),
+                ),
+                title: Text(g.name),
+                trailing: _accountFilter == g.id
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, g.id),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && picked != _accountFilter) {
+      setState(() => _accountFilter = picked);
+      _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -717,10 +776,6 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         _showcaseContext = showcaseContext;
         return Scaffold(
           appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
             title: Text(
               widget.accountName != null
                   ? 'Kategori - ${widget.accountName}'
@@ -760,47 +815,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       horizontal: 16.0,
                       vertical: 8.0,
                     ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          value: _accountFilter,
-                          items: [
-                            const DropdownMenuItem(
-                              value: 'all',
-                              child: Text('📋 Semua Kategori'),
-                            ),
-                            const DropdownMenuItem(
-                              value: 'global',
-                              child: Text('👤 Personal Saja'),
-                            ),
-                            const DropdownMenuItem(value: '', child: Divider()),
-                            ..._groups.map(
-                              (group) => DropdownMenuItem(
-                                value: group.id,
-                                child: Text(
-                                  '${group.icon ?? '👥'} ${group.name}',
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: (val) {
-                            if (val == null || val == '') return;
-                            setState(() => _accountFilter = val);
-                            _load();
-                          },
-                        ),
-                      ),
+                    child: FilterPill(
+                      icon: _accountFilter == 'all'
+                          ? Icons.layers_outlined
+                          : _accountFilter == 'global'
+                          ? Icons.person_outline
+                          : Icons.groups_outlined,
+                      label: _filterLabel(),
+                      onTap: _pickFilter,
                     ),
                   ),
                 ),
@@ -827,9 +849,6 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                                 },
                               )
                             : null,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
                       ),
                     ),
                   ),
@@ -928,7 +947,39 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     }
   }
 
+  Future<void> _confirmDeleteCategory(Category c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus kategori?'),
+        content: Text(
+          'Hapus kategori "${c.name}"? Transaksi yang sudah memakainya tidak dihapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await DBService.instance.deleteCategory(c.id);
+    await ParserService.instance.reloadCustomCategories();
+    _load();
+  }
+
   Widget _buildGroup(String typeKey, String title) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final items = _cats.where((c) {
       if (c.type != typeKey) return false;
       if (_query.isEmpty) return true;
@@ -936,164 +987,135 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       final kws = c.keywords.toLowerCase();
       return name.contains(_query) || kws.contains(_query);
     }).toList();
+    final f = context.finance;
+    final accent = f.forType(typeKey);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Card(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        elevation: 4,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium),
-                  Text(
-                    '(${items.length})',
-                    style: Theme.of(context).textTheme.bodySmall,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
                   ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${items.length}',
+                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  _query.isEmpty
+                      ? 'Belum ada kategori.'
+                      : 'Tidak ada yang cocok.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              )
+            else
+              for (final c in items) _categoryRow(c),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryRow(Category c) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final kw = c.keywords
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final shown = kw.take(4).join(', ');
+    final more = kw.length > 4 ? ' +${kw.length - 4}' : '';
+
+    String? groupName;
+    if (c.scope != 'personal' && c.groupId != null) {
+      for (final g in _groups) {
+        if (g.id == c.groupId) groupName = g.name;
+      }
+    }
+
+    return InkWell(
+      onTap: () => _showEditor(c: c),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          c.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (groupName != null) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.secondaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            groupName,
+                            style: tt.labelSmall?.copyWith(
+                              color: cs.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (kw.isNotEmpty)
+                    Text(
+                      '$shown$more',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                 ],
               ),
-              const SizedBox(height: 8),
-              if (items.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Tidak ada kategori.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                )
-              else
-                ...items.map((c) {
-                  final kwList = c.keywords
-                      .split(',')
-                      .map((s) => s.trim())
-                      .where((s) => s.isNotEmpty)
-                      .toList();
-
-                  // Scope indicator
-                  String scopeLabel;
-                  Color scopeBgColor;
-                  Color scopeBorderColor;
-                  Color scopeTextColor;
-
-                  if (c.scope == 'personal') {
-                    scopeLabel = '👤 Personal';
-                    scopeBgColor = Colors.blue.withValues(alpha: 0.14);
-                    scopeBorderColor = Colors.blue.shade200;
-                    scopeTextColor = Colors.blue.shade700;
-                  } else {
-                    // Group category
-                    final group = _groups.firstWhere(
-                      (g) => g.id == c.groupId,
-                      orElse: () => Group(
-                        id: '',
-                        name: 'Unknown Group',
-                        createdAt: DateTime.now(),
-                        createdBy: 'unknown',
-                      ),
-                    );
-                    scopeLabel = '👥 ${group.name}';
-                    scopeBgColor = Colors.purple.withValues(alpha: 0.14);
-                    scopeBorderColor = Colors.purple.shade200;
-                    scopeTextColor = Colors.purple.shade700;
-                  }
-
-                  return Column(
-                    children: [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                c.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: scopeBgColor,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: scopeBorderColor),
-                              ),
-                              child: Text(
-                                scopeLabel,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: scopeTextColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        subtitle: kwList.isEmpty
-                            ? null
-                            : Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: kwList
-                                      .map(
-                                        (k) => Chip(
-                                          label: Text(
-                                            k,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                          materialTapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(
-                                Icons.edit,
-                                color: Colors.blueAccent,
-                              ),
-                              onPressed: () => _showEditor(c: c),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete,
-                                color: Colors.redAccent,
-                              ),
-                              onPressed: () async {
-                                await DBService.instance.deleteCategory(c.id);
-                                await ParserService.instance
-                                    .reloadCustomCategories();
-                                _load();
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(height: 1),
-                    ],
-                  );
-                }),
-            ],
-          ),
+            ),
+            IconButton(
+              tooltip: 'Hapus',
+              icon: Icon(Icons.delete_outline, color: cs.onSurfaceVariant),
+              onPressed: () => _confirmDeleteCategory(c),
+            ),
+          ],
         ),
       ),
     );

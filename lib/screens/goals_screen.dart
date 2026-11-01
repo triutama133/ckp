@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
@@ -678,12 +681,124 @@ class GoalsScreen extends HookWidget {
       },
       builder: (showcaseContext) {
         goalsShowcaseContext.value = showcaseContext;
+        String goalScopeLabel() {
+          if (selectedGroupId.value == null) return 'Target personal';
+          for (final g in groups.value) {
+            if (g.id == selectedGroupId.value) return 'Grup: ${g.name}';
+          }
+          return 'Target grup';
+        }
+
+        Future<void> pickGoalScope() async {
+          final picked = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: const Text('Target personal'),
+                    trailing: selectedGroupId.value == null
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => Navigator.pop(sheetContext, ''),
+                  ),
+                  ...groups.value.map(
+                    (g) => ListTile(
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text('Grup: ${g.name}'),
+                      trailing: selectedGroupId.value == g.id
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () => Navigator.pop(sheetContext, g.id),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+          if (picked != null)
+            selectedGroupId.value = picked.isEmpty ? null : picked;
+        }
+
+        Future<void> confirmDeleteGoal(Goal goal) async {
+          final confirm = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Hapus target?'),
+              content: Text(
+                'Hapus target "${goal.name}"? Data transaksi tidak akan dihapus.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  ),
+                  child: const Text('Hapus'),
+                ),
+              ],
+            ),
+          );
+          if (confirm == true) {
+            await DBService.instance.deleteGoal(goal.id);
+            await loadGoals();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Target berhasil dihapus')),
+              );
+            }
+          }
+        }
+
+        Future<void> showGoalOptions(Goal goal) async {
+          final choice = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('Edit'),
+                    onTap: () => Navigator.pop(sheetContext, 'edit'),
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.delete_outline,
+                      color: Theme.of(sheetContext).colorScheme.error,
+                    ),
+                    title: Text(
+                      'Hapus',
+                      style: TextStyle(
+                        color: Theme.of(sheetContext).colorScheme.error,
+                      ),
+                    ),
+                    onTap: () => Navigator.pop(sheetContext, 'delete'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+          if (choice == 'edit') {
+            _showGoalEditor(goal: goal);
+          } else if (choice == 'delete') {
+            await confirmDeleteGoal(goal);
+          }
+        }
+
         return Scaffold(
           appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
             title: const Text('Target Keuangan'),
             actions: [
               HintIcon(
@@ -696,7 +811,17 @@ class GoalsScreen extends HookWidget {
             ],
           ),
           body: isLoading.value
-              ? const Center(child: CircularProgressIndicator())
+              ? ListView(
+                  padding: const EdgeInsets.all(16),
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: const [
+                    Skeleton(height: 44, radius: 12),
+                    SizedBox(height: 16),
+                    Skeleton(height: 150),
+                    SizedBox(height: 12),
+                    Skeleton(height: 150),
+                  ],
+                )
               : Column(
                   children: [
                     Showcase(
@@ -705,56 +830,25 @@ class GoalsScreen extends HookWidget {
                       description:
                           'Atur target berdasarkan Personal atau Grup, dan tampilkan/ sembunyikan target yang sudah selesai.',
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                         child: Row(
                           children: [
                             Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.outlineVariant,
-                                  ),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<String?>(
-                                    value: selectedGroupId.value,
-                                    isExpanded: true,
-                                    items: [
-                                      const DropdownMenuItem(
-                                        value: null,
-                                        child: Text('Target Personal'),
-                                      ),
-                                      ...groups.value.map(
-                                        (g) => DropdownMenuItem(
-                                          value: g.id,
-                                          child: Text('Target Grup: ${g.name}'),
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (v) => selectedGroupId.value = v,
-                                  ),
-                                ),
+                              child: _GoalScopePill(
+                                icon: selectedGroupId.value == null
+                                    ? Icons.person_outline
+                                    : Icons.groups_outlined,
+                                label: goalScopeLabel(),
+                                onTap: groups.value.isEmpty
+                                    ? null
+                                    : pickGoalScope,
                               ),
                             ),
                             const SizedBox(width: 8),
-                            IconButton(
-                              icon: Icon(
-                                showCompleted.value
-                                    ? Icons.visibility_off
-                                    : Icons.visibility,
-                              ),
-                              onPressed: () =>
-                                  showCompleted.value = !showCompleted.value,
-                              tooltip: showCompleted.value
-                                  ? 'Sembunyikan Selesai'
-                                  : 'Tampilkan Selesai',
+                            FilterChip(
+                              label: const Text('Selesai'),
+                              selected: showCompleted.value,
+                              onSelected: (v) => showCompleted.value = v,
                             ),
                           ],
                         ),
@@ -767,381 +861,45 @@ class GoalsScreen extends HookWidget {
                         description:
                             'Pantau progres target, setor dana, edit detail target, atau hapus target yang tidak dipakai.',
                         child: goals.value.isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.flag,
-                                      size: 64,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.outlineVariant,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      'Belum ada target',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Buat target pertama Anda!',
-                                      style: TextStyle(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            ? EmptyState(
+                                icon: Icons.flag_outlined,
+                                title: 'Belum ada target',
+                                message:
+                                    'Buat target seperti dana darurat, liburan, atau Haji, lalu setor sedikit demi sedikit.',
+                                actionLabel: 'Buat target',
+                                onAction: () => _showGoalEditor(),
                               )
                             : RefreshIndicator(
                                 onRefresh: loadGoals,
-                                child: ListView.builder(
-                                  padding: const EdgeInsets.all(16),
+                                child: ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    4,
+                                    16,
+                                    96,
+                                  ),
                                   itemCount: goals.value.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 10),
                                   itemBuilder: (context, index) {
                                     final goal = goals.value[index];
-                                    final color = Color(
-                                      int.parse(
-                                            (goal.color ?? '#2196F3').substring(
-                                              1,
-                                            ),
-                                            radix: 16,
-                                          ) +
-                                          0xFF000000,
-                                    );
-                                    final progress = goal.progressPercentage;
-                                    final isCompleted =
-                                        goal.completedAt != null;
-
-                                    String scopeLabel = 'Personal';
+                                    String scope = 'Personal';
                                     if (goal.groupId != null) {
-                                      String? groupName;
+                                      scope = 'Grup';
                                       for (final g in groups.value) {
                                         if (g.id == goal.groupId) {
-                                          groupName = g.name;
+                                          scope = g.name;
                                           break;
                                         }
                                       }
-                                      scopeLabel =
-                                          'Grup${groupName != null ? ': $groupName' : ''}';
                                     }
-
-                                    return Card(
-                                      margin: const EdgeInsets.only(bottom: 16),
-                                      elevation: 2,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: InkWell(
-                                        onTap: () =>
-                                            _showGoalEditor(goal: goal),
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(16),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Container(
-                                                    width: 50,
-                                                    height: 50,
-                                                    decoration: BoxDecoration(
-                                                      color: color.withValues(
-                                                        alpha: 0.2,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            12,
-                                                          ),
-                                                    ),
-                                                    child: Center(
-                                                      child: Text(
-                                                        goal.icon ?? '🎯',
-                                                        style: const TextStyle(
-                                                          fontSize: 28,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 12),
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        Row(
-                                                          children: [
-                                                            Expanded(
-                                                              child: Text(
-                                                                goal.name,
-                                                                style: const TextStyle(
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                  fontSize: 16,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            if (isCompleted)
-                                                              const Icon(
-                                                                Icons
-                                                                    .check_circle,
-                                                                color: Colors
-                                                                    .green,
-                                                                size: 20,
-                                                              ),
-                                                          ],
-                                                        ),
-                                                        Text(
-                                                          scopeLabel,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            color: Colors
-                                                                .grey
-                                                                .shade500,
-                                                          ),
-                                                        ),
-                                                        if (goal.description !=
-                                                            null)
-                                                          Text(
-                                                            goal.description!,
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              color: Colors
-                                                                  .grey
-                                                                  .shade600,
-                                                            ),
-                                                          ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Text(
-                                                        '${progress.toStringAsFixed(0)}%',
-                                                        style: TextStyle(
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                          fontSize: 18,
-                                                          color: color,
-                                                        ),
-                                                      ),
-                                                      PopupMenuButton<String>(
-                                                        onSelected: (value) async {
-                                                          if (value == 'edit') {
-                                                            _showGoalEditor(
-                                                              goal: goal,
-                                                            );
-                                                          } else if (value ==
-                                                              'delete') {
-                                                            final confirm = await showDialog<bool>(
-                                                              context: context,
-                                                              builder: (ctx) => AlertDialog(
-                                                                title: const Text(
-                                                                  'Hapus Target?',
-                                                                ),
-                                                                content: Text(
-                                                                  'Hapus target "${goal.name}"? Data transaksi tidak akan dihapus.',
-                                                                ),
-                                                                actions: [
-                                                                  TextButton(
-                                                                    onPressed: () =>
-                                                                        Navigator.pop(
-                                                                          ctx,
-                                                                          false,
-                                                                        ),
-                                                                    child:
-                                                                        const Text(
-                                                                          'Batal',
-                                                                        ),
-                                                                  ),
-                                                                  FilledButton(
-                                                                    onPressed: () =>
-                                                                        Navigator.pop(
-                                                                          ctx,
-                                                                          true,
-                                                                        ),
-                                                                    style: FilledButton.styleFrom(
-                                                                      backgroundColor:
-                                                                          Colors
-                                                                              .red,
-                                                                    ),
-                                                                    child:
-                                                                        const Text(
-                                                                          'Hapus',
-                                                                        ),
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                            );
-                                                            if (confirm ==
-                                                                true) {
-                                                              await DBService
-                                                                  .instance
-                                                                  .deleteGoal(
-                                                                    goal.id,
-                                                                  );
-                                                              await loadGoals();
-                                                              if (context
-                                                                  .mounted) {
-                                                                ScaffoldMessenger.of(
-                                                                  context,
-                                                                ).showSnackBar(
-                                                                  const SnackBar(
-                                                                    content: Text(
-                                                                      'Target berhasil dihapus',
-                                                                    ),
-                                                                  ),
-                                                                );
-                                                              }
-                                                            }
-                                                          }
-                                                        },
-                                                        itemBuilder: (ctx) => [
-                                                          const PopupMenuItem(
-                                                            value: 'edit',
-                                                            child: Row(
-                                                              children: [
-                                                                Icon(
-                                                                  Icons.edit,
-                                                                  size: 20,
-                                                                ),
-                                                                SizedBox(
-                                                                  width: 8,
-                                                                ),
-                                                                Text('Edit'),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                          const PopupMenuItem(
-                                                            value: 'delete',
-                                                            child: Row(
-                                                              children: [
-                                                                Icon(
-                                                                  Icons.delete,
-                                                                  size: 20,
-                                                                  color: Colors
-                                                                      .red,
-                                                                ),
-                                                                SizedBox(
-                                                                  width: 8,
-                                                                ),
-                                                                Text(
-                                                                  'Hapus',
-                                                                  style: TextStyle(
-                                                                    color: Colors
-                                                                        .red,
-                                                                  ),
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 12),
-                                              ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                child: LinearProgressIndicator(
-                                                  value: progress / 100,
-                                                  minHeight: 10,
-                                                  backgroundColor:
-                                                      Theme.of(context)
-                                                          .colorScheme
-                                                          .surfaceContainerHighest,
-                                                  valueColor:
-                                                      AlwaysStoppedAnimation<
-                                                        Color
-                                                      >(color),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 8),
-                                              Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment
-                                                        .spaceBetween,
-                                                children: [
-                                                  Text(
-                                                    'Rp ${nf.format(goal.currentAmount)}',
-                                                    style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: color,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    'Target: Rp ${nf.format(goal.targetAmount)}',
-                                                    style: TextStyle(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurfaceVariant,
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              if (goal.targetDate != null)
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        top: 4,
-                                                      ),
-                                                  child: Text(
-                                                    'Target: ${DateFormat('dd MMM yyyy').format(goal.targetDate!)}',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                                ),
-                                              if (!isCompleted) ...[
-                                                const SizedBox(height: 12),
-                                                SizedBox(
-                                                  width: double.infinity,
-                                                  child: ElevatedButton.icon(
-                                                    onPressed: () =>
-                                                        _contributeToGoal(goal),
-                                                    icon: const Icon(
-                                                      Icons.add,
-                                                      size: 18,
-                                                    ),
-                                                    label: const Text('Setor'),
-                                                    style: ElevatedButton.styleFrom(
-                                                      backgroundColor: color,
-                                                      foregroundColor:
-                                                          Colors.white,
-                                                      shape: RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              8,
-                                                            ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                                    return _GoalCard(
+                                      goal: goal,
+                                      scopeLabel: scope,
+                                      onTap: () => _showGoalEditor(goal: goal),
+                                      onContribute: () =>
+                                          _contributeToGoal(goal),
+                                      onMore: () => showGoalOptions(goal),
                                     );
                                   },
                                 ),
@@ -1163,6 +921,196 @@ class GoalsScreen extends HookWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _GoalScopePill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  const _GoalScopePill({required this.icon, required this.label, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              if (onTap != null)
+                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GoalCard extends StatelessWidget {
+  final Goal goal;
+  final String scopeLabel;
+  final VoidCallback onTap;
+  final VoidCallback onContribute;
+  final VoidCallback onMore;
+
+  const _GoalCard({
+    required this.goal,
+    required this.scopeLabel,
+    required this.onTap,
+    required this.onContribute,
+    required this.onMore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final color = colorFromHex(goal.color, f.saving);
+    final progress = goal.progressPercentage.clamp(0, 100).toDouble();
+    final done = goal.completedAt != null;
+    final meta = [
+      scopeLabel,
+      if (goal.targetDate != null)
+        DateFormat('d MMM yyyy', 'id').format(goal.targetDate!),
+    ].join(' · ');
+
+    return AppCard(
+      onTap: onTap,
+      onLongPress: onMore,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  goal.icon ?? '🎯',
+                  style: const TextStyle(fontSize: 22),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            goal.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (done) ...[
+                          const SizedBox(width: 6),
+                          Icon(Icons.check_circle, size: 18, color: f.income),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '${progress.toStringAsFixed(0)}%',
+                style: tt.titleMedium?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Opsi',
+                icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
+                onPressed: onMore,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress / 100,
+              minHeight: 8,
+              backgroundColor: cs.surfaceContainerHighest,
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: formatRupiah(goal.currentAmount),
+                        style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      TextSpan(
+                        text: '  dari ${formatRupiah(goal.targetAmount)}',
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  style: tt.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!done)
+                FilledButton.tonalIcon(
+                  onPressed: onContribute,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Setor'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

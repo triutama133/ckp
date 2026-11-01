@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -330,13 +333,13 @@ class GoldSavingsScreen extends HookWidget {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: gainLoss >= 0
-                              ? Colors.green.withValues(alpha: 0.14)
-                              : Colors.red.withValues(alpha: 0.14),
+                              ? context.finance.income.withValues(alpha: 0.14)
+                              : context.finance.expense.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: gainLoss >= 0
-                                ? Colors.green.shade300
-                                : Colors.red.shade300,
+                                ? context.finance.income
+                                : context.finance.expense,
                           ),
                         ),
                         child: Column(
@@ -355,8 +358,8 @@ class GoldSavingsScreen extends HookWidget {
                               gainLoss >= 0 ? 'Keuntungan' : 'Kerugian',
                               '${gainLoss >= 0 ? '+' : ''}Rp ${nf.format(gainLoss.abs())} (${gainLossPct >= 0 ? '+' : ''}${gainLossPct.toStringAsFixed(1)}%)',
                               valueColor: gainLoss >= 0
-                                  ? Colors.green
-                                  : Colors.red,
+                                  ? context.finance.income
+                                  : context.finance.expense,
                             ),
                           ],
                         ),
@@ -634,7 +637,10 @@ class GoldSavingsScreen extends HookWidget {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
               child: const Text('Hapus'),
             ),
           ],
@@ -661,7 +667,10 @@ class GoldSavingsScreen extends HookWidget {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
               child: const Text('Hapus'),
             ),
           ],
@@ -710,15 +719,98 @@ class GoldSavingsScreen extends HookWidget {
       },
       builder: (showcaseContext) {
         goldShowcaseContext.value = showcaseContext;
-        return Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
+        String goldScopeLabel() {
+          if (selectedGroupId.value == null) return 'Personal';
+          for (final g in groups.value) {
+            if (g.id == selectedGroupId.value) return g.name;
+          }
+          return 'Grup';
+        }
+
+        Future<void> pickGoldScope() async {
+          final picked = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.person_outline),
+                    title: const Text('Personal'),
+                    trailing: selectedGroupId.value == null
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => Navigator.pop(sheetContext, ''),
+                  ),
+                  ...groups.value.map(
+                    (g) => ListTile(
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text(g.name),
+                      trailing: selectedGroupId.value == g.id
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () => Navigator.pop(sheetContext, g.id),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
-            title: const Text('Tabungan Emas'),
-            elevation: 0,
-          ),
+          );
+          if (picked == null) return;
+          final v = picked.isEmpty ? null : picked;
+          selectedGroupId.value = v;
+          final prefs = await SharedPreferences.getInstance();
+          if (v == null) {
+            await prefs.remove('selectedGroupId');
+          } else {
+            await prefs.setString('selectedGroupId', v);
+          }
+        }
+
+        Future<void> showGoldActions() async {
+          final choice = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.add_circle_outline),
+                    title: const Text('Tambah emas'),
+                    subtitle: const Text('Catat emas yang kamu pegang'),
+                    onTap: () => Navigator.pop(sheetContext, 'holding'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.swap_horiz),
+                    title: const Text('Catat transaksi'),
+                    subtitle: const Text('Beli, jual, atau cicilan emas'),
+                    onTap: () => Navigator.pop(sheetContext, 'tx'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.sell_outlined),
+                    title: const Text('Kelola tipe & harga'),
+                    subtitle: const Text('Atur merek dan harga per gram'),
+                    onTap: () => Navigator.pop(sheetContext, 'type'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          );
+          if (choice == 'holding') {
+            _showHoldingsEditor();
+          } else if (choice == 'tx') {
+            _showTransactionEditor();
+          } else if (choice == 'type') {
+            _showTypeEditor();
+          }
+        }
+
+        return Scaffold(
+          appBar: AppBar(title: const Text('Tabungan Emas')),
           body: Column(
             children: [
               // --- Portfolio Summary Card ---
@@ -727,132 +819,14 @@ class GoldSavingsScreen extends HookWidget {
                 title: 'Ringkasan Emas',
                 description:
                     'Cek total gram, nilai saat ini, dan profit/loss portofolio emas secara cepat.',
-                child: Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.all(16),
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Colors.amber.shade700, Colors.amber.shade500],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.amber.withValues(alpha: 0.3),
-                        blurRadius: 16,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(
-                              Icons.stars,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Text(
-                            'Portfolio Emas',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (totalCostBasis > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: totalGainLoss >= 0
-                                    ? Colors.green.shade600
-                                    : Colors.red.shade600,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${totalGainLoss >= 0 ? '+' : ''}${totalGainLossPct.toStringAsFixed(1)}%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          _InfoColumn(
-                            'Total Gram',
-                            '${totalGrams.toStringAsFixed(2)} g',
-                          ),
-                          const SizedBox(width: 24),
-                          _InfoColumn(
-                            'Nilai Saat Ini',
-                            'Rp ${nf.format(totalCurrentValue)}',
-                          ),
-                        ],
-                      ),
-                      if (totalCostBasis > 0) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                totalGainLoss >= 0
-                                    ? Icons.trending_up
-                                    : Icons.trending_down,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  totalGainLoss >= 0
-                                      ? 'Untung Rp ${nf.format(totalGainLoss.abs())}'
-                                      : 'Rugi Rp ${nf.format(totalGainLoss.abs())}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                child: _GoldSummaryCard(
+                  totalGrams: totalGrams,
+                  currentValue: totalCurrentValue,
+                  costBasis: totalCostBasis,
+                  gainLoss: totalGainLoss,
+                  gainLossPct: totalGainLossPct,
                 ),
               ),
-
-              const SizedBox(height: 12),
 
               // Wallet Selector
               Showcase(
@@ -861,58 +835,13 @@ class GoldSavingsScreen extends HookWidget {
                 description:
                     'Pilih dompet personal atau grup agar data holdings dan transaksi emas tidak tercampur.',
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String?>(
-                        value: selectedGroupId.value,
-                        isExpanded: true,
-                        items: [
-                          const DropdownMenuItem(
-                            value: null,
-                            child: Row(
-                              children: [
-                                Icon(Icons.person, size: 20),
-                                SizedBox(width: 8),
-                                Text('Personal'),
-                              ],
-                            ),
-                          ),
-                          ...groups.value.map(
-                            (g) => DropdownMenuItem(
-                              value: g.id,
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.group, size: 20),
-                                  const SizedBox(width: 8),
-                                  Text(g.name),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) async {
-                          selectedGroupId.value = v;
-                          final prefs = await SharedPreferences.getInstance();
-                          if (v == null) {
-                            await prefs.remove('selectedGroupId');
-                          } else {
-                            await prefs.setString('selectedGroupId', v);
-                          }
-                        },
-                      ),
-                    ),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: FilterPill(
+                    icon: selectedGroupId.value == null
+                        ? Icons.person_outline
+                        : Icons.groups_outlined,
+                    label: goldScopeLabel(),
+                    onTap: groups.value.isEmpty ? null : pickGoldScope,
                   ),
                 ),
               ),
@@ -940,11 +869,6 @@ class GoldSavingsScreen extends HookWidget {
                     ],
                     selected: {selectedTab.value},
                     onSelectionChanged: (s) => selectedTab.value = s.first,
-                    style: SegmentedButton.styleFrom(
-                      selectedBackgroundColor: Colors.amber.withValues(
-                        alpha: 0.14,
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -982,36 +906,10 @@ class GoldSavingsScreen extends HookWidget {
             title: 'Aksi Cepat Emas',
             description:
                 'Tambah holdings, catat transaksi emas, atau kelola tipe emas dari tombol cepat ini.',
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton.extended(
-                  heroTag: 'gold_holding',
-                  onPressed: () => _showHoldingsEditor(),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tambah Emas'),
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                ),
-                const SizedBox(height: 12),
-                FloatingActionButton.extended(
-                  heroTag: 'gold_tx',
-                  onPressed: _showTransactionEditor,
-                  icon: const Icon(Icons.swap_horiz),
-                  label: const Text('Transaksi'),
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                ),
-                const SizedBox(height: 12),
-                FloatingActionButton.extended(
-                  heroTag: 'gold_type',
-                  onPressed: () => _showTypeEditor(),
-                  icon: const Icon(Icons.category),
-                  label: const Text('Tipe Emas'),
-                  backgroundColor: Colors.amber.shade700,
-                  foregroundColor: Colors.white,
-                ),
-              ],
+            child: FloatingActionButton.extended(
+              onPressed: showGoldActions,
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah'),
             ),
           ),
         );
@@ -1084,7 +982,9 @@ class GoldSavingsScreen extends HookWidget {
                               await onLoadData();
                             },
                             style: FilledButton.styleFrom(
-                              backgroundColor: Colors.red,
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.error,
                             ),
                             child: const Text('Hapus'),
                           ),
@@ -1104,13 +1004,20 @@ class GoldSavingsScreen extends HookWidget {
                       ],
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'delete',
                     child: Row(
                       children: [
-                        Icon(Icons.delete, size: 20, color: Colors.red),
+                        Icon(
+                          Icons.delete,
+                          size: 20,
+                          color: context.finance.expense,
+                        ),
                         SizedBox(width: 8),
-                        Text('Hapus', style: TextStyle(color: Colors.red)),
+                        Text(
+                          'Hapus',
+                          style: TextStyle(color: context.finance.expense),
+                        ),
                       ],
                     ),
                   ),
@@ -1132,7 +1039,7 @@ class GoldSavingsScreen extends HookWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.stars, size: 60, color: Colors.amber.shade300),
+                Icon(Icons.stars, size: 60, color: context.finance.gold),
                 const SizedBox(height: 16),
                 Text(
                   'Belum ada kepemilikan emas',
@@ -1193,12 +1100,12 @@ class GoldSavingsScreen extends HookWidget {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.14),
+                            color: context.finance.gold.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
                             Icons.stars,
-                            color: Colors.amber.shade700,
+                            color: context.finance.gold,
                             size: 24,
                           ),
                         ),
@@ -1244,8 +1151,12 @@ class GoldSavingsScreen extends HookWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: gainLoss >= 0
-                                      ? Colors.green.withValues(alpha: 0.14)
-                                      : Colors.red.withValues(alpha: 0.14),
+                                      ? context.finance.income.withValues(
+                                          alpha: 0.14,
+                                        )
+                                      : context.finance.expense.withValues(
+                                          alpha: 0.14,
+                                        ),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
@@ -1254,8 +1165,8 @@ class GoldSavingsScreen extends HookWidget {
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                     color: gainLoss >= 0
-                                        ? Colors.green
-                                        : Colors.red,
+                                        ? context.finance.income
+                                        : context.finance.expense,
                                   ),
                                 ),
                               ),
@@ -1340,7 +1251,9 @@ class GoldSavingsScreen extends HookWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
-                              color: gainLoss >= 0 ? Colors.green : Colors.red,
+                              color: gainLoss >= 0
+                                  ? context.finance.income
+                                  : context.finance.expense,
                             ),
                           ),
                           Text(
@@ -1437,13 +1350,15 @@ class GoldSavingsScreen extends HookWidget {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: isSell
-                    ? Colors.red.withValues(alpha: 0.14)
-                    : Colors.green.withValues(alpha: 0.14),
+                    ? context.finance.expense.withValues(alpha: 0.14)
+                    : context.finance.income.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
                 isSell ? Icons.sell : Icons.shopping_cart,
-                color: isSell ? Colors.red : Colors.green,
+                color: isSell
+                    ? context.finance.expense
+                    : context.finance.income,
                 size: 22,
               ),
             ),
@@ -1467,7 +1382,9 @@ class GoldSavingsScreen extends HookWidget {
                   'Rp ${nf.format(tx.totalValue)}',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: isSell ? Colors.red : Colors.green,
+                    color: isSell
+                        ? context.finance.expense
+                        : context.finance.income,
                     fontSize: 14,
                   ),
                 ),
@@ -1547,6 +1464,105 @@ class _InfoColumn extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GoldSummaryCard extends StatelessWidget {
+  final double totalGrams;
+  final double currentValue;
+  final double costBasis;
+  final double gainLoss;
+  final double gainLossPct;
+
+  const _GoldSummaryCard({
+    required this.totalGrams,
+    required this.currentValue,
+    required this.costBasis,
+    required this.gainLoss,
+    required this.gainLossPct,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Deep amber tones: white text stays readable in light mode, and the
+    // card does not glare in dark mode.
+    final bg = isDark ? const Color(0xFF33250A) : const Color(0xFFB45309);
+    final on = isDark ? const Color(0xFFFDE68A) : Colors.white;
+    final up = gainLoss >= 0;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Nilai emas',
+                style: tt.labelLarge?.copyWith(
+                  color: on.withValues(alpha: 0.85),
+                ),
+              ),
+              const Spacer(),
+              if (costBasis > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: on.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        up ? Icons.trending_up : Icons.trending_down,
+                        size: 14,
+                        color: on,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${up ? '+' : ''}${gainLossPct.toStringAsFixed(1)}%',
+                        style: tt.labelSmall?.copyWith(
+                          color: on,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              currentValue,
+              style: tt.headlineLarge?.copyWith(
+                color: on,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Text(
+            costBasis > 0
+                ? '${totalGrams.toStringAsFixed(2)} g · ${up ? 'Untung' : 'Rugi'} ${formatRupiah(gainLoss.abs())}'
+                : '${totalGrams.toStringAsFixed(2)} g',
+            style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.8)),
+          ),
+        ],
+      ),
     );
   }
 }

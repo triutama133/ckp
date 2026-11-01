@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
@@ -214,144 +216,164 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
 
-    if (!AuthService.instance.isLoggedIn) {
+    if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Pengaturan Akun')),
-        body: Padding(
+        appBar: AppBar(title: const Text('Pengaturan')),
+        body: ListView(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Mode Guest',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Login untuk mengubah nama atau email dan menyinkronkan data.',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    context.go('/login');
-                  },
-                  icon: const Icon(Icons.login),
-                  label: const Text('Login / Daftar'),
-                ),
-              ),
-            ],
-          ),
+          physics: const NeverScrollableScrollPhysics(),
+          children: const [
+            Skeleton(height: 200),
+            SizedBox(height: 12),
+            Skeleton(height: 120),
+          ],
         ),
       );
     }
 
+    if (!AuthService.instance.isLoggedIn) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Pengaturan')),
+        body: EmptyState(
+          icon: Icons.person_outline,
+          title: 'Mode tamu',
+          message:
+              'Login untuk mengubah nama atau email dan menyinkronkan data.',
+          actionLabel: 'Login / Daftar',
+          onAction: () => context.go('/login'),
+        ),
+      );
+    }
+
+    Widget section(String title, List<Widget> children) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                title,
+                style: tt.labelLarge?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            AppCard(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(children: children),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget actionTile({
+      required IconData icon,
+      required Color color,
+      required String title,
+      required String subtitle,
+      required VoidCallback onTap,
+    }) {
+      return ListTile(
+        leading: IconBadge(icon, color: color, size: 40),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Icon(Icons.chevron_right, color: cs.outline),
+        onTap: onTap,
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Pengaturan Akun')),
+      appBar: AppBar(title: const Text('Pengaturan')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Profil',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Nama Lengkap',
-              border: OutlineInputBorder(),
+          section('Profil', [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama lengkap',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _saveProfile,
+                      child: Text(
+                        _saving ? 'Menyimpan...' : 'Simpan perubahan',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _emailCtrl,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'Email',
-              border: OutlineInputBorder(),
+          ]),
+          section('Preferensi', [
+            SwitchListTile(
+              secondary: IconBadge(Icons.mic_none, color: f.saving, size: 40),
+              title: const Text('Auto-save voice'),
+              subtitle: const Text(
+                'Simpan otomatis jika tidak ada konfirmasi 5 detik',
+              ),
+              value: _voiceAutoSave,
+              onChanged: _toggleVoiceAutoSave,
             ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _saving ? null : _saveProfile,
-              icon: const Icon(Icons.save),
-              label: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+          ]),
+          section('Bantuan & tutorial', [
+            actionTile(
+              icon: Icons.help_outline,
+              color: f.saving,
+              title: 'Panduan aplikasi',
+              subtitle: 'Lihat panduan lengkap fitur aplikasi',
+              onTap: () => _showAppGuide(context),
             ),
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 12),
-          const Text(
-            'Preferensi',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Auto-save Voice'),
-            subtitle: const Text(
-              'Simpan otomatis jika tidak ada konfirmasi 5 detik',
+            actionTile(
+              icon: Icons.play_circle_outline,
+              color: f.income,
+              title: 'Mulai tutorial interaktif',
+              subtitle: 'Jalankan tur panduan fitur dari beranda',
+              onTap: _startInteractiveTutorialNow,
             ),
-            value: _voiceAutoSave,
-            onChanged: _toggleVoiceAutoSave,
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 12),
-          const Text(
-            'Bantuan & Tutorial',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.help_outline, color: Colors.blue),
-            title: const Text('Panduan Aplikasi'),
-            subtitle: const Text('Lihat panduan lengkap fitur aplikasi'),
-            onTap: () => _showAppGuide(context),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.refresh, color: Colors.orange),
-            title: const Text('Reset Tutorial'),
-            subtitle: const Text(
-              'Tampilkan kembali tutorial untuk pengguna baru',
+            actionTile(
+              icon: Icons.refresh,
+              color: f.gold,
+              title: 'Reset tutorial',
+              subtitle: 'Tampilkan kembali tutorial untuk pengguna baru',
+              onTap: _resetTutorials,
             ),
-            onTap: () => _resetTutorials(),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.play_circle_outline, color: Colors.green),
-            title: const Text('Mulai Tutorial Interaktif'),
-            subtitle: const Text('Jalankan tur panduan fitur dari beranda'),
-            onTap: _startInteractiveTutorialNow,
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 12),
-          const Text(
-            'Keamanan',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.lock_reset),
-            title: const Text('Reset Password'),
-            subtitle: const Text('Kami akan kirim email reset password'),
-            onTap: _resetPassword,
-          ),
+          ]),
+          section('Keamanan', [
+            actionTile(
+              icon: Icons.lock_reset,
+              color: f.investment,
+              title: 'Reset password',
+              subtitle: 'Kami akan kirim email reset password',
+              onTap: _resetPassword,
+            ),
+          ]),
         ],
       ),
     );

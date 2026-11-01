@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -444,69 +446,45 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           // Header Card
           Container(
             width: double.infinity,
-            margin: const EdgeInsets.all(16),
-            padding: const EdgeInsets.all(20),
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Theme.of(context).colorScheme.primary,
-                  Theme.of(context).colorScheme.primary.withValues(alpha: 0.7),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.primary.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.group, color: Colors.white, size: 32),
+                IconBadge(
+                  Icons.groups_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 48,
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Anggota Grup',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      Text(
+                        'Anggota grup',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      const SizedBox(height: 4),
                       Text(
                         '${_members.length} anggota',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 14,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
+                FilledButton.tonalIcon(
                   onPressed: _createInvite,
-                  icon: const Icon(Icons.person_add_alt_1),
-                  color: Colors.white,
-                  tooltip: 'Undang Anggota',
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: 0.2),
+                  icon: const Icon(Icons.person_add_alt_1, size: 18),
+                  label: const Text('Undang'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
                 ),
               ],
@@ -516,313 +494,46 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           // Members List
           Expanded(
             child: _loading
-                ? const Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        CircularProgressIndicator(),
-                        SizedBox(height: 16),
-                        Text('Memuat anggota...'),
-                      ],
-                    ),
+                ? ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: const [
+                      Skeleton(height: 72),
+                      SizedBox(height: 8),
+                      Skeleton(height: 72),
+                      SizedBox(height: 8),
+                      Skeleton(height: 72),
+                    ],
                   )
                 : RefreshIndicator(
                     onRefresh: _loadMembers,
                     child: _members.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.people_outline,
-                                  size: 64,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.outlineVariant,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Belum ada anggota',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w500,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Undang anggota untuk bergabung',
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        ? ListView(
+                            children: const [
+                              SizedBox(height: 40),
+                              EmptyState(
+                                icon: Icons.people_outline,
+                                title: 'Belum ada anggota',
+                                message: 'Undang anggota untuk bergabung.',
+                              ),
+                            ],
                           )
-                        : ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                             itemCount: _members.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
                             itemBuilder: (ctx, i) {
                               final m = _members[i];
-                              final isOwner = m.role == 'owner';
-                              final isAdmin = m.role == 'admin';
-
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  side: BorderSide(
-                                    color: isOwner
-                                        ? Colors.amber.shade200
-                                        : isAdmin
-                                        ? Colors.blue.shade200
-                                        : Colors.transparent,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.all(16),
-                                  leading: Container(
-                                    width: 48,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: isOwner
-                                            ? [
-                                                Colors.amber.shade400,
-                                                Colors.amber.shade600,
-                                              ]
-                                            : isAdmin
-                                            ? [
-                                                Colors.blue.shade400,
-                                                Colors.blue.shade600,
-                                              ]
-                                            : [
-                                                Theme.of(
-                                                  context,
-                                                ).colorScheme.outline,
-                                                Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurfaceVariant,
-                                              ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        _displayInitial(m),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  title: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          _displayName(m),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isOwner)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.amber.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.star,
-                                                size: 14,
-                                                color: Colors.amber.shade700,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Owner',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.amber.shade700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      else if (isAdmin)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.blue.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.admin_panel_settings,
-                                                size: 14,
-                                                color: Colors.blue.shade700,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                'Admin',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.blue.shade700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (_displaySubtitle(m) != null)
-                                          Text(
-                                            _displaySubtitle(m)!,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        if (_displaySubtitle(m) != null)
-                                          const SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              m.status == 'active'
-                                                  ? Icons.check_circle
-                                                  : m.status == 'pending'
-                                                  ? Icons.schedule
-                                                  : Icons.cancel,
-                                              size: 14,
-                                              color: m.status == 'active'
-                                                  ? Colors.green
-                                                  : m.status == 'pending'
-                                                  ? Colors.orange
-                                                  : Colors.red,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              m.status == 'active'
-                                                  ? 'Aktif'
-                                                  : m.status == 'pending'
-                                                  ? 'Menunggu'
-                                                  : 'Nonaktif',
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: m.status == 'active'
-                                                    ? Colors.green.shade700
-                                                    : m.status == 'pending'
-                                                    ? Colors.orange.shade700
-                                                    : Colors.red.shade700,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  trailing: !isOwner
-                                      ? PopupMenuButton<String>(
-                                          icon: const Icon(Icons.more_vert),
-                                          onSelected: (v) async {
-                                            if (v == 'promote')
-                                              await _promote(m, 'admin');
-                                            if (v == 'demote')
-                                              await _promote(m, 'member');
-                                            if (v == 'remove') await _remove(m);
-                                          },
-                                          itemBuilder: (c) => [
-                                            if (m.role != 'admin')
-                                              const PopupMenuItem(
-                                                value: 'promote',
-                                                child: Row(
-                                                  children: [
-                                                    Icon(
-                                                      Icons.arrow_upward,
-                                                      size: 18,
-                                                    ),
-                                                    SizedBox(width: 8),
-                                                    Text('Jadikan Admin'),
-                                                  ],
-                                                ),
-                                              ),
-                                            if (m.role == 'admin')
-                                              const PopupMenuItem(
-                                                value: 'demote',
-                                                child: Row(
-                                                  children: [
-                                                    Icon(
-                                                      Icons.arrow_downward,
-                                                      size: 18,
-                                                    ),
-                                                    SizedBox(width: 8),
-                                                    Text('Turunkan ke Member'),
-                                                  ],
-                                                ),
-                                              ),
-                                            const PopupMenuItem(
-                                              value: 'remove',
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.person_remove,
-                                                    size: 18,
-                                                    color: Colors.red,
-                                                  ),
-                                                  SizedBox(width: 8),
-                                                  Text(
-                                                    'Hapus Member',
-                                                    style: TextStyle(
-                                                      color: Colors.red,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : null,
-                                ),
+                              return _MemberCard(
+                                name: _displayName(m),
+                                initial: _displayInitial(m),
+                                subtitle: _displaySubtitle(m),
+                                role: m.role,
+                                status: m.status,
+                                onPromote: () => _promote(m, 'admin'),
+                                onDemote: () => _promote(m, 'member'),
+                                onRemove: () => _remove(m),
                               );
                             },
                           ),
@@ -956,7 +667,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                   SizedBox(
                     width: double.infinity,
                     height: 50,
-                    child: ElevatedButton.icon(
+                    child: OutlinedButton.icon(
                       onPressed: () async {
                         final confirm = await showDialog<bool>(
                           context: context,
@@ -973,7 +684,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                               FilledButton(
                                 onPressed: () => Navigator.pop(ctx, true),
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: Colors.red,
+                                  backgroundColor: Theme.of(
+                                    ctx,
+                                  ).colorScheme.error,
+                                  foregroundColor: Theme.of(
+                                    ctx,
+                                  ).colorScheme.onError,
                                 ),
                                 child: const Text('Keluar'),
                               ),
@@ -1032,11 +748,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       },
                       icon: const Icon(Icons.exit_to_app),
                       label: const Text('Keluar dari Grup'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red.shade600,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.error,
                         ),
                       ),
                     ),
@@ -1045,6 +760,160 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberCard extends StatelessWidget {
+  final String name;
+  final String initial;
+  final String? subtitle;
+  final String role;
+  final String status;
+  final VoidCallback onPromote;
+  final VoidCallback onDemote;
+  final VoidCallback onRemove;
+
+  const _MemberCard({
+    required this.name,
+    required this.initial,
+    required this.subtitle,
+    required this.role,
+    required this.status,
+    required this.onPromote,
+    required this.onDemote,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final isOwner = role == 'owner';
+    final isAdmin = role == 'admin';
+    final accent = isOwner
+        ? f.gold
+        : isAdmin
+        ? f.saving
+        : cs.onSurfaceVariant;
+
+    // Membership statuses are invited | accepted | left.
+    final String statusLabel;
+    final Color statusColor;
+    switch (status) {
+      case 'accepted':
+        statusLabel = 'Aktif';
+        statusColor = f.income;
+      case 'invited':
+        statusLabel = 'Menunggu konfirmasi';
+        statusColor = f.gold;
+      default:
+        statusLabel = 'Keluar';
+        statusColor = cs.onSurfaceVariant;
+    }
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: accent.withValues(alpha: 0.16),
+            child: Text(
+              initial,
+              style: tt.titleMedium?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (isOwner || isAdmin) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isOwner ? 'Owner' : 'Admin',
+                          style: tt.labelSmall?.copyWith(
+                            color: accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                Text(
+                  statusLabel,
+                  style: tt.bodySmall?.copyWith(
+                    color: statusColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isOwner)
+            PopupMenuButton<String>(
+              icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
+              onSelected: (v) {
+                if (v == 'promote') onPromote();
+                if (v == 'demote') onDemote();
+                if (v == 'remove') onRemove();
+              },
+              itemBuilder: (c) => [
+                if (!isAdmin)
+                  const PopupMenuItem(
+                    value: 'promote',
+                    child: Text('Jadikan admin'),
+                  ),
+                if (isAdmin)
+                  const PopupMenuItem(
+                    value: 'demote',
+                    child: Text('Turunkan ke anggota'),
+                  ),
+                PopupMenuItem(
+                  value: 'remove',
+                  child: Text(
+                    'Keluarkan dari grup',
+                    style: TextStyle(color: cs.error),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );

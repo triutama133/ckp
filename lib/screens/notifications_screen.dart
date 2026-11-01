@@ -1,5 +1,8 @@
+import 'package:intl/intl.dart';
 import 'dart:convert';
 
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
@@ -123,16 +126,97 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
+  Future<void> _markRead(Map<String, dynamic> n) async {
+    final id = n['id']?.toString();
+    if (id == null || n['is_read'] == true) return;
+    try {
+      await Supabase.instance.client
+          .from('notifications')
+          .update({'is_read': true})
+          .eq('id', id);
+      if (mounted) setState(() => n['is_read'] = true);
+    } catch (_) {}
+  }
+
+  Future<void> _respond(
+    Map<String, dynamic> n,
+    String memberId,
+    String groupName, {
+    required bool accept,
+  }) async {
+    try {
+      await GroupService.instance.respondToInvite(memberId, accept: accept);
+      await _markRead(n);
+      if (mounted && accept) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Bergabung ke $groupName')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              accept ? 'Gagal menerima undangan' : 'Gagal menolak undangan',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  IconData _iconFor(String? type) {
+    switch (type) {
+      case 'group_invite':
+        return Icons.group_add_outlined;
+      case 'chat':
+        return Icons.chat_bubble_outline;
+      case 'group_transaction_update':
+        return Icons.receipt_long_outlined;
+      default:
+        return Icons.notifications_none;
+    }
+  }
+
+  String _relative(String? iso) {
+    final t = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (t == null) return '';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(t.year, t.month, t.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return DateFormat('HH:mm').format(t);
+    if (diff == 1) return 'Kemarin';
+    return DateFormat('d MMM', 'id').format(t);
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_loading)
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Notifikasi')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          physics: const NeverScrollableScrollPhysics(),
+          children: const [
+            Skeleton(height: 72),
+            SizedBox(height: 8),
+            Skeleton(height: 72),
+            SizedBox(height: 8),
+            Skeleton(height: 72),
+          ],
+        ),
+      );
+    }
+
+    final notifs = _realtimeNotifs.take(20).toList();
+
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
         title: const Text('Notifikasi'),
         actions: [
           HintIcon(
@@ -165,148 +249,166 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          const Text(
-            'Notifikasi Grup',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          if (_realtimeNotifs.isEmpty)
-            Text(
-              'Belum ada notifikasi.',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+          const SectionHeader('Aktivitas grup'),
+          if (notifs.isEmpty)
+            const AppCard(
+              child: Row(
+                children: [
+                  Icon(Icons.notifications_none),
+                  SizedBox(width: 12),
+                  Expanded(child: Text('Belum ada notifikasi.')),
+                ],
               ),
-            ),
-          if (_realtimeNotifs.isNotEmpty)
-            ..._realtimeNotifs.take(20).map((n) {
-              final title = n['title']?.toString() ?? 'Notifikasi';
-              final body = n['body']?.toString() ?? '';
-              final created = n['created_at']?.toString();
-              final id = n['id']?.toString();
-              final isRead = n['is_read'] == true;
-              final type = n['type']?.toString();
-              final data = _readData(n['data']);
-              final memberId = data['member_id']?.toString();
-              final groupName = data['group_name']?.toString() ?? 'Grup';
-              return ListTile(
-                leading: const Icon(Icons.notifications),
-                title: Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
-                  ),
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(body),
-                    if (type == 'group_invite' && memberId != null && !isRead)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Wrap(
-                          spacing: 8,
-                          children: [
-                            OutlinedButton(
-                              onPressed: () async {
-                                try {
-                                  await GroupService.instance.respondToInvite(
-                                    memberId,
-                                    accept: false,
-                                  );
-                                  if (id != null) {
-                                    await Supabase.instance.client
-                                        .from('notifications')
-                                        .update({'is_read': true})
-                                        .eq('id', id);
-                                  }
-                                  setState(() {
-                                    n['is_read'] = true;
-                                  });
-                                } catch (_) {}
-                              },
-                              child: const Text('Tolak'),
-                            ),
-                            FilledButton(
-                              onPressed: () async {
-                                try {
-                                  await GroupService.instance.respondToInvite(
-                                    memberId,
-                                    accept: true,
-                                  );
-                                  if (id != null) {
-                                    await Supabase.instance.client
-                                        .from('notifications')
-                                        .update({'is_read': true})
-                                        .eq('id', id);
-                                  }
-                                  setState(() {
-                                    n['is_read'] = true;
-                                  });
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Bergabung ke $groupName',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                } catch (_) {}
-                              },
-                              child: const Text('Terima'),
-                            ),
-                          ],
+            )
+          else
+            for (final n in notifs) ...[
+              Builder(
+                builder: (context) {
+                  final isRead = n['is_read'] == true;
+                  final type = n['type']?.toString();
+                  final data = _readData(n['data']);
+                  final memberId = data['member_id']?.toString();
+                  final groupName = data['group_name']?.toString() ?? 'Grup';
+                  final showInvite =
+                      type == 'group_invite' && memberId != null && !isRead;
+                  return AppCard(
+                    onTap: () => _markRead(n),
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        IconBadge(
+                          _iconFor(type),
+                          color: isRead ? cs.onSurfaceVariant : f.saving,
+                          size: 40,
                         ),
-                      ),
-                  ],
-                ),
-                trailing: created != null
-                    ? Text(
-                        created.split('T').first,
-                        style: const TextStyle(fontSize: 11),
-                      )
-                    : null,
-                onTap: () async {
-                  if (id == null) return;
-                  try {
-                    await Supabase.instance.client
-                        .from('notifications')
-                        .update({'is_read': true})
-                        .eq('id', id);
-                    setState(() {
-                      n['is_read'] = true;
-                    });
-                  } catch (_) {}
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      n['title']?.toString() ?? 'Notifikasi',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: tt.bodyLarge?.copyWith(
+                                        fontWeight: isRead
+                                            ? FontWeight.w500
+                                            : FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _relative(n['created_at']?.toString()),
+                                    style: tt.labelSmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (!isRead) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: cs.primary,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              Text(
+                                n['body']?.toString() ?? '',
+                                style: tt.bodyMedium?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              if (showInvite)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Row(
+                                    children: [
+                                      OutlinedButton(
+                                        onPressed: () => _respond(
+                                          n,
+                                          memberId,
+                                          groupName,
+                                          accept: false,
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 40),
+                                        ),
+                                        child: const Text('Tolak'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      FilledButton(
+                                        onPressed: () => _respond(
+                                          n,
+                                          memberId,
+                                          groupName,
+                                          accept: true,
+                                        ),
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(0, 40),
+                                        ),
+                                        child: const Text('Terima'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
                 },
-              );
-            }),
-          const SizedBox(height: 24),
-          const Text(
-            'Pengingat',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+            ],
+          const SizedBox(height: 16),
+          const SectionHeader('Pengingat'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: IconBadge(
+                    Icons.lightbulb_outline,
+                    color: f.gold,
+                    size: 40,
+                  ),
+                  title: const Text('Insight harian'),
+                  subtitle: const Text(
+                    'Dapatkan ringkasan keuangan setiap hari',
+                  ),
+                  value: _dailyInsights,
+                  onChanged: _toggleDailyInsights,
+                ),
+                ListTile(
+                  leading: IconBadge(
+                    Icons.notifications_active_outlined,
+                    color: f.saving,
+                    size: 40,
+                  ),
+                  title: const Text('Kirim notifikasi uji'),
+                  subtitle: const Text('Pastikan notifikasi berfungsi'),
+                  onTap: _sendTest,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Insight Harian'),
-            subtitle: const Text('Dapatkan ringkasan keuangan setiap hari'),
-            value: _dailyInsights,
-            onChanged: _toggleDailyInsights,
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _sendTest,
-            icon: const Icon(Icons.notifications_active),
-            label: const Text('Kirim Notifikasi Test'),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Catatan: Pengingat harian berjalan di background. Insight detail akan tampil saat aplikasi aktif.',
-            style: TextStyle(
-              fontSize: 12,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+            child: Text(
+              'Pengingat harian berjalan di background. Insight detail akan tampil saat aplikasi aktif.',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
         ],
