@@ -36,6 +36,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _selected = 0; // 0 dashboard, 1 chat, 2 manual, 3 more
+
+  /// Tabs opened at least once. Chat and Manual load their data in
+  /// initState, so they are built on first visit instead of at launch.
+  final Set<int> _visited = {0, 3};
   int _dashboardRefreshKey = 0;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   DateTime? _lastResumeSyncAt;
@@ -631,10 +635,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pages = [
       DashboardScreen(
         refreshTick: _dashboardRefreshKey,
-        onNavigateTab: (i) => setState(() => _selected = i),
+        onNavigateTab: (i) => setState(() {
+          _selected = i;
+          _visited.add(i);
+        }),
       ),
-      ChatScreen(),
-      const ManualTransactionScreen(),
+      _visited.contains(1) ? ChatScreen() : const SizedBox.shrink(),
+      _visited.contains(2)
+          ? const ManualTransactionScreen()
+          : const SizedBox.shrink(),
       _buildMoreScreen(),
     ];
 
@@ -657,6 +666,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _dashboardRefreshKey++;
               }
               _selected = index;
+              _visited.add(index);
             }),
             destinations: [
               NavigationDestination(

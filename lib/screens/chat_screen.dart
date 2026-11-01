@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/voice_service.dart';
@@ -1211,15 +1213,22 @@ class ChatScreen extends HookWidget {
         title: const Text('Chat Keuangan'),
         actions: [
           // Network & Sync Status Indicator
-          StreamBuilder<bool>(
-            stream: Stream.periodic(
-              const Duration(seconds: 1),
-              (_) => AutoSyncService.instance.isOnline,
+          StreamBuilder<(bool, int)>(
+            // Poll gently and rebuild only when the state actually changes.
+            stream: Stream<(bool, int)>.periodic(
+              const Duration(seconds: 3),
+              (_) => (
+                AutoSyncService.instance.isOnline,
+                AutoSyncService.instance.pendingSyncCount,
+              ),
+            ).distinct(),
+            initialData: (
+              AutoSyncService.instance.isOnline,
+              AutoSyncService.instance.pendingSyncCount,
             ),
-            initialData: AutoSyncService.instance.isOnline,
             builder: (context, snapshot) {
-              final isOnline = snapshot.data ?? false;
-              final pendingCount = AutoSyncService.instance.pendingSyncCount;
+              final isOnline = snapshot.data?.$1 ?? false;
+              final pendingCount = snapshot.data?.$2 ?? 0;
 
               return Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1227,7 +1236,9 @@ class ChatScreen extends HookWidget {
                   // Network status icon
                   Icon(
                     isOnline ? Icons.cloud_done : Icons.cloud_off,
-                    color: isOnline ? Colors.green : Colors.orange,
+                    color: isOnline
+                        ? context.finance.income
+                        : context.finance.gold,
                     size: 20,
                   ),
 
@@ -1240,13 +1251,13 @@ class ChatScreen extends HookWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.orange,
+                        color: context.finance.gold,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         '$pendingCount',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.surface,
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
@@ -1618,35 +1629,60 @@ class ChatScreen extends HookWidget {
           Expanded(
             child: messagesState.value.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.chat_bubble_outline,
-                          size: 64,
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Belum ada pesan',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconBadge(
+                            Icons.chat_bubble_outline,
+                            color: Theme.of(context).colorScheme.primary,
+                            size: 64,
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Mulai chat dengan mengirim pesan!',
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
+                          const SizedBox(height: 16),
+                          Text(
+                            'Catat dengan mengetik',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 6),
+                          Text(
+                            'Tulis seperti chat biasa, lalu aku catat. Coba salah satu:',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final example in const [
+                                'makan siang 35rb',
+                                'gaji bulan ini 7jt',
+                                'bensin 50rb kemarin',
+                                'kopi 2x 25rb',
+                              ])
+                                ActionChip(
+                                  label: Text(example),
+                                  onPressed: () {
+                                    controller.value = TextEditingValue(
+                                      text: example,
+                                      selection: TextSelection.collapsed(
+                                        offset: example.length,
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : AnimatedList(
@@ -1982,7 +2018,9 @@ class ChatScreen extends HookWidget {
                 // Voice button
                 IconButton(
                   icon: Icon(isListening.value ? Icons.mic : Icons.mic_none),
-                  color: isListening.value ? Colors.red : null,
+                  color: isListening.value
+                      ? Theme.of(context).colorScheme.error
+                      : null,
                   onPressed: () async {
                     if (isListening.value) {
                       isListening.value = false;
@@ -2201,7 +2239,7 @@ class ChatScreen extends HookWidget {
                       controller: controller,
                       scrollController: inputScrollController,
                       decoration: const InputDecoration(
-                        hintText: 'Ketik pesan...',
+                        hintText: 'Contoh: makan siang 35rb',
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.symmetric(vertical: 10),
                       ),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
@@ -844,6 +845,42 @@ class ManualTransactionScreen extends HookWidget {
               ),
             ],
           ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(top: BorderSide(color: cs.outlineVariant)),
+              ),
+              child: Showcase(
+                key: saveButtonShowcaseKey,
+                title: 'Simpan Transaksi',
+                description:
+                    'Satu tombol untuk validasi form, simpan lokal, dan trigger sinkronisasi/realtime sesuai konteks.',
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: isLoading.value ? null : _saveTransaction,
+                    child: isLoading.value
+                        ? SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: cs.onSurface.withValues(alpha: 0.5),
+                            ),
+                          )
+                        : Text(
+                            canShowPreview
+                                ? 'Simpan ${typeVisual.label.toLowerCase()} · ${formatRupiah(isExpenseBatch ? batchTotal : previewAmount)}'
+                                : 'Simpan transaksi',
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           body: GestureDetector(
             onTap: () => FocusScope.of(context).unfocus(),
             child: SafeArea(
@@ -929,6 +966,49 @@ class ManualTransactionScreen extends HookWidget {
                                 style: TextStyle(
                                   color: cs.onSurfaceVariant,
                                   fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final add in const [
+                                      10000,
+                                      50000,
+                                      100000,
+                                      500000,
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: ActionChip(
+                                          label: Text(
+                                            '+${add >= 1000000 ? '${add ~/ 1000000}jt' : '${add ~/ 1000}rb'}',
+                                          ),
+                                          onPressed: () {
+                                            final cur =
+                                                int.tryParse(
+                                                  amountCtrl.text.replaceAll(
+                                                    RegExp(r'[^0-9]'),
+                                                    '',
+                                                  ),
+                                                ) ??
+                                                0;
+                                            final next = (cur + add).toString();
+                                            amountCtrl.value = TextEditingValue(
+                                              text: next,
+                                              selection:
+                                                  TextSelection.collapsed(
+                                                    offset: next.length,
+                                                  ),
+                                            );
+                                            updateFormattedAmount(next);
+                                          },
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             ] else ...[
@@ -1717,44 +1797,6 @@ class ManualTransactionScreen extends HookWidget {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    Showcase(
-                      key: saveButtonShowcaseKey,
-                      title: 'Simpan Transaksi',
-                      description:
-                          'Satu tombol untuk validasi form, simpan lokal, dan trigger sinkronisasi/realtime sesuai konteks.',
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton(
-                          onPressed: isLoading.value ? null : _saveTransaction,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: cs.inverseSurface,
-                            foregroundColor: cs.onInverseSurface,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: isLoading.value
-                              ? SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    color: cs.onInverseSurface,
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text(
-                                  'Simpan Transaksi',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
