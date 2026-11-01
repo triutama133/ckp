@@ -417,7 +417,12 @@ class ChatScreen extends HookWidget {
       final income = (totals['income'] as num).toDouble();
       final expense = (totals['expense'] as num).toDouble();
       final balance = (totals['balance'] as num).toDouble();
-      return 'Bulan ini: masuk ${formatRupiah(income)} · keluar ${formatRupiah(expense)} · saldo ${formatRupiah(balance)}';
+      final parts = <String>[
+        if (income > 0) 'masuk ${formatRupiah(income)}',
+        if (expense > 0 || income == 0) 'keluar ${formatRupiah(expense)}',
+        'saldo ${formatRupiah(balance)}',
+      ];
+      return 'Bulan ini · ${parts.join(' · ')}';
     }
 
     Future<void> sendHelp() async {
@@ -2214,21 +2219,33 @@ class ChatScreen extends HookWidget {
                                               const SizedBox(height: 4),
                                             ],
 
-                                            // Message text
-                                            Text(
-                                              msg.text,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                color: isMe
-                                                    ? Theme.of(
-                                                        context,
-                                                      ).colorScheme.onPrimary
-                                                    : Theme.of(
-                                                        context,
-                                                      ).colorScheme.onSurface,
-                                                height: 1.4,
+                                            // Message text (saved transactions get a card;
+                                            // the text is the fallback after a restart)
+                                            if (msg.isSystem &&
+                                                msg.parsedTransaction != null)
+                                              _SavedCard(
+                                                tx: msg.parsedTransaction!,
+                                                footer: msg.text
+                                                    .split('\n')
+                                                    .skip(1)
+                                                    .join('\n')
+                                                    .trim(),
+                                              )
+                                            else
+                                              Text(
+                                                msg.text,
+                                                style: TextStyle(
+                                                  fontSize: 15,
+                                                  color: isMe
+                                                      ? Theme.of(
+                                                          context,
+                                                        ).colorScheme.onPrimary
+                                                      : Theme.of(
+                                                          context,
+                                                        ).colorScheme.onSurface,
+                                                  height: 1.4,
+                                                ),
                                               ),
-                                            ),
 
                                             const SizedBox(height: 4),
 
@@ -2571,6 +2588,120 @@ class ChatScreen extends HookWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Confirmation card for a saved transaction: what was recorded, at a glance.
+class _SavedCard extends StatelessWidget {
+  final TransactionModel tx;
+  final String footer;
+
+  const _SavedCard({required this.tx, required this.footer});
+
+  String get _typeLabel {
+    switch ((tx.type ?? '').replaceAll('_out', '')) {
+      case 'saving':
+        return tx.type!.endsWith('_out') ? 'Tarik tabungan' : 'Tabungan';
+      case 'investment':
+        return tx.type!.endsWith('_out') ? 'Jual investasi' : 'Investasi';
+      default:
+        return tx.isIncome ? 'Pemasukan' : 'Pengeluaran';
+    }
+  }
+
+  String get _dateLabel {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return 'Hari ini';
+    if (diff == 1) return 'Kemarin';
+    return DateFormat('d MMM yyyy', 'id').format(tx.date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final type = (tx.type ?? '').replaceAll('_out', '');
+    final color = context.finance.forType(type, isIncome: tx.isIncome);
+    final isExpense = !tx.isIncome && (type == 'expense' || type.isEmpty);
+
+    Widget chip(IconData icon, String label) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: cs.onSurfaceVariant),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.labelMedium,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle, size: 18, color: color),
+            const SizedBox(width: 6),
+            Text(
+              'Tercatat · $_typeLabel',
+              style: tt.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        MoneyText(
+          isExpense ? -tx.amount : tx.amount,
+          signed: tx.isIncome,
+          color: color,
+          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            chip(
+              Icons.sell_outlined,
+              (tx.category?.trim().isNotEmpty ?? false)
+                  ? tx.category!
+                  : 'Tanpa kategori',
+            ),
+            chip(Icons.calendar_today_outlined, _dateLabel),
+          ],
+        ),
+        if (footer.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Divider(height: 1, color: cs.outlineVariant),
+          const SizedBox(height: 8),
+          Text(
+            footer,
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ],
     );
   }
 }
