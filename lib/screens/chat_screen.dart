@@ -248,6 +248,14 @@ class ChatScreen extends HookWidget {
       realtimeChannel.value = channel;
     }
 
+    // The list is newest first: the chat is drawn bottom-up, so index 0 is the
+    // newest message at the bottom. A new key makes the animated list start
+    // over with the new length.
+    void setMessages(List<Message> newestFirst) {
+      messagesState.value = newestFirst.toList();
+      listKey.value = GlobalKey<AnimatedListState>();
+    }
+
     // Realtime only delivers while the app is awake. Fetch what arrived while
     // it was closed or in the background, then redraw the list.
     Future<void> catchUpMessages() async {
@@ -288,9 +296,7 @@ class ChatScreen extends HookWidget {
         if (!added || !context.mounted || selectedGroupId.value != gid) return;
 
         final list = await DBService.instance.getMessagesForGroup(gid);
-        messagesState.value = list.reversed.toList();
-        // A new key makes the animated list start over with the new length.
-        listKey.value = GlobalKey<AnimatedListState>();
+        setMessages(list);
       } catch (_) {}
     }
 
@@ -1890,7 +1896,7 @@ class ChatScreen extends HookWidget {
         final list = await DBService.instance.getMessagesForGroup(
           selectedGroupId.value,
         );
-        messagesState.value = list.reversed.toList();
+        setMessages(list);
 
         await subscribeRealtime(selectedGroupId.value);
         await catchUpMessages();
@@ -2017,7 +2023,7 @@ class ChatScreen extends HookWidget {
                   final list = await DBService.instance.getMessagesForGroup(
                     null,
                   );
-                  messagesState.value = list.reversed.toList();
+                  setMessages(list);
                   await subscribeRealtime(null);
                 }
               },
@@ -2114,7 +2120,7 @@ class ChatScreen extends HookWidget {
 
                               final list2 = await DBService.instance
                                   .getMessagesForGroup(id);
-                              messagesState.value = list2.reversed.toList();
+                              setMessages(list2);
 
                               await subscribeRealtime(id);
 
@@ -2158,7 +2164,7 @@ class ChatScreen extends HookWidget {
                     final list = await DBService.instance.getMessagesForGroup(
                       null,
                     );
-                    messagesState.value = list.reversed.toList();
+                    setMessages(list);
 
                     await subscribeRealtime(null);
                   },
@@ -2268,7 +2274,7 @@ class ChatScreen extends HookWidget {
                               await prefs.remove(prefKeySelectedGroup);
                               final list = await DBService.instance
                                   .getMessagesForGroup(null);
-                              messagesState.value = list.reversed.toList();
+                              setMessages(list);
                               await subscribeRealtime(null);
                             }
                           }
@@ -2305,7 +2311,7 @@ class ChatScreen extends HookWidget {
                               await prefs.remove(prefKeySelectedGroup);
                               final list = await DBService.instance
                                   .getMessagesForGroup(null);
-                              messagesState.value = list.reversed.toList();
+                              setMessages(list);
                               await subscribeRealtime(null);
                             }
                           }
@@ -2321,7 +2327,7 @@ class ChatScreen extends HookWidget {
 
                           final list = await DBService.instance
                               .getMessagesForGroup(g.id);
-                          messagesState.value = list.reversed.toList();
+                          setMessages(list);
 
                           await subscribeRealtime(g.id);
                           await catchUpMessages();

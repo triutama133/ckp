@@ -14,6 +14,7 @@
 - Group chat also shares the app's replies (e.g. the saved-transaction card), shown as "Sistem · name". Needs `supabase/migrations/20261107000000_chat_notify_skip_system.sql` so those replies do not trigger a "new message" notification.
 - Chat catches up on messages missed while the app was closed or in the background (realtime is dropped by iOS in the background), when the chat opens and when the app returns to the foreground. A message that fails to upload is retried after 15 seconds instead of an hour. Deleting your own message also hides it for the group.
 - The app's replies now carry their card (saved transaction, summary, tables), so the other member sees the same card instead of plain text, and your own cards no longer turn into plain text after a restart. Needs `supabase/migrations/20261107010000_messages_card.sql` (adds `messages.card`); without it others still get the plain text. Local database version 24 adds the same column.
+- Fixed: after the chat loaded its history, the newest messages were at the top instead of the bottom (older history was also in the wrong order). The list is newest first and is no longer flipped when loaded.
 - Voice: what you said now appears as your message, so the group sees it too.
 - Realtime delivery of messages needs `messages` in the Supabase realtime publication (see SECURITY.md/DATABASE.md notes).
 
