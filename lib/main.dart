@@ -250,7 +250,7 @@ class _MyAppState extends State<MyApp> {
         await Supabase.instance.client.auth.refreshSession();
       }
 
-      final timestamp = DateTime.now().toIso8601String();
+      final timestamp = DateTime.now().toUtc().toIso8601String();
       AppLogger.info('⏳ [$timestamp] Invoking realtime worker...');
 
       await Supabase.instance.client.functions.invoke(
@@ -258,10 +258,10 @@ class _MyAppState extends State<MyApp> {
         method: HttpMethod.post,
       );
 
-      final timestamp2 = DateTime.now().toIso8601String();
+      final timestamp2 = DateTime.now().toUtc().toIso8601String();
       AppLogger.info('✅ [$timestamp2] Realtime worker completed successfully');
     } catch (e) {
-      final timestamp = DateTime.now().toIso8601String();
+      final timestamp = DateTime.now().toUtc().toIso8601String();
       if (e is FunctionException && e.status == 401) {
         AppLogger.info(
           '⚠️  [$timestamp] Realtime worker unauthorized (401). This is non-fatal.',

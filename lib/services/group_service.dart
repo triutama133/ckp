@@ -87,7 +87,7 @@ class GroupService {
       throw Exception('Tidak bisa mengundang diri sendiri');
     }
 
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     final existing = await client
         .from('group_members')
         .select('id,status')
@@ -165,7 +165,7 @@ class GroupService {
     }
 
     final client = Supabase.instance.client;
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
 
     if (accept) {
       await client
@@ -339,8 +339,8 @@ class GroupService {
                 'groupId': groupId,
                 'token': token,
                 'createdBy': createdBy,
-                'createdAt': now.toIso8601String(),
-                'expiresAt': expires.toIso8601String(),
+                'createdAt': now.toUtc().toIso8601String(),
+                'expiresAt': expires.toUtc().toIso8601String(),
               })
               .select()
               .single();
@@ -481,7 +481,7 @@ class GroupService {
     }
 
     final groupId = (invData['groupId'] ?? invData['group_id']) as String;
-    final nowIso = DateTime.now().toIso8601String();
+    final nowIso = DateTime.now().toUtc().toIso8601String();
 
     final existing = await client
         .from('group_members')
@@ -520,7 +520,7 @@ class GroupService {
 
     await client
         .from('group_invites')
-        .update({'used_at': DateTime.now().toIso8601String()})
+        .update({'used_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', invData['id']);
 
     return GroupMember.fromMap(memberData);

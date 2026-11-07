@@ -98,12 +98,9 @@ class ChatScreen extends HookWidget {
         isSystem: true,
         groupId: groupId,
       );
+      // The app's replies (questions, confirmations) stay on this phone; the
+      // group sees what was typed, and the saved transaction syncs by itself.
       await DBService.instance.insertMessage(sysMsg);
-
-      // Auto-sync to cloud (non-blocking)
-      if (groupId != null) {
-        AutoSyncService.instance.syncMessage(sysMsg);
-      }
 
       // The text stays the stored/synced fallback; the card is in-memory only.
       if (card != null) richCards.value[sysMsg.id] = card;
@@ -149,7 +146,7 @@ class ChatScreen extends HookWidget {
             'body': text.length > 80 ? '${text.substring(0, 80)}...' : text,
             'type': 'chat',
             'data': {'group_id': groupId},
-            'created_at': DateTime.now().toIso8601String(),
+            'created_at': DateTime.now().toUtc().toIso8601String(),
           });
         }
         if (payloads.isNotEmpty) {
@@ -159,6 +156,21 @@ class ChatScreen extends HookWidget {
               .timeout(const Duration(seconds: 2));
         }
       } catch (_) {}
+    }
+
+    // Same naming rule as the saved history: the part of the email before '@'.
+    Future<String?> senderNameFor(String? uid) async {
+      if (uid == null || uid.isEmpty) return null;
+      try {
+        final rows = await Supabase.instance.client
+            .from('users')
+            .select('email')
+            .eq('id', uid)
+            .limit(1);
+        final email = rows.isNotEmpty ? rows.first['email'] as String? : null;
+        if (email != null && email.contains('@')) return email.split('@').first;
+      } catch (_) {}
+      return uid.length > 8 ? uid.substring(0, 8) : uid;
     }
 
     // Helper: subscribe to realtime
@@ -186,15 +198,23 @@ class ChatScreen extends HookWidget {
           );
           if (existsIdx != -1) return;
 
+          final senderId = data['user_id']?.toString();
+          // The app's own replies never leave a phone; ignore any old ones.
+          if (data['is_system'] == true) return;
+
           final msg = Message(
             id: msgId,
             text: data['text']?.toString() ?? '',
             createdAt:
-                DateTime.tryParse(data['created_at']?.toString() ?? '') ??
+                DateTime.tryParse(
+                  data['created_at']?.toString() ?? '',
+                )?.toLocal() ??
                 DateTime.now(),
             parsedTransaction: null,
-            isSystem: data['is_system'] == true,
+            isSystem: false,
             groupId: groupId,
+            userId: senderId,
+            senderName: await senderNameFor(senderId),
           );
 
           await DBService.instance.insertMessage(msg);
@@ -1299,6 +1319,7 @@ class ChatScreen extends HookWidget {
         parsedTransaction: null,
         isSystem: false,
         groupId: selectedGroupId.value,
+        userId: AuthService.instance.userId,
       );
 
       await DBService.instance.insertMessage(userMsg);
@@ -2280,7 +2301,13 @@ class ChatScreen extends HookWidget {
                     initialItemCount: messagesState.value.length,
                     itemBuilder: (context, index, animation) {
                       final msg = messagesState.value[index];
-                      final isMe = !msg.isSystem;
+                      // Typed by someone else in the group (shared chat).
+                      final fromOther =
+                          !msg.isSystem &&
+                          msg.userId != null &&
+                          msg.userId!.isNotEmpty &&
+                          msg.userId != AuthService.instance.userId;
+                      final isMe = !msg.isSystem && !fromOther;
                       final showDate =
                           index == messagesState.value.length - 1 ||
                           (index < messagesState.value.length - 1 &&
@@ -2349,7 +2376,9 @@ class ChatScreen extends HookWidget {
                                       ),
                                       child: Center(
                                         child: Icon(
-                                          Icons.smart_toy,
+                                          fromOther
+                                              ? Icons.person
+                                              : Icons.smart_toy,
                                           size: 18,
                                           color: Colors.blue.shade700,
                                         ),
@@ -2502,7 +2531,10 @@ class ChatScreen extends HookWidget {
                                                 selectedGroupId.value !=
                                                     null) ...[
                                               Text(
-                                                'Sistem',
+                                                fromOther
+                                                    ? (msg.senderName ??
+                                                          'Anggota')
+                                                    : 'Sistem',
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,

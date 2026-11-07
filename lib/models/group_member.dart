@@ -49,7 +49,7 @@ class GroupMember {
       joinedAt: joinedAtValue != null
           ? (joinedAtValue is int
                 ? DateTime.fromMillisecondsSinceEpoch(joinedAtValue)
-                : DateTime.parse(joinedAtValue as String))
+                : DateTime.parse(joinedAtValue as String).toLocal())
           : null,
     );
   }

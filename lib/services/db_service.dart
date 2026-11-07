@@ -101,7 +101,7 @@ class DBService {
           .timeout(const Duration(seconds: 2));
       if (members is! List || members.isEmpty) return;
 
-      final now = DateTime.now().toIso8601String();
+      final now = DateTime.now().toUtc().toIso8601String();
       final rows = <Map<String, dynamic>>[];
       for (final m in members) {
         final uid = (m as Map)['user_id']?.toString();
@@ -156,15 +156,15 @@ class DBService {
         'icon': account.icon,
         'balance': account.balance,
         'color': account.color,
-        'created_at': account.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'created_at': account.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'scope': account.scope,
         'group_id': groupId,
         'user_id': AuthService.instance.userId,
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       });
     } catch (_) {}
   }
@@ -183,21 +183,21 @@ class DBService {
         'description': goal.description,
         'target_amount': goal.targetAmount,
         'current_amount': goal.currentAmount,
-        'target_date': goal.targetDate?.toIso8601String(),
+        'target_date': goal.targetDate?.toUtc().toIso8601String(),
         'icon': goal.icon,
         'color': goal.color,
-        'created_at': goal.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'created_at': goal.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'is_active': isActiveOverride ?? goal.isActive,
         'scope': goal.scope,
         'group_id': groupId,
         'user_id': AuthService.instance.userId,
         'account_id': goal.accountId,
-        'completed_at': goal.completedAt?.toIso8601String(),
+        'completed_at': goal.completedAt?.toUtc().toIso8601String(),
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       });
     } catch (_) {}
   }
@@ -231,9 +231,9 @@ class DBService {
         'currency': tx.currency,
         'category': tx.category,
         'description': tx.description,
-        'date': tx.date.toIso8601String(),
-        'created_at': tx.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'date': tx.date.toUtc().toIso8601String(),
+        'created_at': tx.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'is_income': tx.isIncome,
         'type': tx.type,
         'scope': tx.scope,
@@ -246,7 +246,7 @@ class DBService {
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       };
 
       debugPrint('📦 [DBService] Payload: $payload');
@@ -287,15 +287,15 @@ class DBService {
         'name': type.name,
         'price_per_gram': type.pricePerGram,
         'currency': type.currency,
-        'created_at': type.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'created_at': type.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'user_id': type.userId ?? AuthService.instance.userId,
         'scope': type.scope,
         'group_id': groupId,
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       });
     } catch (_) {}
   }
@@ -312,15 +312,15 @@ class DBService {
         'type_id': holding.typeId,
         'grams': holding.grams,
         'purchase_price': holding.purchasePrice,
-        'created_at': holding.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'created_at': holding.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'user_id': holding.userId ?? AuthService.instance.userId,
         'scope': holding.scope,
         'group_id': groupId,
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       });
     } catch (_) {}
   }
@@ -340,17 +340,17 @@ class DBService {
         'grams': tx.grams,
         'price_per_gram': tx.pricePerGram,
         'total_value': tx.totalValue,
-        'date': tx.date.toIso8601String(),
+        'date': tx.date.toUtc().toIso8601String(),
         'note': tx.note,
-        'created_at': tx.createdAt.toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
+        'created_at': tx.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
         'user_id': tx.userId ?? AuthService.instance.userId,
         'scope': tx.scope,
         'group_id': groupId,
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,
-          ).toIso8601String(),
+          ).toUtc().toIso8601String(),
       });
     } catch (_) {}
   }

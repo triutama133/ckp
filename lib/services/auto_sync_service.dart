@@ -91,9 +91,30 @@ class AutoSyncService {
 
   /// Sync a single message to Supabase
   Future<void> syncMessage(Message message) async {
-    // Messages are local-only and distributed via dedicated realtime chat flow.
-    // Do not include messages in auto-sync queue/upload.
-    return;
+    // Only group chat is shared; personal chat stays on this phone.
+    final groupId = message.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+
+    final row = {
+      'id': message.id,
+      'group_id': groupId,
+      'user_id': AuthService.instance.userId,
+      'text': message.text,
+      'is_system': message.isSystem,
+      'created_at': message.createdAt.toUtc().toIso8601String(),
+      'updated_at': message.createdAt.toUtc().toIso8601String(),
+    };
+
+    if (!_isOnline) {
+      _pendingSync.putIfAbsent('messages', () => []).add(row);
+      return;
+    }
+
+    try {
+      await Supabase.instance.client.from('messages').upsert(row);
+    } catch (e) {
+      _pendingSync.putIfAbsent('messages', () => []).add(row);
+    }
   }
 
   /// Sync a single transaction to Supabase
@@ -112,8 +133,8 @@ class AutoSyncService {
         'currency': transaction.currency,
         'category': transaction.category,
         'description': transaction.description,
-        'date': transaction.date.toIso8601String(),
-        'created_at': transaction.createdAt.toIso8601String(),
+        'date': transaction.date.toUtc().toIso8601String(),
+        'created_at': transaction.createdAt.toUtc().toIso8601String(),
         'is_income': transaction.isIncome,
         'type': transaction.type,
         'scope': transaction.scope,
@@ -173,8 +194,8 @@ class AutoSyncService {
         'currency': transaction.currency,
         'category': transaction.category,
         'description': transaction.description,
-        'date': transaction.date.toIso8601String(),
-        'created_at': transaction.createdAt.toIso8601String(),
+        'date': transaction.date.toUtc().toIso8601String(),
+        'created_at': transaction.createdAt.toUtc().toIso8601String(),
         'is_income': transaction.isIncome,
         'type': transaction.type,
         'scope': transaction.scope,
@@ -199,8 +220,8 @@ class AutoSyncService {
         'currency': transaction.currency,
         'category': transaction.category,
         'description': transaction.description,
-        'date': transaction.date.toIso8601String(),
-        'created_at': transaction.createdAt.toIso8601String(),
+        'date': transaction.date.toUtc().toIso8601String(),
+        'created_at': transaction.createdAt.toUtc().toIso8601String(),
         'is_income': transaction.isIncome,
         'type': transaction.type,
         'scope': transaction.scope,
@@ -219,8 +240,8 @@ class AutoSyncService {
         'currency': transaction.currency,
         'category': transaction.category,
         'description': transaction.description,
-        'date': transaction.date.toIso8601String(),
-        'created_at': transaction.createdAt.toIso8601String(),
+        'date': transaction.date.toUtc().toIso8601String(),
+        'created_at': transaction.createdAt.toUtc().toIso8601String(),
         'is_income': transaction.isIncome,
         'type': transaction.type,
         'scope': transaction.scope,
@@ -251,6 +272,18 @@ class AutoSyncService {
               .from('transactions')
               .upsert(pendingTransactions);
           _pendingSync['transactions'] = [];
+        } catch (_) {
+          // Keep in queue for retry
+        }
+      }
+
+      final pendingMessages = _pendingSync['messages'] ?? [];
+      if (pendingMessages.isNotEmpty) {
+        try {
+          await Supabase.instance.client
+              .from('messages')
+              .upsert(pendingMessages);
+          _pendingSync['messages'] = [];
         } catch (_) {
           // Keep in queue for retry
         }

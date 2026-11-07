@@ -58,7 +58,7 @@ class InvitationHandler {
               .from('group_members')
               .update({
                 'status': 'accepted',
-                'joined_at': DateTime.now().toIso8601String(),
+                'joined_at': DateTime.now().toUtc().toIso8601String(),
               })
               .eq('id', memberId);
 
@@ -73,7 +73,7 @@ class InvitationHandler {
               .from('group_members')
               .update({
                 'status': 'left',
-                'deleted_at': DateTime.now().toIso8601String(),
+                'deleted_at': DateTime.now().toUtc().toIso8601String(),
               })
               .eq('id', memberId);
         }

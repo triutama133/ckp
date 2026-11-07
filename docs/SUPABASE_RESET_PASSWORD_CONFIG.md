@@ -15,8 +15,8 @@ prefilled and the user stays logged in).
 The app calls `resetPasswordForEmail` and then `verifyOTP(type: recovery)`.
 The code only reaches the user if the email template prints it.
 
-1. Dashboard → **Authentication → Emails → Templates → Reset Password**
-   (older dashboards: Authentication → Email Templates).
+1. Dashboard → **Authentication → Emails** (under NOTIFICATIONS) → **Reset
+   Password** template (older dashboards: Authentication → Email Templates).
 2. Set the subject and body so they contain `{{ .Token }}`:
 
    **Subject:** `Kode reset password Catatan Keuangan Pintar`
@@ -31,9 +31,9 @@ The code only reaches the user if the email template prints it.
    Jangan bagikan kode ke siapa pun.</p>
    ```
 
-3. **Authentication → Providers → Email**: set **Email OTP Expiration** to
-   `600` (10 minutes) and **Email OTP Length** to `6`. The app accepts exactly
-   6 digits.
+3. **Authentication → Sign In / Providers → Email** (click the Email row to
+   expand it): set **Email OTP Expiration** to `600` (10 minutes) and
+   **Email OTP Length** to `6`, then save. The app accepts exactly 6 digits.
 
 Do not use `{{ .ConfirmationURL }}` in this template; that is the link flow.
 

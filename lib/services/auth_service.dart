@@ -334,7 +334,7 @@ class AuthService {
         'id': userId,
         'email': email,
         'full_name': fullName,
-        'updated_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'id');
     } catch (e) {
       // Non-critical: don't block auth flow

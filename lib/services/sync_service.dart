@@ -218,8 +218,15 @@ class SyncService {
       strategy,
     );
 
-    // NOTE: messages are local-first + realtime-direct from chat flow.
-    // We intentionally do not include messages in periodic backup sync.
+    // Group chat: download what the others typed (uploads happen per message).
+    await _syncTable(
+      'messages',
+      groupDataLastSync,
+      nowMs,
+      userId,
+      groupIds,
+      strategy,
+    );
 
     await _setLastSyncMs(nowMs);
 
@@ -350,14 +357,12 @@ class SyncService {
     AppLogger.info(
       '📊 Syncing table: $table (lastSync: ${DateTime.fromMillisecondsSinceEpoch(lastSyncMs)})',
     );
-    if (_isLocalOnlyTable(table)) {
-      AppLogger.info('  ⏭️  Table $table is local-only, skipping cloud sync');
-      return;
-    }
-
     // 1) Upload local changes (exclude deleted items)
     String localWhere =
         '(updatedAt IS NULL OR updatedAt >= ? OR (deletedAt IS NOT NULL AND deletedAt >= ?))';
+    // Chat messages are uploaded one by one when typed (AutoSyncService);
+    // this pass only downloads what the others wrote.
+    if (table == 'messages') localWhere = '1 = 0';
     final localWhereArgs = <Object?>[lastSyncMs, lastSyncMs];
     if (_isGroupScopedCloudTable(table)) {
       localWhere += ' AND groupId IS NOT NULL';
@@ -561,6 +566,8 @@ class SyncService {
         .from(table)
         .select()
         .gte('updated_at', iso);
+    // The app's own replies (questions, confirmations) are never shared.
+    if (table == 'messages') query = query.eq('is_system', false);
 
     final groupFilter = groupIds.map((g) => '"$g"').join(',');
 
@@ -759,7 +766,7 @@ class SyncService {
     // - accounts: ✅ has group_id
     // - goals: ✅ has group_id
     // - transactions: ✅ has group_id
-    // - messages: ✅ has group_id (kept local-only by app policy)
+    // - messages: ✅ has group_id (group chat; personal chat stays local)
     // - group_members: ✅ has group_id
     // - groups: ✅ is the groups table itself
     // - gold_types: ✅ has group_id (FK to groups.id)
@@ -774,14 +781,11 @@ class SyncService {
       'transactions',
       'group_members',
       'groups',
+      'messages',
       'gold_types',
       'gold_holdings',
       'gold_transactions',
     ].contains(table);
-  }
-
-  bool _isLocalOnlyTable(String table) {
-    return const {'messages'}.contains(table);
   }
 
   bool _isGroupScopedCloudTable(String table) {

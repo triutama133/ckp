@@ -8,6 +8,11 @@
 - Gold has one action button with a sheet instead of three stacked buttons.
 - Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
 
+### 🕒 Times and shared chat
+- Fixed: times were 7 hours off in Notifications and group data. The app sent local times without a time zone, so Supabase read them as UTC. Everything now goes out in UTC and is shown in the phone's own zone. Rows already saved keep their old wrong times; new ones are right.
+- Fixed: group chat never reached the other phone. Sending a message was switched off, so nothing was uploaded. Group messages you type are now shared (the app's own questions and replies stay on your phone), messages from others show on the left with their name, and messages sent while the app was closed arrive on the next sync. Personal chat stays private.
+- Realtime delivery of messages needs `messages` in the Supabase realtime publication (see SECURITY.md/DATABASE.md notes).
+
 ### 🔑 Forgot password uses a code
 - Lupa password now emails a 6-digit code; the user types it in the app, then chooses a new password. No link to click. Also used by Settings → Reset password.
 - Needs a one-time Supabase change: the "Reset Password" email template must contain `{{ .Token }}` (see docs/SUPABASE_RESET_PASSWORD_CONFIG.md).
