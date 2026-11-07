@@ -109,6 +109,14 @@ Future<void> main() async {
           // Continue app initialization even if push fails
         }
 
+        // Tapping a notification opens the relevant screen.
+        PushService.instance.setTapHandler((data) {
+          final type = data['type']?.toString();
+          AppRouter.router.push(
+            type == 'group_transaction' ? '/transactions' : '/notifications',
+          );
+        });
+
         // Initialize local smart notification service (insights & scheduling)
         AppLogger.info('🔔 Initializing notifications...');
         await SmartNotificationService.instance.initialize();

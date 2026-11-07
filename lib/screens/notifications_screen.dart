@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'dart:convert';
 
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
@@ -20,6 +21,7 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _dailyInsights = false;
+  bool _groupActivity = true;
   bool _loading = true;
   List<Map<String, dynamic>> _realtimeNotifs = [];
   RealtimeChannel? _channel;
@@ -48,6 +50,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _dailyInsights = prefs.getBool(_keyDailyInsights) ?? false;
+      _groupActivity =
+          prefs.getBool(RealtimeSyncService.prefNotifyGroupActivity) ?? true;
     });
     await _loadRealtimeNotifs();
     _subscribeRealtime();
@@ -104,6 +108,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void dispose() {
     _channel?.unsubscribe();
     super.dispose();
+  }
+
+  Future<void> _toggleGroupActivity(bool value) async {
+    setState(() => _groupActivity = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(RealtimeSyncService.prefNotifyGroupActivity, value);
   }
 
   Future<void> _toggleDailyInsights(bool value) async {
@@ -378,6 +388,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
+                SwitchListTile(
+                  secondary: IconBadge(
+                    Icons.groups_outlined,
+                    color: f.income,
+                    size: 40,
+                  ),
+                  title: const Text('Aktivitas grup'),
+                  subtitle: const Text(
+                    'Beri tahu saat anggota mencatat transaksi atau mengirim pesan',
+                  ),
+                  value: _groupActivity,
+                  onChanged: _toggleGroupActivity,
+                ),
                 SwitchListTile(
                   secondary: IconBadge(
                     Icons.lightbulb_outline,

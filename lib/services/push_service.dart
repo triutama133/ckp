@@ -110,11 +110,40 @@ class PushService {
     _initialized = true;
   }
 
+  Map<String, dynamic>? _pendingTap;
+
+  /// Registers the tap handler. A tap that launched the app (before the UI
+  /// existed) is delivered once the first screens are up.
+  void setTapHandler(void Function(Map<String, dynamic> data) handler) {
+    onNotificationTap = handler;
+    final pending = _pendingTap;
+    _pendingTap = null;
+    if (pending != null) {
+      Future<void>.delayed(
+        const Duration(milliseconds: 1500),
+        () => handler(pending),
+      );
+    }
+  }
+
   void _handleNotificationTap(Map<String, dynamic> data) {
     if (data.isEmpty) return;
     debugPrint('🔔 Notification tap data: $data');
-    onNotificationTap?.call(data);
+    final handler = onNotificationTap;
+    if (handler == null) {
+      _pendingTap = data;
+      return;
+    }
+    handler(data);
   }
+
+  /// Shows a local notification (used for realtime group activity).
+  Future<void> showLocal(
+    String title,
+    String body, {
+    Map<String, dynamic>? data,
+    int? id,
+  }) => _showLocal(title, body, data: data, id: id);
 
   void _onLocalNotificationTap(NotificationResponse response) {
     final payload = response.payload;
@@ -214,6 +243,7 @@ class PushService {
     String title,
     String body, {
     Map<String, dynamic>? data,
+    int? id,
   }) async {
     final androidDetails = AndroidNotificationDetails(
       _channel.id,
@@ -228,7 +258,7 @@ class PushService {
       iOS: iosDetails,
     );
     await _local.show(
-      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      id ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
       title,
       body,
       details,

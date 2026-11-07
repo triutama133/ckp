@@ -8,6 +8,12 @@
 - Gold has one action button with a sheet instead of three stacked buttons.
 - Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
 
+### 🔔 Group activity notifications
+- A notification appears when another member records a transaction ("Budi mencatat pengeluaran Rp 35.000 · Makanan") or sends a chat message, while the app is running. Bot replies and the duplicate message that comes with a typed expense are skipped.
+- Turn it on or off in Notifikasi → Aktivitas grup.
+- Tapping a notification now opens the transaction list (or Notifikasi); before, the tap did nothing.
+- Closed-app delivery on iPhone still needs push (Apple Developer Program), see SECURITY/PRD notes.
+
 ### 💬 Chat is now a conversation
 - **Tap to answer.** Confirmations use buttons (**Ya, simpan / Ubah / Batal**) instead of typing "ya".
 - **It asks when it's unsure.** No category: "Rp 35.000 untuk apa?" with your most-used categories as buttons. No amount: "Berapa jumlahnya?" with quick amounts. Batches have a **Ubah #N** button per item.

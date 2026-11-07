@@ -3,6 +3,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/activity_text.dart';
+import 'package:catatan_keuangan_pintar/services/push_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Realtime sync service: listens to Supabase Postgres changes for all group tables.
 /// When any group member makes changes, all other members get instant updates.
@@ -362,12 +365,97 @@ class RealtimeSyncService {
         await DBService.instance.dedupeCategories(groupId: changedGroupId);
       }
 
+      // Tell the user about what another member just did.
+      if (eventType == 'INSERT' &&
+          (table == 'transactions' || table == 'messages')) {
+        unawaited(_notifyActivity(table, data, changeUserId));
+      }
+
       // Notify UI
       _changeController.add(
         RealtimeChangeEvent(table: table, eventType: eventType, id: id),
       );
     } catch (e) {
       print('⚠️ Realtime handle error [$table/$eventType]: $e');
+    }
+  }
+
+  // ---- Group activity notifications ----
+  static const prefNotifyGroupActivity = 'notify_group_activity';
+  final Map<String, String> _nameCache = {};
+  final Map<String, DateTime> _lastTxFrom = {};
+
+  Future<String> _displayName(String? uid) async {
+    if (uid == null || uid.isEmpty) return 'Anggota';
+    final cached = _nameCache[uid];
+    if (cached != null) return cached;
+    try {
+      final row = await _supabase
+          .from('users')
+          .select('full_name,email')
+          .eq('id', uid)
+          .maybeSingle();
+      final full = row?['full_name']?.toString().trim() ?? '';
+      final email = row?['email']?.toString() ?? '';
+      final name = full.isNotEmpty
+          ? full
+          : (email.contains('@') ? email.split('@').first : 'Anggota');
+      _nameCache[uid] = name;
+      return name;
+    } catch (_) {
+      return 'Anggota';
+    }
+  }
+
+  Future<void> _notifyActivity(
+    String table,
+    Map<String, dynamic> row,
+    String? fromUser,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool(prefNotifyGroupActivity) ?? true)) return;
+
+      final groupId = row['group_id']?.toString();
+      if (groupId == null || groupId.isEmpty) return;
+
+      if (table == 'transactions') {
+        if (fromUser != null) _lastTxFrom[fromUser] = DateTime.now();
+      } else {
+        // Typing "makan 35rb" in group chat produces a message, a transaction
+        // and a bot reply. The transaction notification already covers it.
+        await Future<void>.delayed(const Duration(seconds: 2));
+        final last = fromUser == null ? null : _lastTxFrom[fromUser];
+        if (last != null && DateTime.now().difference(last).inSeconds < 10) {
+          return;
+        }
+      }
+
+      final who = await _displayName(fromUser);
+      final body = table == 'transactions'
+          ? transactionActivityBody(who, row)
+          : messageActivityBody(who, row);
+      if (body == null) return;
+
+      final groups = await DBService.instance.getGroups();
+      final title = groups
+          .where((g) => g.id == groupId)
+          .map((g) => g.name)
+          .firstOrNull;
+
+      await PushService.instance.showLocal(
+        title ?? 'Grup',
+        body,
+        data: {
+          'type': table == 'transactions'
+              ? 'group_transaction'
+              : 'group_message',
+          'group_id': groupId,
+        },
+        id: row['id'].hashCode & 0x7fffffff,
+      );
+    } catch (e) {
+      print('⚠️ Activity notification failed: $e');
     }
   }
 
