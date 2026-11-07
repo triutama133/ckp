@@ -114,6 +114,10 @@ class AutoSyncService {
       await Supabase.instance.client.from('messages').upsert(row);
     } catch (e) {
       _pendingSync.putIfAbsent('messages', () => []).add(row);
+      // Try again soon; waiting for the hourly sync would hide it for too long.
+      Timer(const Duration(seconds: 15), () {
+        if (_isOnline && !_isSyncing) _triggerSync();
+      });
     }
   }
 

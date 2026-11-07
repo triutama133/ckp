@@ -231,6 +231,63 @@ class ChatScreen extends HookWidget {
       realtimeChannel.value = channel;
     }
 
+    // Realtime only delivers while the app is awake. Fetch what arrived while
+    // it was closed or in the background, then redraw the list.
+    Future<void> catchUpMessages() async {
+      final gid = selectedGroupId.value;
+      if (gid == null) return;
+      try {
+        final rows = await Supabase.instance.client
+            .from('messages')
+            .select()
+            .eq('group_id', gid)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(200)
+            .timeout(const Duration(seconds: 8));
+
+        final known = {for (final m in messagesState.value) m.id};
+        var added = false;
+        for (final r in rows) {
+          final id = r['id']?.toString();
+          if (id == null || known.contains(id)) continue;
+          await DBService.instance.insertMessage(
+            Message(
+              id: id,
+              text: r['text']?.toString() ?? '',
+              createdAt:
+                  DateTime.tryParse(
+                    r['created_at']?.toString() ?? '',
+                  )?.toLocal() ??
+                  DateTime.now(),
+              isSystem: r['is_system'] == true,
+              groupId: gid,
+              userId: r['user_id']?.toString(),
+            ),
+          );
+          added = true;
+        }
+        if (!added || !context.mounted || selectedGroupId.value != gid) return;
+
+        final list = await DBService.instance.getMessagesForGroup(gid);
+        messagesState.value = list.reversed.toList();
+        // A new key makes the animated list start over with the new length.
+        listKey.value = GlobalKey<AnimatedListState>();
+      } catch (_) {}
+    }
+
+    // iOS drops the realtime connection in the background: reconnect and
+    // catch up when the app comes back.
+    useOnAppLifecycleStateChange((previous, state) {
+      if (state != AppLifecycleState.resumed) return;
+      final gid = selectedGroupId.value;
+      if (gid == null) return;
+      unawaited(() async {
+        await subscribeRealtime(gid);
+        await catchUpMessages();
+      }());
+    });
+
     // Helper: determine scope based on selected group
     String _currentScope() {
       return selectedGroupId.value != null ? 'group' : 'personal';
@@ -1818,6 +1875,7 @@ class ChatScreen extends HookWidget {
         messagesState.value = list.reversed.toList();
 
         await subscribeRealtime(selectedGroupId.value);
+        await catchUpMessages();
       }
 
       init();
@@ -2248,6 +2306,7 @@ class ChatScreen extends HookWidget {
                           messagesState.value = list.reversed.toList();
 
                           await subscribeRealtime(g.id);
+                          await catchUpMessages();
                         },
                       ),
                     ),

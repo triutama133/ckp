@@ -1102,6 +1102,17 @@ class DBService {
     );
     // Delete the message
     await db.delete('messages', where: 'id = ?', whereArgs: [messageId]);
+    // Group chat is shared: also hide it in the cloud so it does not come
+    // back on the next catch-up (only your own messages can be changed).
+    unawaited(() async {
+      try {
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        await _supabase
+            .from('messages')
+            .update({'deleted_at': nowIso, 'updated_at': nowIso})
+            .eq('id', messageId);
+      } catch (_) {}
+    }());
   }
 
   Future<int> clearMessagesForContext(String? groupId) async {
