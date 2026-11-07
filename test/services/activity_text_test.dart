@@ -91,4 +91,32 @@ void main() {
       expect(out.endsWith('...'), isTrue);
     });
   });
+
+  group('goldActivityBody', () {
+    test('buy and sell read naturally', () {
+      expect(
+        goldActivityBody('Sari', {
+          'tx_type': 'buy',
+          'grams': 2.5,
+          'total_value': 3500000,
+        }),
+        'Sari membeli emas 2,5 gram · Rp 3.500.000',
+      );
+      expect(
+        goldActivityBody('Sari', {'tx_type': 'sell', 'grams': 1}),
+        'Sari menjual emas 1 gram',
+      );
+    });
+
+    test('deleted or empty rows stay silent', () {
+      expect(
+        goldActivityBody('Sari', {
+          'grams': 1,
+          'deleted_at': '2026-11-07T00:00:00Z',
+        }),
+        isNull,
+      );
+      expect(goldActivityBody('Sari', {'grams': 0}), isNull);
+    });
+  });
 }

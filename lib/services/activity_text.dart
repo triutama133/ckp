@@ -35,3 +35,20 @@ String? messageActivityBody(String who, Map<String, dynamic> row) {
   final shown = text.length > 80 ? '${text.substring(0, 80)}...' : text;
   return '$who: $shown';
 }
+
+/// "Budi membeli emas 2,5 gram · Rp 3.500.000"
+String? goldActivityBody(String who, Map<String, dynamic> row) {
+  if (row['deleted_at'] != null) return null;
+  final grams = (row['grams'] as num?)?.toDouble();
+  if (grams == null || grams <= 0) return null;
+
+  final action = row['tx_type'] == 'sell' ? 'menjual' : 'membeli';
+  final g = grams
+      .toStringAsFixed(3)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '')
+      .replaceFirst('.', ',');
+  final total = (row['total_value'] as num?)?.toDouble();
+  return '$who $action emas $g gram'
+      '${total == null || total <= 0 ? '' : ' · ${formatRupiah(total)}'}';
+}

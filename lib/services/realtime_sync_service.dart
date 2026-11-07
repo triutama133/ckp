@@ -367,7 +367,9 @@ class RealtimeSyncService {
 
       // Tell the user about what another member just did.
       if (eventType == 'INSERT' &&
-          (table == 'transactions' || table == 'messages')) {
+          (table == 'transactions' ||
+              table == 'gold_transactions' ||
+              table == 'messages')) {
         unawaited(_notifyActivity(table, data, changeUserId));
       }
 
@@ -432,9 +434,11 @@ class RealtimeSyncService {
       }
 
       final who = await _displayName(fromUser);
-      final body = table == 'transactions'
-          ? transactionActivityBody(who, row)
-          : messageActivityBody(who, row);
+      final body = switch (table) {
+        'transactions' => transactionActivityBody(who, row),
+        'gold_transactions' => goldActivityBody(who, row),
+        _ => messageActivityBody(who, row),
+      };
       if (body == null) return;
 
       final groups = await DBService.instance.getGroups();
@@ -447,9 +451,7 @@ class RealtimeSyncService {
         title ?? 'Grup',
         body,
         data: {
-          'type': table == 'transactions'
-              ? 'group_transaction'
-              : 'group_message',
+          'type': table == 'messages' ? 'group_message' : 'group_transaction',
           'group_id': groupId,
         },
         id: row['id'].hashCode & 0x7fffffff,
