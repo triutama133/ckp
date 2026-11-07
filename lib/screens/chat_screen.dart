@@ -1707,6 +1707,29 @@ class ChatScreen extends HookWidget {
 
     Future<void> handleVoiceResult(String result) async {
       if (result.isEmpty || !context.mounted) return;
+
+      // Show what was heard as your own message, like a typed one, so the
+      // group sees it too.
+      final heard = Message(
+        id: uuid.v4(),
+        text: result,
+        createdAt: DateTime.now(),
+        parsedTransaction: null,
+        isSystem: false,
+        groupId: selectedGroupId.value,
+        userId: AuthService.instance.userId,
+      );
+      await DBService.instance.insertMessage(heard);
+      if (selectedGroupId.value != null) {
+        AutoSyncService.instance.syncMessage(heard);
+        unawaited(notifyGroupMembers(selectedGroupId.value!, result));
+      }
+      messagesState.value = [heard, ...messagesState.value];
+      listKey.value.currentState?.insertItem(
+        0,
+        duration: const Duration(milliseconds: 300),
+      );
+
       final parsed = await ParserService.instance.parseText(result);
       if (parsed != null) {
         final prefs = await SharedPreferences.getInstance();
