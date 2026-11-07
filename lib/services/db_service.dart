@@ -367,7 +367,7 @@ class DBService {
 
     return openDatabase(
       path,
-      version: 23, // v23 adds accountId to goals for linking goals to accounts
+      version: 24, // v24 adds messages.card; v23 adds accountId to goals
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -384,7 +384,8 @@ class DBService {
             userId TEXT,
             isSystem INTEGER DEFAULT 0,
             groupId TEXT,
-            deletedAt INTEGER
+            deletedAt INTEGER,
+            card TEXT
           )
         ''');
 
@@ -1049,6 +1050,12 @@ class DBService {
           // Add accountId to goals for linking goals to specific accounts
           try {
             await db.execute("ALTER TABLE goals ADD COLUMN accountId TEXT");
+          } catch (_) {}
+        }
+        if (oldVersion < 24) {
+          // Reply cards (JSON) so they survive a restart and can be shared
+          try {
+            await db.execute("ALTER TABLE messages ADD COLUMN card TEXT");
           } catch (_) {}
         }
       },

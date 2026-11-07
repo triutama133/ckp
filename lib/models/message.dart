@@ -11,6 +11,9 @@ class Message {
   final String? userId; // Who sent this message
   final String? senderName; // Display name of sender (for non-own messages)
 
+  /// Card shown instead of the text, as JSON (see chat_card_codec.dart).
+  final String? card;
+
   Message({
     required this.id,
     required this.text,
@@ -20,6 +23,7 @@ class Message {
     this.groupId,
     this.userId,
     this.senderName,
+    this.card,
   });
 
   Map<String, Object?> toMap() {
@@ -30,6 +34,7 @@ class Message {
       'isSystem': isSystem ? 1 : 0,
       'groupId': groupId,
       'userId': userId,
+      'card': card,
     };
   }
 
@@ -37,6 +42,7 @@ class Message {
     Map<String, Object?> map, {
     TransactionModel? tx,
     String? senderName,
+    String? card,
   }) {
     return Message(
       id: map['id'] as String,
@@ -47,6 +53,7 @@ class Message {
       groupId: map['groupId'] as String?,
       userId: map['userId'] as String?,
       senderName: senderName,
+      card: map['card'] as String?,
     );
   }
 
@@ -59,6 +66,7 @@ class Message {
     String? groupId,
     String? userId,
     String? senderName,
+    String? card,
   }) {
     return Message(
       id: id ?? this.id,
@@ -69,6 +77,7 @@ class Message {
       groupId: groupId ?? this.groupId,
       userId: userId ?? this.userId,
       senderName: senderName ?? this.senderName,
+      card: card ?? this.card,
     );
   }
 }

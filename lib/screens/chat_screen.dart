@@ -2,6 +2,7 @@ import 'package:catatan_keuangan_pintar/widgets/listening_panel.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
+import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
@@ -58,6 +59,11 @@ class ChatScreen extends HookWidget {
     final pendingAmount = useRef<Map<String, dynamic>?>(null);
     final pendingEditAmount = useRef<Map<String, dynamic>?>(null);
     final richCards = useRef<Map<String, ChatCardData>>({});
+    // Cards read back from stored JSON, decoded once per message.
+    final cardCache = useRef<Map<String, ChatCardData?>>({});
+    ChatCardData? storedCard(Message m) => m.card == null
+        ? null
+        : cardCache.value.putIfAbsent(m.id, () => decodeCard(m.card));
     final batchCard = useRef<BatchCardData?>(null);
 
     const prefKeySelectedGroup = 'selectedGroupId';
@@ -90,6 +96,15 @@ class ChatScreen extends HookWidget {
     }) async {
       if (!context.mounted) return;
 
+      // Read-only cards are stored with the message (restart, other members).
+      final stored =
+          card ??
+          (tx == null
+              ? null
+              : SavedCardData(
+                  tx: tx,
+                  footer: reply.split('\n').skip(1).join('\n').trim(),
+                ));
       final sysMsg = Message(
         id: uuid.v4(),
         text: reply,
@@ -98,6 +113,7 @@ class ChatScreen extends HookWidget {
         isSystem: true,
         groupId: groupId,
         userId: AuthService.instance.userId,
+        card: encodeCard(stored),
       );
       await DBService.instance.insertMessage(sysMsg);
 
@@ -106,7 +122,7 @@ class ChatScreen extends HookWidget {
         AutoSyncService.instance.syncMessage(sysMsg);
       }
 
-      // The text stays the stored/synced fallback; the card is in-memory only.
+      // The interactive version (buttons) lives in memory on this phone.
       if (card != null) richCards.value[sysMsg.id] = card;
       messagesState.value = [sysMsg, ...messagesState.value];
       listKey.value.currentState?.insertItem(
@@ -216,6 +232,7 @@ class ChatScreen extends HookWidget {
             groupId: groupId,
             userId: senderId,
             senderName: await senderNameFor(senderId),
+            card: data['card']?.toString(),
           );
 
           await DBService.instance.insertMessage(msg);
@@ -263,6 +280,7 @@ class ChatScreen extends HookWidget {
               isSystem: r['is_system'] == true,
               groupId: gid,
               userId: r['user_id']?.toString(),
+              card: r['card']?.toString(),
             ),
           );
           added = true;
@@ -2636,15 +2654,19 @@ class ChatScreen extends HookWidget {
                                               ChatCardView(
                                                 richCards.value[msg.id]!,
                                               )
+                                            else if (storedCard(msg) != null)
+                                              ChatCardView(storedCard(msg)!)
                                             else if (msg.isSystem &&
                                                 msg.parsedTransaction != null)
-                                              _SavedCard(
-                                                tx: msg.parsedTransaction!,
-                                                footer: msg.text
-                                                    .split('\n')
-                                                    .skip(1)
-                                                    .join('\n')
-                                                    .trim(),
+                                              ChatCardView(
+                                                SavedCardData(
+                                                  tx: msg.parsedTransaction!,
+                                                  footer: msg.text
+                                                      .split('\n')
+                                                      .skip(1)
+                                                      .join('\n')
+                                                      .trim(),
+                                                ),
                                               )
                                             else
                                               Text(
@@ -2971,115 +2993,3 @@ class ChatScreen extends HookWidget {
 }
 
 /// Confirmation card for a saved transaction: what was recorded, at a glance.
-class _SavedCard extends StatelessWidget {
-  final TransactionModel tx;
-  final String footer;
-
-  const _SavedCard({required this.tx, required this.footer});
-
-  String get _typeLabel {
-    switch ((tx.type ?? '').replaceAll('_out', '')) {
-      case 'saving':
-        return tx.type!.endsWith('_out') ? 'Tarik tabungan' : 'Tabungan';
-      case 'investment':
-        return tx.type!.endsWith('_out') ? 'Jual investasi' : 'Investasi';
-      default:
-        return tx.isIncome ? 'Pemasukan' : 'Pengeluaran';
-    }
-  }
-
-  String get _dateLabel {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
-    final diff = today.difference(day).inDays;
-    if (diff == 0) return 'Hari ini';
-    if (diff == 1) return 'Kemarin';
-    return DateFormat('d MMM yyyy', 'id').format(tx.date);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final type = (tx.type ?? '').replaceAll('_out', '');
-    final color = context.finance.forType(type, isIncome: tx.isIncome);
-    final isExpense = !tx.isIncome && (type == 'expense' || type.isEmpty);
-
-    Widget chip(IconData icon, String label) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: cs.onSurfaceVariant),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tt.labelMedium,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.check_circle, size: 18, color: color),
-            const SizedBox(width: 6),
-            Text(
-              'Tercatat · $_typeLabel',
-              style: tt.labelLarge?.copyWith(
-                color: cs.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        MoneyText(
-          isExpense ? -tx.amount : tx.amount,
-          signed: tx.isIncome,
-          color: color,
-          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            chip(
-              Icons.sell_outlined,
-              (tx.category?.trim().isNotEmpty ?? false)
-                  ? tx.category!
-                  : 'Tanpa kategori',
-            ),
-            chip(Icons.calendar_today_outlined, _dateLabel),
-          ],
-        ),
-        if (footer.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Divider(height: 1, color: cs.outlineVariant),
-          const SizedBox(height: 8),
-          Text(
-            footer,
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
-      ],
-    );
-  }
-}

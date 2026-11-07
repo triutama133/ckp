@@ -9,10 +9,19 @@ import 'package:catatan_keuangan_pintar/services/parser_service.dart'
     show ParsedTransaction;
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
-/// Rich content for a chat reply. The reply's plain text is still stored
-/// (and synced); a card is only shown while it is in memory, so after a
-/// restart the same message falls back to its text.
+/// Rich content for a chat reply. The reply's plain text is always stored
+/// as the fallback. Cards that can be shown read-only are also stored as
+/// JSON (see chat_card_codec.dart), so they survive a restart and reach the
+/// other group members; the interactive ones live in memory only.
 sealed class ChatCardData {}
+
+/// The "Tercatat" card shown after a transaction is saved.
+class SavedCardData extends ChatCardData {
+  final TransactionModel tx;
+  final String footer;
+
+  SavedCardData({required this.tx, this.footer = ''});
+}
 
 class SummaryCardData extends ChatCardData {
   final String periodLabel;
@@ -117,6 +126,7 @@ class ChatCardView extends StatelessWidget {
         BatchCardData d => _BatchView(d),
         DeleteCardData d => _DeleteView(d),
         SavingsCardData d => _SavingsView(d),
+        SavedCardData d => _SavedView(tx: d.tx, footer: d.footer),
       },
     );
   }
@@ -597,6 +607,121 @@ class _SavingsView extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+class _SavedView extends StatelessWidget {
+  final TransactionModel tx;
+  final String footer;
+
+  const _SavedView({required this.tx, required this.footer});
+
+  String get _typeLabel {
+    switch ((tx.type ?? '').replaceAll('_out', '')) {
+      case 'saving':
+        return tx.type!.endsWith('_out') ? 'Tarik tabungan' : 'Tabungan';
+      case 'investment':
+        return tx.type!.endsWith('_out') ? 'Jual investasi' : 'Investasi';
+      default:
+        return tx.isIncome ? 'Pemasukan' : 'Pengeluaran';
+    }
+  }
+
+  String get _dateLabel {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return 'Hari ini';
+    if (diff == 1) return 'Kemarin';
+    return DateFormat('d MMM yyyy', 'id').format(tx.date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final type = (tx.type ?? '').replaceAll('_out', '');
+    final color = context.finance.forType(type, isIncome: tx.isIncome);
+    final isExpense = !tx.isIncome && (type == 'expense' || type.isEmpty);
+
+    Widget chip(IconData icon, String label) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: cs.onSurfaceVariant),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.labelMedium,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle, size: 18, color: color),
+            const SizedBox(width: 6),
+            Text(
+              'Tercatat · $_typeLabel',
+              style: tt.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        MoneyText(
+          isExpense ? -tx.amount : tx.amount,
+          signed: tx.isIncome,
+          color: color,
+          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            chip(
+              Icons.sell_outlined,
+              (tx.category?.trim().isNotEmpty ?? false)
+                  ? tx.category!
+                  : 'Tanpa kategori',
+            ),
+            chip(Icons.calendar_today_outlined, _dateLabel),
+          ],
+        ),
+        if (footer.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Divider(height: 1, color: cs.outlineVariant),
+          const SizedBox(height: 8),
+          Text(
+            footer,
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
       ],
     );
   }

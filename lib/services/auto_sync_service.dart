@@ -103,6 +103,7 @@ class AutoSyncService {
       'is_system': message.isSystem,
       'created_at': message.createdAt.toUtc().toIso8601String(),
       'updated_at': message.createdAt.toUtc().toIso8601String(),
+      if (message.card != null) 'card': message.card,
     };
 
     if (!_isOnline) {
@@ -111,7 +112,14 @@ class AutoSyncService {
     }
 
     try {
-      await Supabase.instance.client.from('messages').upsert(row);
+      try {
+        await Supabase.instance.client.from('messages').upsert(row);
+      } catch (e) {
+        // The cloud may not have the card column yet: send the text alone.
+        if (!row.containsKey('card')) rethrow;
+        final plain = {...row}..remove('card');
+        await Supabase.instance.client.from('messages').upsert(plain);
+      }
     } catch (e) {
       _pendingSync.putIfAbsent('messages', () => []).add(row);
       // Try again soon; waiting for the hourly sync would hide it for too long.
@@ -284,9 +292,16 @@ class AutoSyncService {
       final pendingMessages = _pendingSync['messages'] ?? [];
       if (pendingMessages.isNotEmpty) {
         try {
-          await Supabase.instance.client
-              .from('messages')
-              .upsert(pendingMessages);
+          try {
+            await Supabase.instance.client
+                .from('messages')
+                .upsert(pendingMessages);
+          } catch (_) {
+            // The cloud may not have the card column yet: text only.
+            await Supabase.instance.client.from('messages').upsert([
+              for (final m in pendingMessages) {...m}..remove('card'),
+            ]);
+          }
           _pendingSync['messages'] = [];
         } catch (_) {
           // Keep in queue for retry
