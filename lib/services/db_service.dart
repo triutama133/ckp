@@ -1600,7 +1600,7 @@ class DBService {
           : rawUserId;
       final isSystem = (map['isSystem'] as int?) == 1;
 
-      if (!isSystem && userId != null && userId != currentUserId) {
+      if (userId != null && userId != currentUserId) {
         // Check cache first
         if (userNameCache.containsKey(userId)) {
           senderName = userNameCache[userId];

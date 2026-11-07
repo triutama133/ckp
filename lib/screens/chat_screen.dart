@@ -97,10 +97,14 @@ class ChatScreen extends HookWidget {
         parsedTransaction: tx,
         isSystem: true,
         groupId: groupId,
+        userId: AuthService.instance.userId,
       );
-      // The app's replies (questions, confirmations) stay on this phone; the
-      // group sees what was typed, and the saved transaction syncs by itself.
       await DBService.instance.insertMessage(sysMsg);
+
+      // Group chat is shared, including the app's replies to what you typed.
+      if (groupId != null) {
+        AutoSyncService.instance.syncMessage(sysMsg);
+      }
 
       // The text stays the stored/synced fallback; the card is in-memory only.
       if (card != null) richCards.value[sysMsg.id] = card;
@@ -199,9 +203,6 @@ class ChatScreen extends HookWidget {
           if (existsIdx != -1) return;
 
           final senderId = data['user_id']?.toString();
-          // The app's own replies never leave a phone; ignore any old ones.
-          if (data['is_system'] == true) return;
-
           final msg = Message(
             id: msgId,
             text: data['text']?.toString() ?? '',
@@ -211,7 +212,7 @@ class ChatScreen extends HookWidget {
                 )?.toLocal() ??
                 DateTime.now(),
             parsedTransaction: null,
-            isSystem: false,
+            isSystem: data['is_system'] == true,
             groupId: groupId,
             userId: senderId,
             senderName: await senderNameFor(senderId),
@@ -2301,9 +2302,8 @@ class ChatScreen extends HookWidget {
                     initialItemCount: messagesState.value.length,
                     itemBuilder: (context, index, animation) {
                       final msg = messagesState.value[index];
-                      // Typed by someone else in the group (shared chat).
+                      // Typed by, or a reply to, someone else in the group.
                       final fromOther =
-                          !msg.isSystem &&
                           msg.userId != null &&
                           msg.userId!.isNotEmpty &&
                           msg.userId != AuthService.instance.userId;
@@ -2376,9 +2376,9 @@ class ChatScreen extends HookWidget {
                                       ),
                                       child: Center(
                                         child: Icon(
-                                          fromOther
-                                              ? Icons.person
-                                              : Icons.smart_toy,
+                                          msg.isSystem
+                                              ? Icons.smart_toy
+                                              : Icons.person,
                                           size: 18,
                                           color: Colors.blue.shade700,
                                         ),
@@ -2531,10 +2531,12 @@ class ChatScreen extends HookWidget {
                                                 selectedGroupId.value !=
                                                     null) ...[
                                               Text(
-                                                fromOther
-                                                    ? (msg.senderName ??
-                                                          'Anggota')
-                                                    : 'Sistem',
+                                                msg.isSystem
+                                                    ? (fromOther
+                                                          ? 'Sistem · ${msg.senderName ?? 'Anggota'}'
+                                                          : 'Sistem')
+                                                    : (msg.senderName ??
+                                                          'Anggota'),
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,

@@ -566,8 +566,6 @@ class SyncService {
         .from(table)
         .select()
         .gte('updated_at', iso);
-    // The app's own replies (questions, confirmations) are never shared.
-    if (table == 'messages') query = query.eq('is_system', false);
 
     final groupFilter = groupIds.map((g) => '"$g"').join(',');
 
