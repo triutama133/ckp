@@ -8,6 +8,11 @@
 - Gold has one action button with a sheet instead of three stacked buttons.
 - Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
 
+### 🎤 Voice input
+- A listening panel appears whenever the microphone is open: a pulsing mic that grows with your voice, live level bars, your words as they are recognized, and **Selesai / Batal** buttons. Light haptic feedback on start and stop.
+- Fixed: the mic stayed red as if still listening after recognition ended by itself (silence or final result), so it needed two taps.
+- Fixed: the iOS microphone and speech prompts never appeared (Podfile permission flags were missing).
+
 ### 🔔 Group activity notifications
 - A notification appears when another member records a transaction ("Budi mencatat pengeluaran Rp 35.000 · Makanan") or sends a chat message, while the app is running. Bot replies and the duplicate message that comes with a typed expense are skipped.
 - Turn it on or off in Notifikasi → Aktivitas grup.

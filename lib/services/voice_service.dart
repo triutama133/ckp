@@ -11,6 +11,16 @@ class VoiceService {
   String? _preferredLocaleId;
   String? _lastInitError;
   bool _needsSettings = false;
+  void Function()? _doneCallback;
+  double _minLevel = 0;
+  double _maxLevel = 1;
+
+  // Listening ended by itself (silence, final result, error) or was stopped.
+  void _notifyDone() {
+    final cb = _doneCallback;
+    _doneCallback = null;
+    cb?.call();
+  }
 
   bool get isListening => _isListening;
   bool get isInitialized => _isInitialized;
@@ -47,11 +57,13 @@ class VoiceService {
         onError: (error) {
           print('Speech recognition error: $error');
           _isListening = false;
+          _notifyDone();
         },
         onStatus: (status) {
           print('Speech recognition status: $status');
           if (status == 'notListening' || status == 'done') {
             _isListening = false;
+            _notifyDone();
           }
         },
       );
@@ -74,6 +86,12 @@ class VoiceService {
   Future<void> startListening({
     required Function(String) onResult,
     Function(String)? onPartialResult,
+
+    /// Microphone level, normalized to 0..1.
+    void Function(double level)? onSoundLevel,
+
+    /// Called once when listening ends, however it ends.
+    void Function()? onDone,
   }) async {
     if (!_isInitialized) {
       final initialized = await initialize();
@@ -90,6 +108,9 @@ class VoiceService {
     }
 
     try {
+      _doneCallback = onDone;
+      _minLevel = 0;
+      _maxLevel = 1;
       final localeId = _preferredLocaleId ?? await _resolvePreferredLocale();
       await _speech.listen(
         onResult: (result) {
@@ -99,6 +120,7 @@ class VoiceService {
               onResult(text);
             }
             _isListening = false;
+            _notifyDone();
           } else if (onPartialResult != null) {
             onPartialResult(result.recognizedWords);
           }
@@ -106,7 +128,19 @@ class VoiceService {
         listenFor: const Duration(seconds: 30),
         pauseFor: const Duration(seconds: 3),
         localeId: localeId,
-        onSoundLevelChange: null,
+        onSoundLevelChange: onSoundLevel == null
+            ? null
+            : (level) {
+                // Platforms report different ranges; track what we have seen.
+                if (level < _minLevel) _minLevel = level;
+                if (level > _maxLevel) _maxLevel = level;
+                final range = _maxLevel - _minLevel;
+                onSoundLevel(
+                  range <= 0
+                      ? 0
+                      : ((level - _minLevel) / range).clamp(0.0, 1.0),
+                );
+              },
         listenOptions: stt.SpeechListenOptions(
           partialResults: onPartialResult != null,
           cancelOnError: true,
@@ -118,6 +152,7 @@ class VoiceService {
     } catch (e) {
       print('Error starting speech recognition: $e');
       _isListening = false;
+      _doneCallback = null;
       rethrow;
     }
   }
@@ -139,6 +174,7 @@ class VoiceService {
     if (!_isListening) return;
 
     try {
+      _doneCallback = null; // cancelled on purpose: the caller already knows
       await _speech.cancel();
       _isListening = false;
     } catch (e) {

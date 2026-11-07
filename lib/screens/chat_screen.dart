@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/widgets/listening_panel.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
@@ -45,6 +47,8 @@ class ChatScreen extends HookWidget {
     final pendingConfirm = useRef<Map<String, dynamic>?>(null);
     final pendingDelete = useRef<Map<String, dynamic>?>(null);
     final isListening = useState(false);
+    final voiceLevel = useMemoized(() => ValueNotifier<double>(0));
+    final voiceText = useMemoized(() => ValueNotifier<String>(''));
     final autoConfirmTimer = useRef<Timer?>(null);
     final realtimeChannel = useRef<RealtimeChannel?>(null);
     final groupsState = useState<List<Group>>(<Group>[]);
@@ -1671,6 +1675,85 @@ class ChatScreen extends HookWidget {
 
     handleTextRef = handleText;
 
+    // ---- Voice input ----
+    void endVoiceUi() {
+      if (!isListening.value && voiceLevel.value == 0) return;
+      isListening.value = false;
+      voiceLevel.value = 0;
+      voiceText.value = '';
+    }
+
+    Future<void> handleVoiceResult(String result) async {
+      if (result.isEmpty || !context.mounted) return;
+      final parsed = await ParserService.instance.parseText(result);
+      if (parsed != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await promptConfirm(
+          parsed,
+          source: 'voice',
+          autoSave: prefs.getBool('voice_auto_save') ?? false,
+        );
+      } else {
+        await askAmountOrHelp(result, uuid.v4(), DateTime.now());
+      }
+    }
+
+    Future<void> startVoice() async {
+      clearReplies();
+      voiceText.value = '';
+      voiceLevel.value = 0;
+      isListening.value = true;
+      HapticFeedback.mediumImpact();
+      try {
+        await VoiceService.instance.startListening(
+          onPartialResult: (t) {
+            if (context.mounted) voiceText.value = t;
+          },
+          onSoundLevel: (l) {
+            if (context.mounted) voiceLevel.value = l;
+          },
+          // Also fires when it stops by itself: silence, final result, error.
+          onDone: () {
+            if (!context.mounted) return;
+            HapticFeedback.lightImpact();
+            endVoiceUi();
+          },
+          onResult: handleVoiceResult,
+        );
+      } catch (e) {
+        endVoiceUi();
+        if (context.mounted) {
+          final msg = e.toString().replaceFirst('Exception: ', '');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(msg),
+              action: VoiceService.instance.needsSettings
+                  ? SnackBarAction(
+                      label: 'Pengaturan',
+                      onPressed: VoiceService.instance.openSettings,
+                    )
+                  : null,
+            ),
+          );
+        }
+      }
+    }
+
+    // Selesai: stop and let the recognizer deliver what it heard.
+    Future<void> finishVoice() async {
+      try {
+        await VoiceService.instance.stopListening();
+      } catch (_) {}
+    }
+
+    // Batal: discard everything.
+    Future<void> cancelVoice() async {
+      try {
+        await VoiceService.instance.cancelListening();
+      } catch (_) {}
+      endVoiceUi();
+    }
+
     // Initialize
     useEffect(() {
       Future<void> init() async {
@@ -2528,6 +2611,13 @@ class ChatScreen extends HookWidget {
                   ),
           ),
 
+          if (isListening.value)
+            ListeningPanel(
+              level: voiceLevel,
+              transcript: voiceText,
+              onFinish: finishVoice,
+              onCancel: cancelVoice,
+            ),
           QuickReplyBar(replies: quickReplies.value),
 
           // Input bar
@@ -2541,71 +2631,12 @@ class ChatScreen extends HookWidget {
                 // Voice button
                 IconButton(
                   icon: Icon(isListening.value ? Icons.mic : Icons.mic_none),
+                  tooltip: isListening.value ? 'Selesai bicara' : 'Input suara',
                   color: isListening.value
                       ? Theme.of(context).colorScheme.error
                       : null,
-                  onPressed: () async {
-                    if (isListening.value) {
-                      isListening.value = false;
-                      try {
-                        await VoiceService.instance.stopListening();
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Error voice: $e')),
-                          );
-                        }
-                      }
-                    } else {
-                      isListening.value = true;
-                      try {
-                        await VoiceService.instance.startListening(
-                          onResult: (result) async {
-                            if (result.isNotEmpty && context.mounted) {
-                              final parsed = await ParserService.instance
-                                  .parseText(result);
-                              if (parsed != null) {
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                await promptConfirm(
-                                  parsed,
-                                  source: 'voice',
-                                  autoSave:
-                                      prefs.getBool('voice_auto_save') ?? false,
-                                );
-                              } else {
-                                await askAmountOrHelp(
-                                  result,
-                                  uuid.v4(),
-                                  DateTime.now(),
-                                );
-                              }
-                            }
-                          },
-                        );
-                      } catch (e) {
-                        isListening.value = false;
-                        if (context.mounted) {
-                          final msg = e.toString().replaceFirst(
-                            'Exception: ',
-                            '',
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(msg),
-                              action: VoiceService.instance.needsSettings
-                                  ? SnackBarAction(
-                                      label: 'Pengaturan',
-                                      onPressed:
-                                          VoiceService.instance.openSettings,
-                                    )
-                                  : null,
-                            ),
-                          );
-                        }
-                      }
-                    }
-                  },
+                  onPressed: () =>
+                      isListening.value ? finishVoice() : startVoice(),
                 ),
 
                 // OCR button
@@ -2778,8 +2809,10 @@ class ChatScreen extends HookWidget {
                     child: TextField(
                       controller: controller,
                       scrollController: inputScrollController,
-                      decoration: const InputDecoration(
-                        hintText: 'Contoh: makan siang 35rb',
+                      decoration: InputDecoration(
+                        hintText: isListening.value
+                            ? 'Mendengarkan…'
+                            : 'Contoh: makan siang 35rb',
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.symmetric(vertical: 10),
                       ),
