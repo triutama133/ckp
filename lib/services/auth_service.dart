@@ -247,6 +247,38 @@ class AuthService {
     }
   }
 
+  // ---- Password reset with a typed code (no email link) ----
+  // The Supabase "Reset Password" email template must contain {{ .Token }}.
+
+  /// Step 1: email a one-time code to [email].
+  Future<void> requestPasswordResetCode(String email) =>
+      _supabase.auth.resetPasswordForEmail(email.trim());
+
+  /// Step 2: check the code. This opens a short-lived session that is only
+  /// meant for step 3.
+  Future<void> verifyPasswordResetCode({
+    required String email,
+    required String code,
+  }) async {
+    final res = await _supabase.auth.verifyOTP(
+      email: email.trim(),
+      token: code.trim(),
+      type: OtpType.recovery,
+    );
+    if (res.session == null) {
+      throw const AuthException('Token has expired or is invalid');
+    }
+  }
+
+  /// Step 3: set the new password in that session.
+  Future<void> updatePassword(String newPassword) async {
+    await _supabase.auth.updateUser(UserAttributes(password: newPassword));
+  }
+
+  /// Ends only the auth session. Unlike [signOut] this does not sync or wipe
+  /// local data: the user is sent to the normal login, which handles both.
+  Future<void> endAuthSession() => _supabase.auth.signOut();
+
   /// Update user profile
   Future<UserResponse> updateProfile({
     String? fullName,

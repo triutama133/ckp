@@ -72,23 +72,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Future<void> _resetPassword() async {
+  // Same code flow as "Lupa password", with the email already filled in.
+  void _resetPassword() {
     final email = AuthService.instance.userEmail;
     if (email == null || email.isEmpty) return;
-    try {
-      await AuthService.instance.resetPassword(email);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Email reset password dikirim')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal mengirim reset: $e')));
-      }
-    }
+    context.push('/forgot-password', extra: email);
   }
 
   Future<void> _toggleVoiceAutoSave(bool value) async {
@@ -370,7 +358,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.lock_reset,
               color: f.investment,
               title: 'Reset password',
-              subtitle: 'Kami akan kirim email reset password',
+              subtitle: 'Kami kirim kode verifikasi ke emailmu',
               onTap: _resetPassword,
             ),
           ]),

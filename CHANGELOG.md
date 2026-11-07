@@ -8,6 +8,11 @@
 - Gold has one action button with a sheet instead of three stacked buttons.
 - Sync settings separates everyday actions from advanced ones; Pending changes explains itself in plain language.
 
+### 🔑 Forgot password uses a code
+- Lupa password now emails a 6-digit code; the user types it in the app, then chooses a new password. No link to click. Also used by Settings → Reset password.
+- Needs a one-time Supabase change: the "Reset Password" email template must contain `{{ .Token }}` (see docs/SUPABASE_RESET_PASSWORD_CONFIG.md).
+- Fixed: the old flow could not work (the typed-code check omitted the email, and the email link had no redirect back into the app).
+
 ### 🎤 Voice input
 - A listening panel appears whenever the microphone is open: a pulsing mic that grows with your voice, live level bars, your words as they are recognized, and **Selesai / Batal** buttons. Light haptic feedback on start and stop.
 - Fixed: the mic stayed red as if still listening after recognition ended by itself (silence or final result), so it needed two taps.

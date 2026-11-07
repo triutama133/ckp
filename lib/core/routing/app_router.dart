@@ -48,7 +48,8 @@ class AppRouter {
       GoRoute(
         path: '/forgot-password',
         name: 'forgot-password',
-        builder: (context, state) => const ForgotPasswordScreen(),
+        builder: (context, state) =>
+            ForgotPasswordScreen(initialEmail: state.extra as String?),
       ),
       GoRoute(
         path: '/reset-password',
@@ -187,7 +188,10 @@ class AppRouter {
       if (location == '/') return null;
 
       if (!isLoggedIn && !isAuthRoute) return '/login';
-      if (isLoggedIn && isAuthRoute) return '/home';
+      // A logged-in user may open the reset flow from Settings.
+      if (isLoggedIn && isAuthRoute && location != '/forgot-password') {
+        return '/home';
+      }
 
       return null;
     },

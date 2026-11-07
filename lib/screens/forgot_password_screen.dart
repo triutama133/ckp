@@ -1,199 +1,215 @@
-import 'package:flutter/material.dart';
-import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
+import 'package:catatan_keuangan_pintar/services/password_reset_api.dart';
+
+/// Reset a forgotten password with a one-time code sent by email.
+/// Three steps: email, code, new password. No link to click.
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  /// Prefills the email (when opened from Settings).
+  final String? initialEmail;
+
+  /// Backend; defaults to Supabase. Replaceable in tests.
+  final PasswordResetApi? api;
+
+  const ForgotPasswordScreen({super.key, this.initialEmail, this.api});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
+enum _Step { email, code, password }
+
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
-  final _emailController = TextEditingController();
-  bool _isLoading = false;
-  bool _emailSent = false;
+  static const _codeLength = 6;
+  static const _resendSeconds = 60;
+
+  late final PasswordResetApi _api = widget.api ?? SupabasePasswordResetApi();
+  late final TextEditingController _email = TextEditingController(
+    text: widget.initialEmail ?? '',
+  );
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+
+  _Step _step = _Step.email;
+  bool _busy = false;
+  bool _obscure = true;
+  bool _finished = false;
+  int _resendIn = 0;
+  Timer? _timer;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _timer?.cancel();
+    _email.dispose();
+    _code.dispose();
+    _password.dispose();
+    _confirm.dispose();
+    // Left halfway after a correct code: don't keep that session open.
+    if (!_finished) unawaited(_api.cancel());
     super.dispose();
   }
 
-  Future<void> _sendResetEmail() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Email tidak boleh kosong')));
+  void _toast(String message, {bool error = false}) {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? cs.errorContainer : null,
+        ),
+      );
+  }
+
+  void _startCooldown() {
+    _timer?.cancel();
+    setState(() => _resendIn = _resendSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => _resendIn--);
+      if (_resendIn <= 0) t.cancel();
+    });
+  }
+
+  Future<void> _sendCode({bool resend = false}) async {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      _toast('Masukkan email yang valid', error: true);
       return;
     }
-
-    setState(() => _isLoading = true);
-
+    setState(() => _busy = true);
     try {
-      await AuthService.instance.resetPassword(email);
-      setState(() => _emailSent = true);
+      await _api.requestCode(email);
+      if (!mounted) return;
+      _startCooldown();
+      _code.clear();
+      setState(() => _step = _Step.code);
+      if (resend) _toast('Kode baru dikirim');
+    } catch (e) {
+      _toast(friendlyAuthError(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Email reset password telah dikirim. Cek inbox Anda.',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
+  Future<void> _verify() async {
+    final code = _code.text.trim();
+    if (code.length != _codeLength || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await _api.verifyCode(_email.text.trim(), code);
+      if (!mounted) return;
+      setState(() => _step = _Step.password);
+    } catch (e) {
+      _code.clear();
+      _toast(friendlyAuthError(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _savePassword() async {
+    final pw = _password.text;
+    if (pw.length < 6) {
+      _toast('Password minimal 6 karakter', error: true);
+      return;
+    }
+    if (pw != _confirm.text) {
+      _toast('Konfirmasi password tidak sama', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final mustLogin = await _api.setNewPassword(pw);
+      _finished = true;
+      if (!mounted) return;
+      _toast('Password berhasil diubah.');
+      if (mustLogin) {
+        context.go('/login');
+      } else if (context.canPop()) {
+        context.pop();
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal: ${e.toString()}'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
+      _toast(friendlyAuthError(e), error: true);
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _back() {
+    if (_step == _Step.code) {
+      setState(() => _step = _Step.email);
+    } else if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/login');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    final (IconData icon, String title, String subtitle) = switch (_step) {
+      _Step.email => (
+        Icons.lock_reset_rounded,
+        'Lupa password?',
+        'Masukkan email akunmu. Kami kirim kode 6 digit ke email itu.',
+      ),
+      _Step.code => (
+        Icons.mark_email_read_outlined,
+        'Masukkan kode',
+        'Kode 6 digit dikirim ke ${_email.text.trim()}. Cek juga folder spam.',
+      ),
+      _Step.password => (
+        Icons.password_rounded,
+        'Buat password baru',
+        'Kode benar. Pilih password baru untuk akunmu.',
+      ),
+    };
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Lupa Password')),
+      appBar: AppBar(
+        leading: BackButton(onPressed: _busy ? null : _back),
+        title: const Text('Lupa password'),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Icon
-                Icon(
-                  Icons.lock_open_rounded,
-                  size: 80,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 24),
-
-                // Title
+                Icon(icon, size: 64, color: cs.primary),
+                const SizedBox(height: 16),
                 Text(
-                  'Reset Password',
+                  title,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: tt.headlineSmall,
                 ),
                 const SizedBox(height: 8),
-
-                // Subtitle
                 Text(
-                  'Masukkan email Anda untuk menerima link reset password',
+                  subtitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 14,
-                  ),
+                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
-                const SizedBox(height: 32),
-
-                // Email Field
-                TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  enabled: !_isLoading && !_emailSent,
-                  decoration: InputDecoration(
-                    labelText: 'Email',
-                    hintText: 'nama@email.com',
-                    prefixIcon: const Icon(Icons.email_outlined),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Send Button
-                ElevatedButton(
-                  onPressed: (_isLoading || _emailSent)
-                      ? null
-                      : _sendResetEmail,
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                  ),
-                  child: _isLoading
-                      ? SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Theme.of(context).colorScheme.onPrimary,
-                            ),
-                          ),
-                        )
-                      : Text(
-                          _emailSent ? 'Email terkirim ✓' : 'Kirim Link Reset',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 16),
-
-                // Info Text
-                if (_emailSent)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Email terkirim!',
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Buka email ke ${_emailController.text} dan klik link reset password. Link akan membuka aplikasi secara otomatis.',
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                const SizedBox(height: 16),
-
-                // Back Button
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(
-                    'Kembali ke Login',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                const SizedBox(height: 28),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: KeyedSubtree(
+                    key: ValueKey(_step),
+                    child: switch (_step) {
+                      _Step.email => _emailStep(),
+                      _Step.code => _codeStep(cs, tt),
+                      _Step.password => _passwordStep(),
+                    },
                   ),
                 ),
               ],
@@ -201,6 +217,142 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _busyChild(String label) => _busy
+      ? SizedBox(
+          height: 20,
+          width: 20,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurface.withValues(alpha: 0.5),
+          ),
+        )
+      : Text(label);
+
+  Widget _emailStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          autocorrect: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _busy ? null : _sendCode(),
+          decoration: const InputDecoration(
+            labelText: 'Email',
+            hintText: 'nama@email.com',
+            prefixIcon: Icon(Icons.email_outlined),
+          ),
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: _busy ? null : _sendCode,
+          child: _busyChild('Kirim kode'),
+        ),
+      ],
+    );
+  }
+
+  Widget _codeStep(ColorScheme cs, TextTheme tt) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _code,
+          autofocus: true,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          maxLength: _codeLength,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: tt.headlineMedium?.copyWith(
+            letterSpacing: 12,
+            fontWeight: FontWeight.w700,
+          ),
+          decoration: const InputDecoration(
+            counterText: '',
+            hintText: '······',
+          ),
+          // Verify as soon as the last digit is typed or pasted.
+          onChanged: (v) {
+            setState(() {}); // enables/disables the Verifikasi button
+            if (v.length == _codeLength) _verify();
+          },
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: _busy || _code.text.length != _codeLength ? null : _verify,
+          child: _busyChild('Verifikasi'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: (_busy || _resendIn > 0)
+              ? null
+              : () => _sendCode(resend: true),
+          child: Text(
+            _resendIn > 0
+                ? 'Kirim ulang kode ($_resendIn dtk)'
+                : 'Kirim ulang kode',
+          ),
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => setState(() => _step = _Step.email),
+          child: const Text('Ganti email'),
+        ),
+      ],
+    );
+  }
+
+  Widget _passwordStep() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _password,
+          obscureText: _obscure,
+          autofocus: true,
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: 'Password baru',
+            helperText: 'Minimal 6 karakter',
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              tooltip: _obscure ? 'Tampilkan' : 'Sembunyikan',
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _confirm,
+          obscureText: _obscure,
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _busy ? null : _savePassword(),
+          decoration: const InputDecoration(
+            labelText: 'Ulangi password baru',
+            prefixIcon: Icon(Icons.lock_outline),
+          ),
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: _busy ? null : _savePassword,
+          child: _busyChild('Simpan password'),
+        ),
+      ],
     );
   }
 }
