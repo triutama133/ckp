@@ -2586,8 +2586,21 @@ class ChatScreen extends HookWidget {
                       } catch (e) {
                         isListening.value = false;
                         if (context.mounted) {
+                          final msg = e.toString().replaceFirst(
+                            'Exception: ',
+                            '',
+                          );
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Error memulai voice: $e')),
+                            SnackBar(
+                              content: Text(msg),
+                              action: VoiceService.instance.needsSettings
+                                  ? SnackBarAction(
+                                      label: 'Pengaturan',
+                                      onPressed:
+                                          VoiceService.instance.openSettings,
+                                    )
+                                  : null,
+                            ),
                           );
                         }
                       }

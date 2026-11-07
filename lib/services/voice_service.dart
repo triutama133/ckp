@@ -10,10 +10,17 @@ class VoiceService {
   bool _isListening = false;
   String? _preferredLocaleId;
   String? _lastInitError;
+  bool _needsSettings = false;
 
   bool get isListening => _isListening;
   bool get isInitialized => _isInitialized;
   String? get lastInitError => _lastInitError;
+
+  /// True when iOS/Android will no longer prompt: the user must enable the
+  /// permission in the app's settings.
+  bool get needsSettings => _needsSettings;
+
+  Future<bool> openSettings() => openAppSettings();
 
   /// Initialize speech recognition
   Future<bool> initialize() async {
@@ -21,12 +28,16 @@ class VoiceService {
 
     try {
       _lastInitError = null;
+      _needsSettings = false;
       // Request microphone permission
       final micStatus = await Permission.microphone.request();
       final speechStatus = await Permission.speech.request();
       if (!micStatus.isGranted || !speechStatus.isGranted) {
-        _lastInitError =
-            'Izin mikrofon/speech belum diberikan. Buka Settings > App > Microphone & Speech Recognition.';
+        _needsSettings =
+            micStatus.isPermanentlyDenied || speechStatus.isPermanentlyDenied;
+        _lastInitError = _needsSettings
+            ? 'Izin mikrofon atau pengenalan suara dimatikan. Aktifkan di Pengaturan.'
+            : 'Izin mikrofon dan pengenalan suara diperlukan untuk input suara.';
         print('Microphone/Speech permission denied');
         return false;
       }
