@@ -367,7 +367,7 @@ class DBService {
 
     return openDatabase(
       path,
-      version: 24, // v24 adds messages.card; v23 adds accountId to goals
+      version: 25, // v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -439,6 +439,7 @@ class DBService {
             type TEXT,
             icon TEXT,
             balance REAL DEFAULT 0,
+            openingBalance REAL DEFAULT 0,
             color TEXT,
             createdAt INTEGER,
             updatedAt INTEGER,
@@ -1056,6 +1057,24 @@ class DBService {
           // Reply cards (JSON) so they survive a restart and can be shared
           try {
             await db.execute("ALTER TABLE messages ADD COLUMN card TEXT");
+          } catch (_) {}
+        }
+        if (oldVersion < 25) {
+          // Starting balance per account. Backfill so each account keeps the
+          // balance it shows today: opening = balance - (income - expense).
+          try {
+            await db.execute(
+              'ALTER TABLE accounts ADD COLUMN openingBalance REAL DEFAULT 0',
+            );
+          } catch (_) {}
+          try {
+            await db.execute('''
+              UPDATE accounts SET openingBalance = COALESCE(balance, 0) - (
+                SELECT COALESCE(SUM(CASE WHEN isIncome = 1 THEN amount ELSE -amount END), 0)
+                FROM transactions
+                WHERE transactions.accountId = accounts.id AND transactions.deletedAt IS NULL
+              )
+            ''');
           } catch (_) {}
         }
       },
@@ -2232,7 +2251,8 @@ class DBService {
           (result.first['totalIncome'] as num?)?.toDouble() ?? 0;
       final totalExpense =
           (result.first['totalExpense'] as num?)?.toDouble() ?? 0;
-      final calculatedBalance = totalIncome - totalExpense;
+      final opening = (acc['openingBalance'] as num?)?.toDouble() ?? 0;
+      final calculatedBalance = opening + totalIncome - totalExpense;
 
       final currentBalance = (acc['balance'] as num?)?.toDouble() ?? 0;
       if ((calculatedBalance - currentBalance).abs() > 0.01) {
@@ -2246,6 +2266,19 @@ class DBService {
         );
       }
     }
+  }
+
+  /// Manual "Sesuaikan Saldo": moves the balance and the starting balance by
+  /// the same amount, so the next recalculation keeps the adjustment.
+  Future<void> adjustAccountBalance(String accountId, double delta) async {
+    final db = await database;
+    final account = await getAccount(accountId);
+    if (account == null) return;
+    await db.rawUpdate(
+      'UPDATE accounts SET openingBalance = COALESCE(openingBalance, 0) + ? WHERE id = ?',
+      [delta, accountId],
+    );
+    await updateAccountBalance(accountId, account.balance + delta);
   }
 
   Future<void> updateAccountBalance(String accountId, double newBalance) async {

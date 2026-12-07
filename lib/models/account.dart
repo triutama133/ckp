@@ -5,6 +5,11 @@ class Account {
   final String type; // 'bank'|'cash'|'ewallet'|'credit_card'|'virtual'
   final String? icon; // icon name or emoji
   final double balance;
+
+  /// What the account held before any recorded transaction, plus manual
+  /// adjustments. The balance is always opening + income - expense, so
+  /// recalculating never wipes it.
+  final double openingBalance;
   final String? color; // hex color
   final DateTime createdAt;
   final DateTime? deletedAt;
@@ -17,6 +22,7 @@ class Account {
     required this.type,
     this.icon,
     this.balance = 0.0,
+    this.openingBalance = 0.0,
     this.color,
     required this.createdAt,
     this.deletedAt,
@@ -31,6 +37,7 @@ class Account {
       'type': type,
       'icon': icon,
       'balance': balance,
+      'openingBalance': openingBalance,
       'color': color,
       'createdAt': createdAt.millisecondsSinceEpoch,
       'deletedAt': deletedAt?.millisecondsSinceEpoch,
@@ -46,6 +53,7 @@ class Account {
       type: m['type'] as String,
       icon: m['icon'] as String?,
       balance: (m['balance'] as num?)?.toDouble() ?? 0.0,
+      openingBalance: (m['openingBalance'] as num?)?.toDouble() ?? 0.0,
       color: m['color'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(m['createdAt'] as int),
       deletedAt: m['deletedAt'] != null
@@ -62,6 +70,7 @@ class Account {
     String? type,
     String? icon,
     double? balance,
+    double? openingBalance,
     String? color,
     DateTime? createdAt,
     DateTime? deletedAt,
@@ -74,6 +83,7 @@ class Account {
       type: type ?? this.type,
       icon: icon ?? this.icon,
       balance: balance ?? this.balance,
+      openingBalance: openingBalance ?? this.openingBalance,
       color: color ?? this.color,
       createdAt: createdAt ?? this.createdAt,
       deletedAt: deletedAt ?? this.deletedAt,

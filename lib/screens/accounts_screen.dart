@@ -540,6 +540,11 @@ class AccountsScreen extends HookWidget {
           type: selectedType,
           icon: selectedIcon,
           balance: balance,
+          // New account: what you type is its starting balance. Editing: the
+          // change moves the starting balance too, so it survives recalculation.
+          openingBalance: account == null
+              ? balance
+              : account.openingBalance + (balance - account.balance),
           color: selectedColor,
           createdAt: account?.createdAt ?? DateTime.now(),
           scope: selectedScope == 'group' ? 'group' : 'personal',
@@ -650,7 +655,10 @@ class AccountsScreen extends HookWidget {
             ? account.balance + amount
             : account.balance - amount;
 
-        await DBService.instance.updateAccountBalance(account.id, newBalance);
+        await DBService.instance.adjustAccountBalance(
+          account.id,
+          newBalance - account.balance,
+        );
         RealtimeSyncService.instance.notifyLocalChange(
           table: 'accounts',
           id: account.id,

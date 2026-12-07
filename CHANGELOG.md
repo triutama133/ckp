@@ -205,3 +205,8 @@ All remaining issues are stylistic/informational:
 - [ ] Add context-aware BuildContext handling
 - [ ] Update to RadioGroup when targeting Flutter 3.32+
 - [ ] Handle all `use_build_context_synchronously` warnings with mounted checks
+
+### 💰 Account balances keep their starting balance
+- Fixed: "Saldo Awal" and "Sesuaikan Saldo" could be wiped. The app recalculates every account balance from its transactions each time it opens (and after editing an amount), and that ignored what you typed as the starting balance or adjusted by hand. Each account now stores its starting balance and the balance is always starting balance + income - expense.
+- Local database version 25 adds `accounts.openingBalance`. On upgrade each account is backfilled so it shows the same balance as before. For a group account, the starting balance is kept on the phone that set it (it is not uploaded yet), so another member's phone may still recalculate it without that amount.
+
