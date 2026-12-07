@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
@@ -9,7 +10,6 @@ import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class DashboardScreen extends HookWidget {
   /// Bumped by HomeScreen when the tab is re-entered: data refreshes in place
@@ -45,13 +45,12 @@ class DashboardScreen extends HookWidget {
       try {
         final gs = await DBService.instance.getGroups();
         groups.value = gs;
-        final prefs = await SharedPreferences.getInstance();
-        final savedId = prefs.getString('selectedGroupId');
+        final savedId = ActiveSpace.instance.groupId.value;
         if (savedId != null && gs.any((g) => g.id == savedId)) {
           selectedGroupId.value = savedId;
         } else {
           selectedGroupId.value = null;
-          await prefs.remove('selectedGroupId');
+          if (savedId != null) await ActiveSpace.instance.select(null);
         }
       } catch (e) {
         // Silent fail
@@ -194,6 +193,16 @@ class DashboardScreen extends HookWidget {
         // Silent fail
       }
     }
+
+    // Follow the shared "Dicatat ke" choice made on any tab.
+    useEffect(() {
+      void follow() {
+        selectedGroupId.value = ActiveSpace.instance.groupId.value;
+      }
+
+      ActiveSpace.instance.groupId.addListener(follow);
+      return () => ActiveSpace.instance.groupId.removeListener(follow);
+    }, const []);
 
     useEffect(
       () {
@@ -732,7 +741,7 @@ class DashboardScreen extends HookWidget {
     // Total portfolio = cash balance (net from transactions) + savings + investments + gold value
     final totalPortfolio = cashBalance + saving + investment + totalGoldValue;
 
-    String scopeLabel = 'Personal';
+    String scopeLabel = 'Pribadi';
     if (selectedGroupId.value != null) {
       String? groupName;
       for (final g in groups.value) {
@@ -987,7 +996,7 @@ class DashboardScreen extends HookWidget {
     String Function() rangeLabel,
     Function() loadStats,
   ) {
-    String scopeName = 'Personal';
+    String scopeName = 'Pribadi';
     for (final g in groups.value) {
       if (g.id == selectedGroupId.value) scopeName = g.name;
     }
@@ -1002,7 +1011,7 @@ class DashboardScreen extends HookWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.person_outline),
-                title: const Text('Personal'),
+                title: const Text('Pribadi'),
                 trailing: selectedGroupId.value == null
                     ? const Icon(Icons.check)
                     : null,
@@ -1026,12 +1035,7 @@ class DashboardScreen extends HookWidget {
       if (picked == null) return;
       final v = picked.isEmpty ? null : picked;
       selectedGroupId.value = v;
-      final prefs = await SharedPreferences.getInstance();
-      if (v == null) {
-        await prefs.remove('selectedGroupId');
-      } else {
-        await prefs.setString('selectedGroupId', v);
-      }
+      await ActiveSpace.instance.select(v);
       await loadStats();
     }
 

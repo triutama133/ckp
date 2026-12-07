@@ -17,11 +17,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/voice_service.dart';
 import 'package:catatan_keuangan_pintar/services/ocr_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
 import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
@@ -65,8 +67,6 @@ class ChatScreen extends HookWidget {
         ? null
         : cardCache.value.putIfAbsent(m.id, () => decodeCard(m.card));
     final batchCard = useRef<BatchCardData?>(null);
-
-    const prefKeySelectedGroup = 'selectedGroupId';
 
     // Helper: check if same day
     bool _isSameDay(DateTime a, DateTime b) {
@@ -356,9 +356,7 @@ class ChatScreen extends HookWidget {
           scope: scope,
           groupId: selectedGroupId.value,
         );
-        await DBService.instance.insertTransaction(assetTx);
-        // Auto-sync to cloud
-        AutoSyncService.instance.syncTransaction(assetTx);
+        await TransactionRecorder.record(assetTx);
 
         final cashTx = TransactionModel(
           id: uuid.v4(),
@@ -375,9 +373,7 @@ class ChatScreen extends HookWidget {
           scope: scope,
           groupId: selectedGroupId.value,
         );
-        await DBService.instance.insertTransaction(cashTx);
-        // Auto-sync to cloud
-        AutoSyncService.instance.syncTransaction(cashTx);
+        await TransactionRecorder.record(cashTx);
         return [assetTx, cashTx];
       } else {
         final tx = TransactionModel(
@@ -391,12 +387,14 @@ class ChatScreen extends HookWidget {
           createdAt: timestamp,
           isIncome: parsedPart.isIncome,
           type: parsedPart.type,
+          // The account ("pakai BCA") and goal the parser found must be kept,
+          // or the entry would not move that balance like manual entry does.
+          accountId: parsedPart.accountId,
+          goalId: parsedPart.goalId,
           scope: scope,
           groupId: selectedGroupId.value,
         );
-        await DBService.instance.insertTransaction(tx);
-        // Auto-sync to cloud
-        AutoSyncService.instance.syncTransaction(tx);
+        await TransactionRecorder.record(tx);
         return [tx];
       }
     }
@@ -1883,8 +1881,7 @@ class ChatScreen extends HookWidget {
     // Initialize
     useEffect(() {
       Future<void> init() async {
-        final prefs = await SharedPreferences.getInstance();
-        final savedGroupId = prefs.getString(prefKeySelectedGroup);
+        final savedGroupId = ActiveSpace.instance.groupId.value;
 
         final gs = await DBService.instance.getGroups();
         groupsState.value = gs;
@@ -1909,6 +1906,24 @@ class ChatScreen extends HookWidget {
         autoConfirmTimer.value?.cancel();
       };
     }, []);
+
+    // Follow the shared "Dicatat ke" choice when it is changed on another tab.
+    // Taps in this screen set selectedGroupId first, so they land here as a
+    // no-op and are handled by their own handlers.
+    useEffect(() {
+      Future<void> follow() async {
+        final id = ActiveSpace.instance.groupId.value;
+        if (id == selectedGroupId.value) return;
+        selectedGroupId.value = id;
+        setMessages(await DBService.instance.getMessagesForGroup(id));
+        await subscribeRealtime(id);
+        await catchUpMessages();
+      }
+
+      void onChanged() => unawaited(follow());
+      ActiveSpace.instance.groupId.addListener(onChanged);
+      return () => ActiveSpace.instance.groupId.removeListener(onChanged);
+    }, const []);
 
     // A pending question belongs to the chat it was asked in.
     useEffect(() {
@@ -2018,8 +2033,7 @@ class ChatScreen extends HookWidget {
                   final gs2 = await DBService.instance.getGroups();
                   groupsState.value = gs2;
                   selectedGroupId.value = null;
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.remove(prefKeySelectedGroup);
+                  await ActiveSpace.instance.select(null);
                   final list = await DBService.instance.getMessagesForGroup(
                     null,
                   );
@@ -2114,9 +2128,7 @@ class ChatScreen extends HookWidget {
                               groupsState.value = gs2;
                               selectedGroupId.value = id;
 
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              await prefs.setString(prefKeySelectedGroup, id);
+                              await ActiveSpace.instance.select(id);
 
                               final list2 = await DBService.instance
                                   .getMessagesForGroup(id);
@@ -2154,12 +2166,11 @@ class ChatScreen extends HookWidget {
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: const Text('Personal'),
+                  label: const Text('Pribadi'),
                   selected: selectedGroupId.value == null,
                   onSelected: (_) async {
                     selectedGroupId.value = null;
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.remove(prefKeySelectedGroup);
+                    await ActiveSpace.instance.select(null);
 
                     final list = await DBService.instance.getMessagesForGroup(
                       null,
@@ -2269,9 +2280,7 @@ class ChatScreen extends HookWidget {
                             groupsState.value = gs2;
                             if (selectedGroupId.value == g.id) {
                               selectedGroupId.value = null;
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              await prefs.remove(prefKeySelectedGroup);
+                              await ActiveSpace.instance.select(null);
                               final list = await DBService.instance
                                   .getMessagesForGroup(null);
                               setMessages(list);
@@ -2306,9 +2315,7 @@ class ChatScreen extends HookWidget {
 
                             if (selectedGroupId.value == g.id) {
                               selectedGroupId.value = null;
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              await prefs.remove(prefKeySelectedGroup);
+                              await ActiveSpace.instance.select(null);
                               final list = await DBService.instance
                                   .getMessagesForGroup(null);
                               setMessages(list);
@@ -2322,8 +2329,7 @@ class ChatScreen extends HookWidget {
                         selected: selectedGroupId.value == g.id,
                         onSelected: (_) async {
                           selectedGroupId.value = g.id;
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString(prefKeySelectedGroup, g.id);
+                          await ActiveSpace.instance.select(g.id);
 
                           final list = await DBService.instance
                               .getMessagesForGroup(g.id);
@@ -2956,7 +2962,9 @@ class ChatScreen extends HookWidget {
                       decoration: InputDecoration(
                         hintText: isListening.value
                             ? 'Mendengarkan…'
-                            : 'Contoh: makan siang 35rb',
+                            : selectedGroupId.value == null
+                            ? 'Contoh: makan siang 35rb'
+                            : 'Catat ke ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'grup'}: makan siang 35rb',
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.symmetric(vertical: 10),
                       ),

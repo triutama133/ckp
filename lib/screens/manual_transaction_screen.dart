@@ -6,11 +6,12 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
-import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 class ManualTransactionScreen extends HookWidget {
@@ -62,15 +63,25 @@ class ManualTransactionScreen extends HookWidget {
     Future<void> loadGroupsAndSyncSelection() async {
       final gs = await DBService.instance.getGroups();
       groups.value = gs;
-      final prefs = await SharedPreferences.getInstance();
-      final saved = selectedGroupId.value ?? prefs.getString('selectedGroupId');
+      final saved = ActiveSpace.instance.groupId.value;
       if (saved != null && gs.any((g) => g.id == saved)) {
         selectedGroupId.value = saved;
       } else {
         selectedGroupId.value = null;
-        await prefs.remove('selectedGroupId');
+        if (saved != null) await ActiveSpace.instance.select(null);
       }
     }
+
+    // Follow the shared "Dicatat ke" choice, so a switch made on the
+    // dashboard or in chat is already here when this tab is opened.
+    useEffect(() {
+      void follow() {
+        selectedGroupId.value = ActiveSpace.instance.groupId.value;
+      }
+
+      ActiveSpace.instance.groupId.addListener(follow);
+      return () => ActiveSpace.instance.groupId.removeListener(follow);
+    }, const []);
 
     Future<void> loadCategoriesForScope(String? groupId) async {
       List<Category> rows;
@@ -368,23 +379,7 @@ class ManualTransactionScreen extends HookWidget {
               groupId: selectedGroupId.value,
             );
 
-            await DBService.instance.insertTransaction(tx);
-
-            if (persistedAccountId != null) {
-              final acc = await DBService.instance.getAccount(
-                persistedAccountId,
-              );
-              if (acc != null) {
-                await DBService.instance.updateAccountBalance(
-                  acc.id,
-                  acc.balance - amount,
-                );
-              }
-            }
-
-            try {
-              await AutoSyncService.instance.syncTransaction(tx);
-            } catch (_) {}
+            await TransactionRecorder.record(tx);
           }
 
           if (!context.mounted) return;
@@ -548,28 +543,10 @@ class ManualTransactionScreen extends HookWidget {
         );
 
         try {
-          await DBService.instance.insertTransaction(transferOut);
-          await DBService.instance.insertTransaction(transferIn);
-
-          // Update account balances
-          if (!fromIsVirtual) {
-            await DBService.instance.updateAccountBalance(
-              selectedAccount.value!,
-              fromAcc.balance - amount,
-            );
-          }
-          if (!toIsVirtual) {
-            await DBService.instance.updateAccountBalance(
-              selectedToAccount.value!,
-              toAcc.balance + amount,
-            );
-          }
-
-          // Auto-sync to cloud
-          try {
-            await AutoSyncService.instance.syncTransaction(transferOut);
-            await AutoSyncService.instance.syncTransaction(transferIn);
-          } catch (_) {}
+          // Out leg is an expense and the in leg is income, so recording both
+          // moves the two account balances by itself.
+          await TransactionRecorder.record(transferOut);
+          await TransactionRecorder.record(transferIn);
 
           if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -647,9 +624,15 @@ class ManualTransactionScreen extends HookWidget {
       bool actualIsIncome = transactionType.value == 'income';
 
       if (actualGoalId != null) {
-        // Goal transaction: always use income/expense type (not 'saving')
-        actualType = transactionType.value == 'income' ? 'income' : 'expense';
-        actualIsIncome = transactionType.value == 'income';
+        // Goal transaction: always use income/expense type (not 'saving').
+        // Tabungan and Investasi put money into the goal, so they count as a
+        // deposit; only a Pengeluaran takes money out of it.
+        final isDeposit =
+            transactionType.value == 'income' ||
+            transactionType.value == 'saving' ||
+            transactionType.value == 'investment';
+        actualType = isDeposit ? 'income' : 'expense';
+        actualIsIncome = isDeposit;
       }
 
       final tx = TransactionModel(
@@ -669,74 +652,9 @@ class ManualTransactionScreen extends HookWidget {
       );
 
       try {
-        debugPrint('📝 [ManualTx] Inserting transaction to DB...');
-        await DBService.instance.insertTransaction(tx);
-        debugPrint('✅ [ManualTx] Transaction inserted successfully');
-
-        // Update account balance for regular accounts (non-goal)
-        // CRITICAL: Skip if goal selected - goal sync will handle account update
-        if (actualAccountId != null &&
-            actualGoalId == null &&
-            !actualAccountId.startsWith('saving_')) {
-          try {
-            debugPrint(
-              '💰 [ManualTx] Updating account balance for: $actualAccountId',
-            );
-            final acc = await DBService.instance.getAccount(actualAccountId);
-            if (acc != null) {
-              final delta = transactionType.value == 'income'
-                  ? amount
-                  : -amount;
-              await DBService.instance.updateAccountBalance(
-                acc.id,
-                acc.balance + delta,
-              );
-              debugPrint('✅ [ManualTx] Account balance updated');
-            }
-          } catch (e) {
-            debugPrint('❌ [ManualTx] Account balance update error: $e');
-          }
-        }
-
-        // For savings account (goal), update goal progress AND linked account
-        if (actualGoalId != null) {
-          try {
-            debugPrint(
-              '🎯 [ManualTx] Updating goal progress for: $actualGoalId',
-            );
-            final goal = await DBService.instance.getGoal(actualGoalId);
-            if (goal != null) {
-              final goalDelta = transactionType.value == 'income'
-                  ? amount
-                  : -amount;
-              // Use DBService method so realtime/group publish + notification stays consistent.
-              await DBService.instance.updateGoalProgress(goal.id, goalDelta);
-              debugPrint('✅ [ManualTx] Goal progress updated');
-            }
-          } catch (e) {
-            debugPrint('❌ [ManualTx] Goal progress update error: $e');
-          }
-        }
-
-        // Auto-sync to cloud (with timeout to prevent hang)
-        try {
-          debugPrint(
-            '🔄 [ManualTx] Starting auto-sync for groupId: ${selectedGroupId.value}',
-          );
-          await AutoSyncService.instance
-              .syncTransaction(tx)
-              .timeout(
-                const Duration(seconds: 5),
-                onTimeout: () {
-                  debugPrint(
-                    '⚠️ [ManualTx] Auto-sync timeout, continuing anyway',
-                  );
-                },
-              );
-          debugPrint('✅ [ManualTx] Auto-sync completed');
-        } catch (e) {
-          debugPrint('❌ [ManualTx] Auto-sync error: $e');
-        }
+        // One shared routine keeps the account balance and goal progress in
+        // step, the same as an entry typed in chat.
+        await TransactionRecorder.record(tx);
 
         if (!context.mounted) return;
         debugPrint(
@@ -1035,34 +953,11 @@ class ManualTransactionScreen extends HookWidget {
                     const SizedBox(height: 12),
                     Showcase(
                       key: walletFilterShowcaseKey,
-                      title: 'Filter Dompet',
+                      title: 'Dicatat ke',
                       description:
-                          'Pilih konteks Personal atau Grup sebelum input transaksi agar data masuk ke dompet yang tepat.',
-                      child: _SectionCard(
-                        child: DropdownButtonFormField<String?>(
-                          value: selectedGroupId.value,
-                          decoration: _fieldDecoration(
-                            context,
-                            label: 'Ruang Catatan',
-                            prefix: const Icon(
-                              Icons.group_work_outlined,
-                              size: 18,
-                            ),
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Personal'),
-                            ),
-                            ...groups.value.map(
-                              (g) => DropdownMenuItem(
-                                value: g.id,
-                                child: Text(g.name),
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) => selectedGroupId.value = v,
-                        ),
+                          'Pilih Pribadi atau grup sebelum mencatat, supaya transaksi masuk ke tempat yang tepat. Pilihan ini sama di semua tab.',
+                      child: const _SectionCard(
+                        child: SpaceSwitcher(showWhenAlone: true),
                       ),
                     ),
                     const SizedBox(height: 12),

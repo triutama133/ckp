@@ -18,6 +18,12 @@
 - Voice: what you said now appears as your message, so the group sees it too.
 - Realtime delivery of messages needs `messages` in the Supabase realtime publication (see SECURITY.md/DATABASE.md notes).
 
+### 🧭 One place to record, one way to save
+- "Dicatat ke: Pribadi / grup" is now one choice shared by Dashboard, Chat, Manual and Gold. Before, each tab kept its own and read it only at startup, so an entry could land in Pribadi while you were looking at the group dashboard, and the other member never saw it. Manual shows it as chips (no more "Ruang Catatan" dropdown); the chat input says "Catat ke <grup>: ..." while a group is selected. "Personal" is now "Pribadi" everywhere.
+- Chat and Manual now save through the same routine. Chat entries used to ignore the account ("pakai BCA") and goal the app had understood, so they never moved that account's balance or goal progress; now they do, exactly like Manual.
+- Fixed: Manual with **Tabungan** or **Investasi** plus a target was saved as a withdrawal, so the target went down. It is now a deposit; only Pengeluaran takes money out.
+- Tests: the saved-card test no longer depends on today's date being near the fixed one it uses.
+
 ### 🔑 Forgot password uses a code
 - Lupa password now emails a 6-digit code; the user types it in the app, then chooses a new password. No link to click. Also used by Settings → Reset password.
 - Needs a one-time Supabase change: the "Reset Password" email template must contain `{{ .Token }}` (see docs/SUPABASE_RESET_PASSWORD_CONFIG.md).

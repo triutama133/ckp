@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'package:showcaseview/showcaseview.dart';
 
@@ -50,15 +50,24 @@ class GoldSavingsScreen extends HookWidget {
     Future<void> loadGroupsAndSyncSelection() async {
       final gs = await DBService.instance.getGroups();
       groups.value = gs;
-      final prefs = await SharedPreferences.getInstance();
-      final saved = selectedGroupId.value ?? prefs.getString('selectedGroupId');
+      final saved = ActiveSpace.instance.groupId.value;
       if (saved != null && gs.any((g) => g.id == saved)) {
         selectedGroupId.value = saved;
       } else {
         selectedGroupId.value = null;
-        await prefs.remove('selectedGroupId');
+        if (saved != null) await ActiveSpace.instance.select(null);
       }
     }
+
+    // Follow the shared "Dicatat ke" choice made on any tab.
+    useEffect(() {
+      void follow() {
+        selectedGroupId.value = ActiveSpace.instance.groupId.value;
+      }
+
+      ActiveSpace.instance.groupId.addListener(follow);
+      return () => ActiveSpace.instance.groupId.removeListener(follow);
+    }, const []);
 
     useEffect(() {
       Future<void> init() async {
@@ -720,7 +729,7 @@ class GoldSavingsScreen extends HookWidget {
       builder: (showcaseContext) {
         goldShowcaseContext.value = showcaseContext;
         String goldScopeLabel() {
-          if (selectedGroupId.value == null) return 'Personal';
+          if (selectedGroupId.value == null) return 'Pribadi';
           for (final g in groups.value) {
             if (g.id == selectedGroupId.value) return g.name;
           }
@@ -737,7 +746,7 @@ class GoldSavingsScreen extends HookWidget {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.person_outline),
-                    title: const Text('Personal'),
+                    title: const Text('Pribadi'),
                     trailing: selectedGroupId.value == null
                         ? const Icon(Icons.check)
                         : null,
@@ -761,12 +770,7 @@ class GoldSavingsScreen extends HookWidget {
           if (picked == null) return;
           final v = picked.isEmpty ? null : picked;
           selectedGroupId.value = v;
-          final prefs = await SharedPreferences.getInstance();
-          if (v == null) {
-            await prefs.remove('selectedGroupId');
-          } else {
-            await prefs.setString('selectedGroupId', v);
-          }
+          await ActiveSpace.instance.select(v);
         }
 
         Future<void> showGoldActions() async {

@@ -18,6 +18,7 @@ import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -142,6 +143,9 @@ Future<void> main() async {
         } catch (e) {
           AppLogger.info('⚠️  Balance recalc failed (non-critical): $e');
         }
+
+        // Every tab starts on the same "Dicatat ke" choice.
+        await ActiveSpace.instance.load();
 
         AppLogger.info('✅ App initialization complete!');
       } catch (e, stackTrace) {

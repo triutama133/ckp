@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
 import 'package:catatan_keuangan_pintar/models/transaction.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
@@ -20,6 +21,10 @@ TransactionModel _tx([String id = 't1']) => TransactionModel(
 );
 
 void main() {
+  // The card prints older dates in Indonesian, so the test must not depend on
+  // today's date being close to the fixed one below.
+  setUpAll(() => initializeDateFormatting('id'));
+
   test('saved card keeps its transaction and footer', () {
     final json = encodeCard(SavedCardData(tx: _tx(), footer: 'Bulan ini'));
     final back = decodeCard(json) as SavedCardData;
