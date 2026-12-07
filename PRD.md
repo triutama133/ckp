@@ -37,7 +37,7 @@ Priority: **P0** = must work for release, **P1** = important, **P2** = nice to h
 ### 4.1 Authentication (P0)
 - Email/password sign-up with email confirmation, sign-in, resend confirmation.
 - Google sign-in.
-- Forgot/reset password via email and deep link `ckp://reset-password?token=`.
+- Forgot/reset password with a 6-digit code sent by email (typed in the app; no link).
 - Sign-out pushes pending changes, then wipes local data.
 - *Gap:* "Delete account" currently only signs out. A server-side deletion function is still required (app store requirement).
 

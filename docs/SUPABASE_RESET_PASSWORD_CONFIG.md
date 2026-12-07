@@ -69,4 +69,4 @@ Brevo or SendGrid (all have free tiers), and verify your sender domain.
   `test/services/auth_errors_test.dart`
 
 The older link screen (`reset_password_screen.dart`, `/reset-password` route and
-the `ckp://` handler in `main.dart`) is no longer used by this flow.
+the `ckp://` handler in `main.dart`) was unused by this flow and has been removed.

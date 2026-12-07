@@ -5,7 +5,6 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/screens/login_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/register_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/forgot_password_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/reset_password_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/home_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
@@ -51,15 +50,6 @@ class AppRouter {
         builder: (context, state) =>
             ForgotPasswordScreen(initialEmail: state.extra as String?),
       ),
-      GoRoute(
-        path: '/reset-password',
-        name: 'reset-password',
-        builder: (context, state) {
-          final token = state.uri.queryParameters['token'] ?? '';
-          return ResetPasswordScreen(token: token);
-        },
-      ),
-
       // Main App Routes
       GoRoute(
         path: '/home',
@@ -181,8 +171,7 @@ class AppRouter {
       final isAuthRoute =
           location == '/login' ||
           location == '/register' ||
-          location == '/forgot-password' ||
-          location == '/reset-password';
+          location == '/forgot-password';
 
       // Keep splash accessible while app decides initial state.
       if (location == '/') return null;

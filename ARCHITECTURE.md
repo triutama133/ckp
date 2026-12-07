@@ -85,7 +85,7 @@ Catatan Keuangan Pintar (CKP) is a Flutter personal and group finance app. Data 
 7. `PushService` (non-fatal), `SmartNotificationService`, `AutoSyncService`, `RealtimeSyncService` (non-fatal).
 8. `DBService.recalculateAccountBalances()` to repair drift.
 9. `runApp(ProviderScope(MyApp))`. If any step threw, `MyApp` renders an "App Initialization Failed" screen with the error text.
-10. `MyApp` listens for deep links `ckp://reset-password?token=…` and, only if `ENABLE_CLIENT_REALTIME_WORKER=true`, invokes the `realtime-outbox-worker` function every 2 minutes.
+10. `MyApp`, only if `ENABLE_CLIENT_REALTIME_WORKER=true`, invokes the `realtime-outbox-worker` function every 2 minutes.
 
 Routing: `/` (splash) decides between `/home` and `/login`. The router `redirect` sends unauthenticated users to `/login` and authenticated users away from auth routes.
 

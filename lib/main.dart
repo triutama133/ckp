@@ -8,7 +8,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'dart:ui' as ui;
 import 'dart:async';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:app_links/app_links.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
 import 'package:catatan_keuangan_pintar/core/routing/app_router.dart';
@@ -182,13 +181,9 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  late AppLinks _appLinks;
-  StreamSubscription<Uri>? _deepLinkSubscription;
-
   @override
   void initState() {
     super.initState();
-    _initDeepLinkListener();
     var workerFlag = '';
     try {
       workerFlag = dotenv.env['ENABLE_CLIENT_REALTIME_WORKER'] ?? '';
@@ -202,31 +197,6 @@ class _MyAppState extends State<MyApp> {
       AppLogger.info(
         'ℹ️ Client realtime worker trigger disabled (ENABLE_CLIENT_REALTIME_WORKER != true)',
       );
-    }
-  }
-
-  void _initDeepLinkListener() {
-    _appLinks = AppLinks();
-    _deepLinkSubscription = _appLinks.uriLinkStream.listen(
-      (uri) {
-        _handleDeepLink(uri);
-      },
-      onError: (err) {
-        AppLogger.info('❌ Deep link error: $err');
-      },
-    );
-  }
-
-  void _handleDeepLink(Uri uri) {
-    AppLogger.info('🔗 Deep link received: $uri');
-
-    if (uri.scheme == 'ckp') {
-      if (uri.path == '/reset-password') {
-        final token = uri.queryParameters['token'];
-        if (token != null && token.isNotEmpty) {
-          context.go('/reset-password?token=$token');
-        }
-      }
     }
   }
 
@@ -290,12 +260,6 @@ class _MyAppState extends State<MyApp> {
         AppLogger.info('❌ [$timestamp] Realtime worker error: $e');
       }
     }
-  }
-
-  @override
-  void dispose() {
-    _deepLinkSubscription?.cancel();
-    super.dispose();
   }
 
   @override

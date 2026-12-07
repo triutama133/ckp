@@ -65,8 +65,7 @@ Service inti:
 4. enable `GroupService` remote mode (`supabase`).
 5. `Firebase.initializeApp()`.
 6. inisialisasi `PushService`, `SmartNotificationService`, `AutoSyncService`, `RealtimeSyncService`.
-7. deep link listener (`ckp://reset-password?...`).
-8. periodic invoke Edge Function `realtime-outbox-worker`.
+7. periodic invoke Edge Function `realtime-outbox-worker`.
 
 ## 5. Data Consistency Strategy
 

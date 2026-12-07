@@ -2,6 +2,9 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🧹 Clean-up
+- Removed the old `ckp://reset-password` link handler and its screen. Password reset only uses the emailed 6-digit code, so that link could never be reached.
+
 ### 🎨 UI/UX
 - Dashboard, History, Chat, Lainnya, Accounts, Goals, Gold, Group settings, Categories, Settings, Notifications, Sync, Pending changes and Accept invite share one look: tonal cards, filter pills with bottom sheets, skeleton loading and empty states with a next step. Works in light and dark.
 - History groups transactions by day with daily totals; swipe to delete.
