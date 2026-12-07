@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🔧 Invite button fixed (1.0.17)
+- "Undang" / "Buat Invite" did nothing: the cloud rejected the invite because the app used the wrong column names, and the error was swallowed. It now saves the invite, then opens the phone's share sheet with a link plus the code. If it fails, you see why.
+- "Daftar Invite" now lists invites you created on this phone, and its share button uses the same share sheet.
+
 ### 🔐 Group reset and invite links (1.0.16)
 - Only a group's owner or admin can reset the group wallet. Members now see a short explanation instead of the reset dialog.
 - The server decides: the `group_reset` function checks the role first, and the phone no longer has a back-door that edits group tables directly. Deploy it with `supabase functions deploy group_reset`.

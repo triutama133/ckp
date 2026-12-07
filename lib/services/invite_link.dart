@@ -32,3 +32,14 @@ class PendingInvite {
     return t;
   }
 }
+
+/// The message people receive: a link that opens the app, and the code to
+/// type by hand if the link does not open it.
+String inviteMessage(String token, {String? groupName}) {
+  final where = (groupName == null || groupName.trim().isEmpty)
+      ? 'grup keuangan'
+      : 'grup "${groupName.trim()}"';
+  return 'Kamu diundang ke $where di Catatan Keuangan Pintar.\n'
+      'Buka link ini di HP yang sudah terpasang aplikasinya: ${inviteLinkFor(token)}\n\n'
+      'Atau buka Gabung grup dan tempel kode ini: $token';
+}

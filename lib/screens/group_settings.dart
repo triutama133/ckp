@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/invite_link.dart';
@@ -107,14 +108,42 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   Future<void> _createInvite() async {
-    final invite = await GroupService.instance.generateInvite(
-      widget.groupId,
-      widget.currentUserId,
-    );
-    await Clipboard.setData(ClipboardData(text: invite.token));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Invite token disalin: ${invite.token}')),
-    );
+    try {
+      final invite = await GroupService.instance.generateInvite(
+        widget.groupId,
+        widget.currentUserId,
+      );
+      await Clipboard.setData(ClipboardData(text: invite.token));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Undangan dibuat. Pilih cara mengirim.')),
+      );
+      await _shareInvite(invite.token);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Undangan belum bisa dibuat. Cek internet lalu coba lagi.\n$e',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Opens the phone's share sheet with the invite link and code.
+  Future<void> _shareInvite(String token) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: inviteMessage(token), subject: 'Undangan grup'),
+      );
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: inviteMessage(token)));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pesan undangan disalin ke clipboard')),
+      );
+    }
   }
 
   Future<void> _inviteByEmail() async {
@@ -252,15 +281,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                     IconButton(
                       icon: const Icon(Icons.share),
                       onPressed: () async {
-                        final deep = inviteLinkFor(i.token);
-                        final text =
-                            'Kamu diundang ke grup keuangan. Buka link ini di HP yang sudah terpasang aplikasinya: $deep\n\nAtau tempel kode ini di Gabung grup: ${i.token}';
-                        await Clipboard.setData(ClipboardData(text: text));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Link invite disalin ke clipboard'),
-                          ),
-                        );
+                        await _shareInvite(i.token);
                       },
                     ),
                     IconButton(

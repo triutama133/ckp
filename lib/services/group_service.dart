@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
@@ -332,34 +333,43 @@ class GroupService {
       if (provider == 'supabase') {
         try {
           final client = Supabase.instance.client;
-          final data = await client
-              .from('group_invites')
-              .insert({
-                'id': id,
-                'groupId': groupId,
-                'token': token,
-                'createdBy': createdBy,
-                'createdAt': now.toUtc().toIso8601String(),
-                'expiresAt': expires.toUtc().toIso8601String(),
-              })
-              .select()
-              .single();
+          final row = {
+            'id': id,
+            'group_id': groupId,
+            'token': token,
+            'created_by': createdBy,
+            'created_at': now.toUtc().toIso8601String(),
+            'expires_at': expires.toUtc().toIso8601String(),
+          };
+          try {
+            await client.from('group_invites').insert(row);
+          } on PostgrestException catch (e) {
+            // The group may not be in the cloud yet (foreign key): sync once
+            // and try again.
+            if (e.code != '23503') rethrow;
+            await SyncService.instance.syncAll();
+            await client.from('group_invites').insert(row);
+          }
 
-          return GroupInvite.fromMap({
-            'id': data['id'],
-            'groupId': data['groupId'],
-            'token': data['token'],
-            'createdBy': data['createdBy'],
-            'createdAt': DateTime.parse(
-              data['createdAt'],
-            ).millisecondsSinceEpoch,
-            'expiresAt': data['expiresAt'] != null
-                ? DateTime.parse(data['expiresAt']).millisecondsSinceEpoch
-                : null,
-            'usedAt': data['usedAt'] != null
-                ? DateTime.parse(data['usedAt']).millisecondsSinceEpoch
-                : null,
-          });
+          final invite = GroupInvite(
+            id: id,
+            groupId: groupId,
+            token: token,
+            createdBy: createdBy,
+            createdAt: now,
+            expiresAt: expires,
+          );
+          // Keep a copy on this phone so "Daftar Invite" can list it. Written
+          // directly (not through insertGroupInvite) so members get no push.
+          try {
+            final db = await DBService.instance.database;
+            await db.insert('group_invites', {
+              ...invite.toMap(),
+              'updatedAt': now.millisecondsSinceEpoch,
+              'version': 1,
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          } catch (_) {}
+          return invite;
         } catch (e) {
           throw Exception('Gagal membuat invite: $e');
         }

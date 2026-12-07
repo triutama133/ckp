@@ -24,4 +24,12 @@ void main() {
     expect(PendingInvite.take(), 't9');
     expect(PendingInvite.take(), isNull);
   });
+
+  test('the shared message carries the link and the typed code', () {
+    final msg = inviteMessage('t_abc', groupName: 'Keluarga');
+    expect(msg, contains('ckp://invite?token=t_abc'));
+    expect(msg, contains('t_abc'));
+    expect(msg, contains('"Keluarga"'));
+    expect(inviteMessage('t_abc'), contains('grup keuangan'));
+  });
 }
