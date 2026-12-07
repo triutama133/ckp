@@ -28,7 +28,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.example.ckpTemp.invite</string>
+			<string>com.hanumapp.ckp.invite</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ckp</string>

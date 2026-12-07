@@ -1,4 +1,4 @@
-package com.example.ckp_temp
+package com.hanumapp.ckp
 
 import android.content.Context
 import io.flutter.embedding.engine.plugins.FlutterPlugin

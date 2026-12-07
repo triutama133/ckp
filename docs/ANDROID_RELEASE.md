@@ -1,7 +1,8 @@
-# Android release (APK)
+# Android release (APK / Play Store)
 
-Direct-install APK, not for the Play Store: the app ID is still
-`com.example.ckp_temp`, which Google Play rejects.
+Permanent application ID: `com.hanumapp.ckp`.
+
+> **Firebase & Google Sign-In note:** Before building a release APK/AAB or iOS archive for `com.hanumapp.ckp`, register `com.hanumapp.ckp` in Firebase Console (project `smart-finance-tracker-9cbb7`) for both Android and iOS, add your upload keystore SHA-1/SHA-256 fingerprints, and regenerate `android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`, and `lib/firebase_options.dart` (via `flutterfire configure`). Otherwise `com.google.gms.google-services` will reject the build because `google-services.json` still targets `com.example.ckp_temp`.
 
 ## Build
 

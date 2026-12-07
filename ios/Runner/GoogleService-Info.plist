@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.example.ckpTemp</string>
+	<string>com.hanumapp.ckp</string>
 	<key>PROJECT_ID</key>
 	<string>smart-finance-tracker-9cbb7</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:399711082826:ios:789ac9c775e428ff6e49b3</string>
+	<string>1:399711082826:ios:cdb9f00d419aa1026e49b3</string>
 </dict>
 </plist>

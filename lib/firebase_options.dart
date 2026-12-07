@@ -51,7 +51,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyBw79D58oWYQgwEmpnb3MvG_1Q1tuyu5qY',
-    appId: '1:399711082826:android:a2dee5010f43991c6e49b3',
+    appId: '1:399711082826:android:c3e1554a0a11046e6e49b3',
     messagingSenderId: '399711082826',
     projectId: 'smart-finance-tracker-9cbb7',
     storageBucket: 'smart-finance-tracker-9cbb7.firebasestorage.app',
@@ -59,10 +59,10 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAWGJoRfhhsvW8omj5zcK0JPokkWK-Vlfc',
-    appId: '1:399711082826:ios:789ac9c775e428ff6e49b3',
+    appId: '1:399711082826:ios:cdb9f00d419aa1026e49b3',
     messagingSenderId: '399711082826',
     projectId: 'smart-finance-tracker-9cbb7',
     storageBucket: 'smart-finance-tracker-9cbb7.firebasestorage.app',
-    iosBundleId: 'com.example.ckpTemp',
+    iosBundleId: 'com.hanumapp.ckp',
   );
 }

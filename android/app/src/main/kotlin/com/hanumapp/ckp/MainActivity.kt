@@ -1,4 +1,4 @@
-package com.example.ckp_temp
+package com.hanumapp.ckp
 
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity

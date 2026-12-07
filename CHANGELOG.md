@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🆔 New app ID (1.0.18)
+- The app is now `com.hanumapp.ckp` on Android and iOS (it was `com.example.*`). Phones treat it as a different app: install it next to the old one, move personal data with Pengaturan → Simpan cadangan (JSON) → Pulihkan dari cadangan, then remove the old app.
+- Firebase config files and `firebase_options.dart` point to the new app; the release key is unchanged.
+
 ### 🔧 Invite button fixed (1.0.17)
 - "Undang" / "Buat Invite" did nothing: the cloud rejected the invite because the app used the wrong column names, and the error was swallowed. It now saves the invite, then opens the phone's share sheet with a link plus the code. If it fails, you see why.
 - "Daftar Invite" now lists invites you created on this phone, and its share button uses the same share sheet.

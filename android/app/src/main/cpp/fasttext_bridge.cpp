@@ -8,7 +8,7 @@
 #include <algorithm>
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_example_ckp_1temp_FastTextBridge_stringFromJNI(JNIEnv* env, jobject /* this */) {
+Java_com_hanumapp_ckp_FastTextBridge_stringFromJNI(JNIEnv* env, jobject /* this */) {
     std::string hello = "fastText bridge placeholder";
     return env->NewStringUTF(hello.c_str());
 }
@@ -26,7 +26,7 @@ static std::vector<std::string> split(const std::string &s, char delim) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_ckp_1temp_FastTextBridge_loadRules(JNIEnv* env, jclass cls, jstring jpath) {
+Java_com_hanumapp_ckp_FastTextBridge_loadRules(JNIEnv* env, jclass cls, jstring jpath) {
     const char* path = env->GetStringUTFChars(jpath, nullptr);
     std::ifstream f(path);
     if (!f.is_open()) {
@@ -47,7 +47,7 @@ Java_com_example_ckp_1temp_FastTextBridge_loadRules(JNIEnv* env, jclass cls, jst
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_example_ckp_1temp_FastTextBridge_predict(JNIEnv* env, jclass cls, jstring jtext, jint jk) {
+Java_com_hanumapp_ckp_FastTextBridge_predict(JNIEnv* env, jclass cls, jstring jtext, jint jk) {
     const char* text = env->GetStringUTFChars(jtext, nullptr);
     std::string stext(text);
     env->ReleaseStringUTFChars(jtext, text);
