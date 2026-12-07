@@ -218,3 +218,7 @@ All remaining issues are stylistic/informational:
 - One rule in `lib/services/ledger_rules.dart` is shared by the database totals and the history screen, and tested against a real SQLite database. Totals for past months change on their own once you update: nothing stored was altered.
 - Not changed: "Pengeluaran" still includes money put into savings or investments (the dashboard adds it back to "Total aset"), and deleting one half of a transfer does not delete the other.
 
+### 🎯 Targets stay in their own space
+- Fixed: the Dashboard's "Progress Tujuan" and the Target screen in Pribadi mode listed every target you can see, your own plus those of all your groups, so you saw several "Dana Darurat" (each space gets one) with no way to tell which was which. Both now show only the space chosen in "Dicatat ke". Deleted targets also no longer reappear under "Selesai".
+- The automatic "Dana Darurat" is now added one at a time and only if the space has none (also not a finished one), so two screens loading at once cannot add it twice.
+

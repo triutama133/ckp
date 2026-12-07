@@ -2334,6 +2334,7 @@ class DBService {
     if (groupId != null) {
       final whereClauses = <String>[];
       final args = <Object?>[];
+      whereClauses.add('deletedAt IS NULL');
       if (activeOnly) {
         whereClauses.add('isActive = 1');
       }
@@ -2359,7 +2360,7 @@ class DBService {
 
     // No groupId specified: return personal goals + goals from accessible groups
     final accessibleGroupIds = await getAccessibleGroupIds();
-    final whereClauses = <String>[];
+    final whereClauses = <String>['g.deletedAt IS NULL'];
     final args = <Object?>[];
 
     if (activeOnly) {
@@ -2432,6 +2433,34 @@ class DBService {
         data: {'goal_id': goal.id},
       );
     }
+  }
+
+  Future<void> _goalEnsureChain = Future.value();
+
+  /// Adds [goal] unless this space already has a live goal with the same name
+  /// (done or not). Calls run one at a time, so two screens loading at once
+  /// cannot both decide the goal is missing and each add one.
+  Future<bool> insertGoalIfNameMissing(Goal goal) {
+    final run = _goalEnsureChain.then((_) async {
+      final db = await database;
+      final groupId = goal.groupId;
+      final rows = await db.query(
+        'goals',
+        columns: ['id'],
+        where:
+            'deletedAt IS NULL AND LOWER(TRIM(name)) = ? AND ${groupId == null || groupId.isEmpty ? 'groupId IS NULL' : 'groupId = ?'}',
+        whereArgs: [
+          goal.name.trim().toLowerCase(),
+          if (groupId != null && groupId.isNotEmpty) groupId,
+        ],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) return false;
+      await insertGoal(goal);
+      return true;
+    });
+    _goalEnsureChain = run.then<void>((_) {}, onError: (_) {});
+    return run;
   }
 
   Future<void> updateGoal(Goal goal) async {
@@ -3677,7 +3706,7 @@ class DBService {
     final goalsData = await getGoals(
       activeOnly: true,
       groupId: groupId,
-      scope: scope,
+      scope: scope ?? (groupId == null ? 'personal' : null),
     );
     final goalsProgress = goalsData
         .map(

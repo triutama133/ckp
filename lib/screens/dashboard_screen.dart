@@ -74,7 +74,11 @@ class DashboardScreen extends HookWidget {
 
     Future<void> loadGoals() async {
       try {
-        final goalsList = await DBService.instance.getGoals(activeOnly: true);
+        final goalsList = await DBService.instance.getGoals(
+          activeOnly: true,
+          groupId: selectedGroupId.value,
+          scope: selectedGroupId.value == null ? 'personal' : 'group',
+        );
         goals.value = goalsList;
       } catch (e) {
         // Silent fail

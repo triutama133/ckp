@@ -42,6 +42,7 @@ class GoalsScreen extends HookWidget {
         final data = await DBService.instance.getGoals(
           activeOnly: !showCompleted.value,
           groupId: selectedGroupId.value,
+          scope: selectedGroupId.value == null ? 'personal' : 'group',
         );
 
         // Auto-create Dana Darurat goal if not exists
@@ -75,7 +76,7 @@ class GoalsScreen extends HookWidget {
             final avgMonthly = count > 0 ? totalIncome / count : 0.0;
             // Default 18jt jika belum ada data pemasukan
             final target = avgMonthly * 6 > 0 ? avgMonthly * 6 : 18000000.0;
-            await DBService.instance.insertGoal(
+            await DBService.instance.insertGoalIfNameMissing(
               Goal(
                 id: uuid.v4(),
                 name: 'Dana Darurat',
@@ -92,6 +93,7 @@ class GoalsScreen extends HookWidget {
             final updated = await DBService.instance.getGoals(
               activeOnly: !showCompleted.value,
               groupId: targetGroupId,
+              scope: targetGroupId == null ? 'personal' : 'group',
             );
             goals.value = updated;
             isLoading.value = false;
