@@ -244,3 +244,8 @@ All remaining issues are stylistic/informational:
 - The form starts on the account you used last time in that space and keeps it after saving, so most entries need no account tap. Before, the account and category were reset after every save.
 - Removed: the "Ringkasan" box (the Simpan button already says it) and the long dropdown for Kategori.
 
+### 💬 A tidier Chat
+- The two unlabeled icons (＋ and the arrow) at the left of the Pribadi/group row are now one button with a name, **Grup**, at the end of the row. It opens "Buat grup baru" and "Gabung dengan undangan". Pribadi is first, as on the other tabs. The group settings gear now says "Pengaturan grup" when held.
+- A voice or receipt entry now confirms the same way a typed one does. Before, the 5-second auto-save wrote the entry but showed only plain text and left the old "Ya, simpan / Ubah / Batal" buttons on screen (tapping them did nothing). Now it shows the same saved card, the month line and the undo button, and says "Disimpan otomatis".
+- The "Saya tangkap" question is one line ("Pengeluaran Rp 35.000 · Makanan · hari ini · BCA") instead of five bullets, and "Oke, tidak dicatat" / "tidak disimpan" are one wording.
+

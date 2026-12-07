@@ -728,7 +728,7 @@ class ChatScreen extends HookWidget {
     Future<void> cancelCategory() async {
       pendingCategory.value = null;
       await sendSystemReply(
-        'Oke, tidak dicatat.',
+        'Oke, tidak disimpan.',
         groupId: selectedGroupId.value,
       );
     }
@@ -800,7 +800,7 @@ class ChatScreen extends HookWidget {
     }
 
     // ---- Confirm (voice / OCR) ----
-    Future<void> confirmYes() async {
+    Future<void> confirmYes({bool auto = false}) async {
       final pc = pendingConfirm.value;
       if (pc == null) return;
       autoConfirmTimer.value?.cancel();
@@ -809,7 +809,7 @@ class ChatScreen extends HookWidget {
       final now = DateTime.now();
       final txs = await saveParsed(p, uuid.v4(), now);
       await sendSystemReply(
-        '${savedLine(p)}\n${await monthLine(now)}',
+        '${savedLine(p)}\n${auto ? 'Disimpan otomatis · ' : ''}${await monthLine(now)}',
         tx: txs.length == 1 ? txs.first : null,
         groupId: selectedGroupId.value,
       );
@@ -1191,49 +1191,30 @@ class ChatScreen extends HookWidget {
           : 'hari ini';
       final catLabel = parsedPart.category ?? '-';
 
-      // Check if account is mentioned
-      String accountInfo = '';
-      if (parsedPart.accountId != null || parsedPart.accountName != null) {
-        final accName = parsedPart.accountName ?? 'Unknown';
-        accountInfo = '\n- Sumber Dana: $accName';
-      } else {
-        accountInfo = '\n- Sumber Dana: (tidak disebutkan)';
-      }
+      final accountLabel =
+          parsedPart.accountName ??
+          (parsedPart.accountId != null ? 'akun dipilih' : null);
 
       pendingConfirm.value = {'parsed': parsedPart, 'source': source};
       autoConfirmTimer.value?.cancel();
 
       await sendSystemReply(
         'Saya tangkap:\n'
-        '- Tipe: $label\n'
-        '- Nominal: Rp ${nf.format(parsedPart.amount)}\n'
-        '- Kategori: $catLabel\n'
-        '- Tanggal: $dateLabel'
-        '$accountInfo\n'
-        'Simpan transaksi ini?'
-        '${autoSave ? '\nJika tidak ada respon dalam 5 detik, transaksi akan disimpan otomatis.' : ''}',
+        '$label Rp ${nf.format(parsedPart.amount)} · $catLabel · $dateLabel'
+        '${accountLabel == null ? '' : ' · $accountLabel'}\n'
+        'Simpan?'
+        '${autoSave ? ' (disimpan otomatis dalam 5 detik)' : ''}',
         groupId: selectedGroupId.value,
       );
       setReplies(confirmReplies());
 
       if (autoSave) {
-        final msgId = uuid.v4();
-        final ts = DateTime.now();
         autoConfirmTimer.value = Timer(const Duration(seconds: 5), () async {
+          // Only if this same prompt is still waiting: then it is saved the
+          // same way as a tap on "Ya, simpan" (card, month line, undo).
           if (pendingConfirm.value != null &&
               pendingConfirm.value!['source'] == source) {
-            final p = pendingConfirm.value!['parsed'] as ParsedTransaction;
-            await saveParsed(p, msgId, ts);
-            pendingConfirm.value = null;
-            final label = source == 'voice'
-                ? 'Voice'
-                : source == 'ocr'
-                ? 'OCR'
-                : 'Chat';
-            await sendSystemReply(
-              'Transaksi $label disimpan otomatis karena tidak ada konfirmasi dalam 5 detik.',
-              groupId: selectedGroupId.value,
-            );
+            await confirmYes(auto: true);
           }
         });
       }
@@ -2020,6 +2001,7 @@ class ChatScreen extends HookWidget {
           if (selectedGroupId.value != null)
             IconButton(
               icon: const Icon(Icons.settings),
+              tooltip: 'Pengaturan grup',
               onPressed: () async {
                 final deleted = await Navigator.of(context).push<bool>(
                   MaterialPageRoute(
@@ -2054,118 +2036,8 @@ class ChatScreen extends HookWidget {
               scrollDirection: Axis.horizontal,
               children: [
                 const SizedBox(width: 12),
-                IconButton(
-                  icon: const Icon(Icons.add_circle_outline),
-                  tooltip: 'Buat grup baru',
-                  onPressed: () async {
-                    final nameCtrl = TextEditingController();
-                    final descCtrl = TextEditingController();
-
-                    final res = await showDialog<bool?>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Buat Grup Baru'),
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextField(
-                              controller: nameCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Nama grup',
-                              ),
-                            ),
-                            TextField(
-                              controller: descCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Deskripsi (opsional)',
-                              ),
-                            ),
-                          ],
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(false),
-                            child: const Text('Batal'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () async {
-                              final name = nameCtrl.text.trim();
-                              if (name.isEmpty) return;
-
-                              final id = uuid.v4();
-                              final g = Group(
-                                id: id,
-                                name: name,
-                                description: descCtrl.text.trim().isEmpty
-                                    ? null
-                                    : descCtrl.text.trim(),
-                                icon: null,
-                                createdAt: DateTime.now(),
-                                createdBy: AuthService.instance.userId,
-                              );
-
-                              await DBService.instance.insertGroup(g);
-                              RealtimeSyncService.instance.notifyLocalChange(
-                                table: 'groups',
-                                id: g.id,
-                              );
-                              final member = GroupMember(
-                                id: 'gm_${id}_${AuthService.instance.userId}',
-                                groupId: id,
-                                userId: AuthService.instance.userId,
-                                role: 'owner',
-                                status: 'accepted',
-                                joinedAt: DateTime.now(),
-                              );
-                              await DBService.instance.insertGroupMember(
-                                member,
-                              );
-                              RealtimeSyncService.instance.notifyLocalChange(
-                                table: 'group_members',
-                                id: member.id,
-                              );
-                              final gs2 = await DBService.instance.getGroups();
-                              groupsState.value = gs2;
-                              selectedGroupId.value = id;
-
-                              await ActiveSpace.instance.select(id);
-
-                              final list2 = await DBService.instance
-                                  .getMessagesForGroup(id);
-                              setMessages(list2);
-
-                              await subscribeRealtime(id);
-
-                              if (ctx.mounted) {
-                                Navigator.of(ctx).pop(true);
-                              }
-                            },
-                            child: const Text('Buat'),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (res == true) {
-                      // Group created and selected
-                    }
-                  },
-                ),
-                IconButton(
-                  icon: const Icon(Icons.input),
-                  tooltip: 'Terima invite',
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const AcceptInviteScreen(),
-                      ),
-                    );
-                    final gs2 = await DBService.instance.getGroups();
-                    groupsState.value = gs2;
-                  },
-                ),
-                const SizedBox(width: 8),
                 ChoiceChip(
+                  avatar: const Icon(Icons.person_outline, size: 16),
                   label: const Text('Pribadi'),
                   selected: selectedGroupId.value == null,
                   onSelected: (_) async {
@@ -2341,6 +2213,145 @@ class ChatScreen extends HookWidget {
                       ),
                     ),
                   ),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.group_add_outlined, size: 18),
+                  label: const Text('Grup'),
+                  tooltip: 'Buat grup baru atau gabung dengan undangan',
+                  onPressed: () async {
+                    final choice = await showModalBottomSheet<String>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (sheetContext) => SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.add_circle_outline),
+                              title: const Text('Buat grup baru'),
+                              subtitle: const Text(
+                                'Catat bareng keluarga atau pasangan',
+                              ),
+                              onTap: () =>
+                                  Navigator.pop(sheetContext, 'create'),
+                            ),
+                            ListTile(
+                              leading: const Icon(Icons.input),
+                              title: const Text('Gabung dengan undangan'),
+                              subtitle: const Text(
+                                'Punya kode dari anggota grup',
+                              ),
+                              onTap: () => Navigator.pop(sheetContext, 'join'),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+                      ),
+                    );
+                    if (!context.mounted) return;
+                    if (choice == 'join') {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AcceptInviteScreen(),
+                        ),
+                      );
+                      final gs2 = await DBService.instance.getGroups();
+                      groupsState.value = gs2;
+                    } else if (choice == 'create') {
+                      final nameCtrl = TextEditingController();
+                      final descCtrl = TextEditingController();
+
+                      final res = await showDialog<bool?>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Buat Grup Baru'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextField(
+                                controller: nameCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nama grup',
+                                ),
+                              ),
+                              TextField(
+                                controller: descCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Deskripsi (opsional)',
+                                ),
+                              ),
+                            ],
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('Batal'),
+                            ),
+                            ElevatedButton(
+                              onPressed: () async {
+                                final name = nameCtrl.text.trim();
+                                if (name.isEmpty) return;
+
+                                final id = uuid.v4();
+                                final g = Group(
+                                  id: id,
+                                  name: name,
+                                  description: descCtrl.text.trim().isEmpty
+                                      ? null
+                                      : descCtrl.text.trim(),
+                                  icon: null,
+                                  createdAt: DateTime.now(),
+                                  createdBy: AuthService.instance.userId,
+                                );
+
+                                await DBService.instance.insertGroup(g);
+                                RealtimeSyncService.instance.notifyLocalChange(
+                                  table: 'groups',
+                                  id: g.id,
+                                );
+                                final member = GroupMember(
+                                  id: 'gm_${id}_${AuthService.instance.userId}',
+                                  groupId: id,
+                                  userId: AuthService.instance.userId,
+                                  role: 'owner',
+                                  status: 'accepted',
+                                  joinedAt: DateTime.now(),
+                                );
+                                await DBService.instance.insertGroupMember(
+                                  member,
+                                );
+                                RealtimeSyncService.instance.notifyLocalChange(
+                                  table: 'group_members',
+                                  id: member.id,
+                                );
+                                final gs2 = await DBService.instance
+                                    .getGroups();
+                                groupsState.value = gs2;
+                                selectedGroupId.value = id;
+
+                                await ActiveSpace.instance.select(id);
+
+                                final list2 = await DBService.instance
+                                    .getMessagesForGroup(id);
+                                setMessages(list2);
+
+                                await subscribeRealtime(id);
+
+                                if (ctx.mounted) {
+                                  Navigator.of(ctx).pop(true);
+                                }
+                              },
+                              child: const Text('Buat'),
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (res == true) {
+                        // Group created and selected
+                      }
+                    }
+                  },
                 ),
                 const SizedBox(width: 12),
               ],
