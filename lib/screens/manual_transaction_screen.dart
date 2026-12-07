@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/category_ranking.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -34,6 +36,9 @@ class ManualTransactionScreen extends HookWidget {
     final showAdvanced = useState<bool>(false);
     final isBatchMode = useState<bool>(false);
     final batchQuickInputCtrl = useTextEditingController();
+    final categoryUse = useState<Map<String, int>>({});
+    final refreshOnSave = useState<int>(0);
+    final accountPickedFor = useState<String?>(null);
     final batchItems = useState<List<_BatchItemDraft>>([
       _BatchItemDraft.empty(),
     ]);
@@ -207,6 +212,46 @@ class ManualTransactionScreen extends HookWidget {
       return null;
     }, [selectedGroupId.value]);
 
+    // Which categories this space uses most, for the quick buttons.
+    useEffect(() {
+      var cancelled = false;
+      DBService.instance
+          .getRecentTransactions(300, groupId: selectedGroupId.value)
+          .then((txs) {
+            if (cancelled) return;
+            final type = transactionType.value;
+            categoryUse.value = countCategoryUse([
+              for (final t in txs)
+                if ((t.type ?? (t.isIncome ? 'income' : 'expense')) == type)
+                  t.category,
+            ]);
+          });
+      return () => cancelled = true;
+    }, [selectedGroupId.value, transactionType.value, refreshOnSave.value]);
+
+    // Start on the account used last time in this space (once per space),
+    // so most entries need no account tap at all.
+    useEffect(() {
+      final space = selectedGroupId.value ?? 'personal';
+      if (accountPickedFor.value == space || accounts.value.isEmpty) {
+        return null;
+      }
+      accountPickedFor.value = space;
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final id = prefs.getString('manual_last_account_$space');
+        final valid =
+            id != null &&
+            !id.startsWith('saving_') &&
+            !DBService.instance.isVirtualUnassignedAccountId(id) &&
+            accounts.value.any((a) => a.id == id);
+        if (valid && selectedAccount.value == null) {
+          selectedAccount.value = id;
+        }
+      }();
+      return null;
+    }, [selectedGroupId.value, accounts.value.length]);
+
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(() async {
@@ -303,6 +348,17 @@ class ManualTransactionScreen extends HookWidget {
         );
       }
       return out;
+    }
+
+    Future<void> rememberAccount() async {
+      final space = selectedGroupId.value ?? 'personal';
+      final id = selectedAccount.value;
+      final prefs = await SharedPreferences.getInstance();
+      if (id == null || id.startsWith('saving_')) {
+        await prefs.remove('manual_last_account_$space');
+      } else {
+        await prefs.setString('manual_last_account_$space', id);
+      }
     }
 
     Future<void> _saveTransaction() async {
@@ -403,11 +459,12 @@ class ManualTransactionScreen extends HookWidget {
           descriptionCtrl.clear();
           formattedAmount.value = '0';
           selectedCategory.value = null;
-          selectedAccount.value = null;
           selectedToAccount.value = null;
           selectedGoal.value = null;
           selectedDate.value = DateTime.now();
           batchItems.value = [_BatchItemDraft.empty()];
+          unawaited(rememberAccount());
+          refreshOnSave.value++;
         } catch (e) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -678,10 +735,11 @@ class ManualTransactionScreen extends HookWidget {
         descriptionCtrl.clear();
         formattedAmount.value = '0';
         selectedCategory.value = null;
-        selectedAccount.value = null;
         selectedGoal.value = null;
         transactionType.value = 'expense';
         selectedDate.value = DateTime.now();
+        unawaited(rememberAccount());
+        refreshOnSave.value++;
       } catch (e) {
         debugPrint('❌ [ManualTx] Save transaction error: $e');
         if (context.mounted) {
@@ -725,21 +783,75 @@ class ManualTransactionScreen extends HookWidget {
       return sum + (double.tryParse(raw) ?? 0.0);
     });
 
-    // Get selected category name
-    String? selectedCategoryName;
-    if (selectedCategory.value != null) {
-      final cat = categories.value
-          .where((c) => c.id == selectedCategory.value)
-          .firstOrNull;
-      selectedCategoryName = cat?.name;
-    }
-
     final typeVisual = _transactionTypeVisual(transactionType.value);
     final canShowPreview = isExpenseBatch
         ? batchTotal > 0
         : (previewAmount > 0 &&
               (transactionType.value == 'transfer' ||
                   selectedCategory.value != null));
+
+    void selectType(String type) {
+      transactionType.value = type;
+      selectedCategory.value = null;
+      if (type != 'expense') isBatchMode.value = false;
+    }
+
+    final quickCategories = topCategories(
+      filteredCategories,
+      categoryUse.value,
+      keepId: selectedCategory.value,
+    );
+
+    bool isDay(int daysAgo) {
+      final d = DateTime.now().subtract(Duration(days: daysAgo));
+      return DateUtils.isSameDay(selectedDate.value, d);
+    }
+
+    void pickDay(int daysAgo) {
+      selectedDate.value = DateTime.now().subtract(Duration(days: daysAgo));
+    }
+
+    Widget accountDropdown({
+      required String label,
+      required String? value,
+      required bool allowNone,
+      required ValueChanged<String?> onChanged,
+      String? exclude,
+    }) {
+      return DropdownButtonFormField<String?>(
+        value: availableAccounts.any((a) => a.id == value) ? value : null,
+        decoration: _fieldDecoration(
+          context,
+          label: label,
+          prefix: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+        ),
+        items: [
+          if (allowNone)
+            const DropdownMenuItem(value: null, child: Text('Tidak dipilih')),
+          ...availableAccounts
+              .where((a) => a.id != exclude)
+              .map(
+                (a) => DropdownMenuItem(
+                  value: a.id,
+                  child: Text(
+                    a.scope == 'personal' ? '👤 ${a.name}' : '👥 ${a.name}',
+                  ),
+                ),
+              ),
+        ],
+        onChanged: onChanged,
+      );
+    }
+
+    // "Detail" says what is inside it, so you know without opening it.
+    final pickedAccount = availableAccounts
+        .where((a) => a.id == selectedAccount.value)
+        .firstOrNull;
+    final detailSummary = showAdvanced.value
+        ? 'Sembunyikan detail'
+        : pickedAccount == null
+        ? 'Detail: akun, catatan'
+        : 'Detail · ${pickedAccount.name}';
 
     return ShowCaseWidget(
       onFinish: () async {
@@ -757,8 +869,9 @@ class ManualTransactionScreen extends HookWidget {
               HintIcon(
                 title: 'Input Transaksi Manual',
                 message:
-                    'Isi nominal, pilih jenis, lalu tentukan akun/kategori. '
-                    'Opsi lanjutan (target, catatan, tanggal) bisa dibuka bila perlu.',
+                    'Pilih Pengeluaran atau Pemasukan, isi nominal, pilih kategori, '
+                    'lalu Simpan. Akun, catatan, dan mencatat banyak item sekaligus '
+                    'ada di "Detail".',
                 icon: Icons.help_outline,
               ),
             ],
@@ -807,269 +920,189 @@ class ManualTransactionScreen extends HookWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Showcase(
-                      key: typeShowcaseKey,
-                      title: 'Jenis Transaksi',
-                      description:
-                          'Tentukan tipe transaksi. Untuk pengeluaran, mode Batch bisa dipakai untuk banyak item sekaligus.',
-                      child: _SectionCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  typeVisual.icon,
-                                  size: 18,
-                                  color: _accentFor(context, typeVisual.color),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  typeVisual.label,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: _accentFor(
-                                      context,
-                                      typeVisual.color,
-                                    ),
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  DateFormat(
-                                    'dd MMM yyyy',
-                                    'id',
-                                  ).format(selectedDate.value),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            if (!isExpenseBatch) ...[
-                              TextField(
-                                controller: amountCtrl,
-                                decoration: InputDecoration(
-                                  hintText: '0',
-                                  hintStyle: TextStyle(
-                                    color: cs.outline,
-                                    fontSize: 34,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  prefixText: 'Rp ',
-                                  prefixStyle: TextStyle(
-                                    color: cs.onSurface,
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                style: TextStyle(
-                                  color: cs.onSurface,
-                                  fontSize: 34,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                onChanged: updateFormattedAmount,
-                              ),
-                              Text(
-                                formattedAmount.value,
-                                style: TextStyle(
-                                  color: cs.onSurfaceVariant,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final add in const [
-                                      10000,
-                                      50000,
-                                      100000,
-                                      500000,
-                                    ])
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 8,
-                                        ),
-                                        child: ActionChip(
-                                          label: Text(
-                                            '+${add >= 1000000 ? '${add ~/ 1000000}jt' : '${add ~/ 1000}rb'}',
-                                          ),
-                                          onPressed: () {
-                                            final cur =
-                                                int.tryParse(
-                                                  amountCtrl.text.replaceAll(
-                                                    RegExp(r'[^0-9]'),
-                                                    '',
-                                                  ),
-                                                ) ??
-                                                0;
-                                            final next = (cur + add).toString();
-                                            amountCtrl.value = TextEditingValue(
-                                              text: next,
-                                              selection:
-                                                  TextSelection.collapsed(
-                                                    offset: next.length,
-                                                  ),
-                                            );
-                                            updateFormattedAmount(next);
-                                          },
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ] else ...[
-                              Text(
-                                'Rp ${nf.format(batchTotal)}',
-                                style: TextStyle(
-                                  color: cs.onSurface,
-                                  fontSize: 34,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                'Total otomatis dari seluruh item pengeluaran',
-                                style: TextStyle(
-                                  color: cs.onSurfaceVariant,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    // 1. Where it is recorded (same choice on every tab)
                     Showcase(
                       key: walletFilterShowcaseKey,
                       title: 'Dicatat ke',
                       description:
                           'Pilih Pribadi atau grup sebelum mencatat, supaya transaksi masuk ke tempat yang tepat. Pilihan ini sama di semua tab.',
-                      child: const _SectionCard(
-                        child: SpaceSwitcher(showWhenAlone: true),
+                      child: const SpaceSwitcher(showWhenAlone: true),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 2. Pengeluaran or Pemasukan: the two things most entries are
+                    Showcase(
+                      key: typeShowcaseKey,
+                      title: 'Jenis Transaksi',
+                      description:
+                          'Pilih Pengeluaran atau Pemasukan. Tabungan, Investasi, dan Transfer ada di bawahnya.',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _TypeButton(
+                                  label: 'Pengeluaran',
+                                  icon: Icons.north_east_rounded,
+                                  color: const Color(0xFFB42318),
+                                  selected: transactionType.value == 'expense',
+                                  onTap: () => selectType('expense'),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _TypeButton(
+                                  label: 'Pemasukan',
+                                  icon: Icons.south_west_rounded,
+                                  color: const Color(0xFF16803A),
+                                  selected: transactionType.value == 'income',
+                                  onTap: () => selectType('income'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Atau',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              for (final other in const [
+                                ('saving', 'Tabungan'),
+                                ('investment', 'Investasi'),
+                                ('transfer', 'Transfer'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(other.$2),
+                                  visualDensity: VisualDensity.compact,
+                                  selected: transactionType.value == other.$1,
+                                  onSelected: (_) => selectType(other.$1),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),
+
+                    // 3. Amount
                     _SectionCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Jenis Transaksi',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _TypePill(
-                                label: 'Pemasukan',
-                                icon: Icons.south_west_rounded,
-                                selected: transactionType.value == 'income',
-                                color: const Color(0xFF16803A),
-                                onTap: () {
-                                  transactionType.value = 'income';
-                                  selectedCategory.value = null;
-                                  isBatchMode.value = false;
-                                },
-                              ),
-                              _TypePill(
-                                label: 'Pengeluaran',
-                                icon: Icons.north_east_rounded,
-                                selected: transactionType.value == 'expense',
-                                color: const Color(0xFFB42318),
-                                onTap: () {
-                                  transactionType.value = 'expense';
-                                  selectedCategory.value = null;
-                                },
-                              ),
-                              _TypePill(
-                                label: 'Tabungan',
-                                icon: Icons.savings_outlined,
-                                selected: transactionType.value == 'saving',
-                                color: const Color(0xFF155EEF),
-                                onTap: () {
-                                  transactionType.value = 'saving';
-                                  selectedCategory.value = null;
-                                  isBatchMode.value = false;
-                                },
-                              ),
-                              _TypePill(
-                                label: 'Investasi',
-                                icon: Icons.trending_up_rounded,
-                                selected: transactionType.value == 'investment',
-                                color: const Color(0xFF7A3E9D),
-                                onTap: () {
-                                  transactionType.value = 'investment';
-                                  selectedCategory.value = null;
-                                  isBatchMode.value = false;
-                                },
-                              ),
-                              _TypePill(
-                                label: 'Transfer',
-                                icon: Icons.swap_horiz_rounded,
-                                selected: transactionType.value == 'transfer',
-                                color: const Color(0xFF0F766E),
-                                onTap: () {
-                                  transactionType.value = 'transfer';
-                                  selectedCategory.value = null;
-                                  isBatchMode.value = false;
-                                },
-                              ),
-                            ],
-                          ),
-                          if (transactionType.value == 'expense') ...[
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ChoiceChip(
-                                  label: const Text('Single'),
-                                  selected: !isBatchMode.value,
-                                  onSelected: (_) => isBatchMode.value = false,
+                          if (!isExpenseBatch) ...[
+                            TextField(
+                              controller: amountCtrl,
+                              decoration: InputDecoration(
+                                hintText: '0',
+                                hintStyle: TextStyle(
+                                  color: cs.outline,
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                ChoiceChip(
-                                  label: const Text('Batch (multi item)'),
-                                  selected: isBatchMode.value,
-                                  onSelected: (_) {
-                                    isBatchMode.value = true;
-                                    if (batchItems.value.isEmpty) {
-                                      batchItems.value = [
-                                        _BatchItemDraft.empty(),
-                                      ];
-                                    }
-                                  },
+                                prefixText: 'Rp ',
+                                prefixStyle: TextStyle(
+                                  color: cs.onSurface,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
                                 ),
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
                               ],
+                              style: TextStyle(
+                                color: cs.onSurface,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onChanged: updateFormattedAmount,
+                            ),
+                            Text(
+                              formattedAmount.value,
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (final add in const [
+                                    10000,
+                                    50000,
+                                    100000,
+                                    500000,
+                                  ])
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: ActionChip(
+                                        label: Text(
+                                          '+${add >= 1000000 ? '${add ~/ 1000000}jt' : '${add ~/ 1000}rb'}',
+                                        ),
+                                        onPressed: () {
+                                          final cur =
+                                              int.tryParse(
+                                                amountCtrl.text.replaceAll(
+                                                  RegExp(r'[^0-9]'),
+                                                  '',
+                                                ),
+                                              ) ??
+                                              0;
+                                          final next = (cur + add).toString();
+                                          amountCtrl.value = TextEditingValue(
+                                            text: next,
+                                            selection: TextSelection.collapsed(
+                                              offset: next.length,
+                                            ),
+                                          );
+                                          updateFormattedAmount(next);
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ] else ...[
+                            Text(
+                              'Rp ${nf.format(batchTotal)}',
+                              style: TextStyle(
+                                color: cs.onSurface,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Total otomatis dari seluruh item pengeluaran',
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 13,
+                              ),
                             ),
                           ],
                         ],
                       ),
                     ),
                     const SizedBox(height: 12),
+
+                    // 4. Category: the six you use most, then the rest on demand
                     if (transactionType.value != 'transfer' && !isExpenseBatch)
                       Showcase(
                         key: categoryShowcaseKey,
                         title: 'Kategori',
                         description:
-                            'Kategori difilter otomatis sesuai tipe transaksi dan dompet aktif.',
+                            'Kategori yang paling sering kamu pakai muncul lebih dulu. Ketuk "Lainnya" untuk mencari yang lain.',
                         child: _SectionCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1084,110 +1117,150 @@ class ManualTransactionScreen extends HookWidget {
                               ),
                               const SizedBox(height: 10),
                               if (filteredCategories.isEmpty)
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: cs.tertiaryContainer,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    'Belum ada kategori untuk tipe ini.',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: cs.onTertiaryContainer,
-                                    ),
+                                Text(
+                                  'Belum ada kategori untuk tipe ini.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: cs.onSurfaceVariant,
                                   ),
                                 )
                               else
-                                InkWell(
-                                  onTap: () async {
-                                    final selected =
-                                        await showSearch<Category?>(
-                                          context: context,
-                                          delegate: CategorySearchDelegate(
-                                            categories: filteredCategories,
-                                            selectedId: selectedCategory.value,
-                                          ),
-                                        );
-                                    if (selected != null) {
-                                      selectedCategory.value = selected.id;
-                                    }
-                                  },
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: InputDecorator(
-                                    decoration: _fieldDecoration(
-                                      context,
-                                      hint: 'Pilih kategori',
-                                      prefix: Icon(
-                                        selectedCategoryName == null
-                                            ? Icons.category_outlined
-                                            : _getCategoryIcon(
-                                                selectedCategoryName,
-                                              ),
-                                        size: 18,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final c in quickCategories)
+                                      ChoiceChip(
+                                        avatar: Icon(
+                                          _getCategoryIcon(c.name),
+                                          size: 16,
+                                        ),
+                                        label: Text(c.name),
+                                        selected:
+                                            selectedCategory.value == c.id,
+                                        onSelected: (_) =>
+                                            selectedCategory.value = c.id,
                                       ),
-                                    ),
-                                    child: Text(
-                                      selectedCategoryName ?? 'Pilih kategori',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: selectedCategoryName == null
-                                            ? cs.outline
-                                            : cs.onSurface,
-                                        fontWeight: selectedCategoryName == null
-                                            ? FontWeight.w400
-                                            : FontWeight.w600,
+                                    if (filteredCategories.length >
+                                        quickCategories.length)
+                                      ActionChip(
+                                        avatar: const Icon(
+                                          Icons.search,
+                                          size: 16,
+                                        ),
+                                        label: const Text('Lainnya'),
+                                        onPressed: () async {
+                                          final selected =
+                                              await showSearch<Category?>(
+                                                context: context,
+                                                delegate:
+                                                    CategorySearchDelegate(
+                                                      categories:
+                                                          filteredCategories,
+                                                      selectedId:
+                                                          selectedCategory
+                                                              .value,
+                                                    ),
+                                              );
+                                          if (selected != null) {
+                                            selectedCategory.value =
+                                                selected.id;
+                                          }
+                                        },
                                       ),
-                                    ),
-                                  ),
+                                  ],
                                 ),
                             ],
                           ),
                         ),
                       ),
-                    if (transactionType.value != 'transfer' && !isExpenseBatch)
-                      const SizedBox(height: 12),
-                    Showcase(
-                      key: accountShowcaseKey,
-                      title: 'Sumber Dana',
-                      description:
-                          'Pilih akun sumber agar saldo akun ter-update otomatis saat transaksi disimpan.',
-                      child: _SectionCard(
-                        child: DropdownButtonFormField<String?>(
-                          value: selectedAccount.value,
-                          decoration: _fieldDecoration(
-                            context,
-                            label: transactionType.value == 'transfer'
-                                ? 'Akun Sumber'
-                                : isExpenseBatch
-                                ? 'Sumber Dana Default (opsional)'
-                                : 'Sumber Dana (opsional)',
-                            prefix: const Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 18,
+
+                    // Transfer: where from, where to (both needed)
+                    if (transactionType.value == 'transfer')
+                      _SectionCard(
+                        child: Column(
+                          children: [
+                            accountDropdown(
+                              label: 'Dari akun',
+                              value: selectedAccount.value,
+                              allowNone: false,
+                              onChanged: (v) => selectedAccount.value = v,
                             ),
-                          ),
-                          items: [
-                            if (transactionType.value != 'transfer')
-                              const DropdownMenuItem(
-                                value: null,
-                                child: Text('Tidak dipilih'),
-                              ),
-                            ...availableAccounts.map(
-                              (a) => DropdownMenuItem(
-                                value: a.id,
-                                child: Text(
-                                  a.scope == 'personal'
-                                      ? '👤 ${a.name}'
-                                      : '👥 ${a.name}',
-                                ),
-                              ),
+                            const SizedBox(height: 12),
+                            accountDropdown(
+                              label: 'Ke akun',
+                              value: selectedToAccount.value,
+                              allowNone: false,
+                              exclude: selectedAccount.value,
+                              onChanged: (v) => selectedToAccount.value = v,
                             ),
                           ],
-                          onChanged: (v) => selectedAccount.value = v,
                         ),
                       ),
+                    if (transactionType.value != 'transfer' && !isExpenseBatch)
+                      const SizedBox(height: 12),
+
+                    // 5. Date: usually today
+                    _SectionCard(
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_outlined,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('Hari ini'),
+                                    selected: isDay(0),
+                                    onSelected: (_) => pickDay(0),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    label: const Text('Kemarin'),
+                                    selected: isDay(1),
+                                    onSelected: (_) => pickDay(1),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    label: Text(
+                                      isDay(0) || isDay(1)
+                                          ? 'Pilih tanggal'
+                                          : DateFormat(
+                                              'dd MMM yyyy',
+                                              'id',
+                                            ).format(selectedDate.value),
+                                    ),
+                                    selected: !(isDay(0) || isDay(1)),
+                                    onSelected: (_) async {
+                                      final picked = await showDatePicker(
+                                        context: context,
+                                        initialDate: selectedDate.value,
+                                        firstDate: DateTime(2020),
+                                        lastDate: DateTime.now().add(
+                                          const Duration(days: 365),
+                                        ),
+                                        locale: const Locale('id'),
+                                      );
+                                      if (picked != null) {
+                                        selectedDate.value = picked;
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+
+                    // Many items at once (opened from "Detail")
                     if (isExpenseBatch) ...[
                       const SizedBox(height: 12),
                       Showcase(
@@ -1199,13 +1272,23 @@ class ManualTransactionScreen extends HookWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'Item Pengeluaran',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: cs.onSurface,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Item Pengeluaran',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: cs.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => isBatchMode.value = false,
+                                    child: const Text('Satu item saja'),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 8),
                               TextField(
@@ -1503,194 +1586,106 @@ class ManualTransactionScreen extends HookWidget {
                         ),
                       ),
                     ],
-                    if (transactionType.value == 'transfer') ...[
-                      const SizedBox(height: 12),
-                      _SectionCard(
-                        child: DropdownButtonFormField<String?>(
-                          value: selectedToAccount.value,
-                          decoration: _fieldDecoration(
-                            context,
-                            label: 'Akun Tujuan',
-                            prefix: const Icon(
-                              Icons.account_balance_outlined,
-                              size: 18,
-                            ),
+
+                    // 6. Everything else, out of the way
+                    ...[
+                      const SizedBox(height: 6),
+                      Showcase(
+                        key: accountShowcaseKey,
+                        title: 'Detail',
+                        description:
+                            'Buka untuk memilih akun sumber dana, menambah catatan, atau mencatat banyak item sekaligus.',
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              showAdvanced.value = !showAdvanced.value,
+                          icon: Icon(
+                            showAdvanced.value
+                                ? Icons.keyboard_arrow_up
+                                : Icons.keyboard_arrow_down,
                           ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Pilih akun tujuan'),
-                            ),
-                            ...availableAccounts
-                                .where((a) => a.id != selectedAccount.value)
-                                .map(
-                                  (a) => DropdownMenuItem(
-                                    value: a.id,
-                                    child: Text(
-                                      a.scope == 'personal'
-                                          ? '👤 ${a.name}'
-                                          : '👥 ${a.name}',
-                                    ),
-                                  ),
-                                ),
-                          ],
-                          onChanged: (v) => selectedToAccount.value = v,
+                          label: Text(detailSummary),
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 6),
-                    TextButton.icon(
-                      onPressed: () => showAdvanced.value = !showAdvanced.value,
-                      icon: Icon(
-                        showAdvanced.value
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                      ),
-                      label: Text(
-                        showAdvanced.value
-                            ? 'Sembunyikan opsi lanjutan'
-                            : 'Tampilkan opsi lanjutan',
-                      ),
-                    ),
-                    AnimatedCrossFade(
-                      firstChild: const SizedBox.shrink(),
-                      secondChild: Column(
-                        children: [
-                          if (transactionType.value == 'saving' ||
-                              transactionType.value == 'investment')
-                            _SectionCard(
-                              child: DropdownButtonFormField<String?>(
-                                value: selectedGoal.value,
+                      if (showAdvanced.value)
+                        _SectionCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (transactionType.value != 'transfer') ...[
+                                accountDropdown(
+                                  label: isExpenseBatch
+                                      ? 'Akun default (opsional)'
+                                      : 'Dari akun (opsional)',
+                                  value: selectedAccount.value,
+                                  allowNone: true,
+                                  onChanged: (v) => selectedAccount.value = v,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              if (transactionType.value == 'saving' ||
+                                  transactionType.value == 'investment') ...[
+                                DropdownButtonFormField<String?>(
+                                  value: selectedGoal.value,
+                                  decoration: _fieldDecoration(
+                                    context,
+                                    label: 'Target (opsional)',
+                                    prefix: const Icon(
+                                      Icons.flag_outlined,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: null,
+                                      child: Text(
+                                        'Tidak dihubungkan ke target',
+                                      ),
+                                    ),
+                                    ...filteredGoals.map(
+                                      (g) => DropdownMenuItem(
+                                        value: g.id,
+                                        child: Text(g.name),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (v) => selectedGoal.value = v,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              TextField(
+                                controller: descriptionCtrl,
+                                maxLines: 2,
                                 decoration: _fieldDecoration(
                                   context,
-                                  label: 'Target / Goals (opsional)',
+                                  label: 'Catatan (opsional)',
+                                  hint: 'Contoh: beli kebutuhan dapur',
                                   prefix: const Icon(
-                                    Icons.flag_outlined,
+                                    Icons.notes_outlined,
                                     size: 18,
                                   ),
                                 ),
-                                items: [
-                                  const DropdownMenuItem(
-                                    value: null,
-                                    child: Text('Tidak dihubungkan ke target'),
-                                  ),
-                                  ...filteredGoals.map(
-                                    (g) => DropdownMenuItem(
-                                      value: g.id,
-                                      child: Text(g.name),
-                                    ),
-                                  ),
-                                ],
-                                onChanged: (v) => selectedGoal.value = v,
                               ),
-                            ),
-                          if (transactionType.value == 'saving' ||
-                              transactionType.value == 'investment')
-                            const SizedBox(height: 12),
-                          _SectionCard(
-                            child: TextField(
-                              controller: descriptionCtrl,
-                              maxLines: 2,
-                              decoration: _fieldDecoration(
-                                context,
-                                label: 'Catatan (opsional)',
-                                hint: 'Contoh: beli kebutuhan dapur',
-                                prefix: const Icon(
-                                  Icons.notes_outlined,
-                                  size: 18,
+                              if (transactionType.value == 'expense' &&
+                                  !isExpenseBatch) ...[
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    isBatchMode.value = true;
+                                    if (batchItems.value.isEmpty) {
+                                      batchItems.value = [
+                                        _BatchItemDraft.empty(),
+                                      ];
+                                    }
+                                  },
+                                  icon: const Icon(Icons.playlist_add),
+                                  label: const Text(
+                                    'Catat banyak item sekaligus',
+                                  ),
                                 ),
-                              ),
-                            ),
+                              ],
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          _SectionCard(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: selectedDate.value,
-                                  firstDate: DateTime(2020),
-                                  lastDate: DateTime.now().add(
-                                    const Duration(days: 365),
-                                  ),
-                                  locale: const Locale('id'),
-                                );
-                                if (picked != null) {
-                                  selectedDate.value = picked;
-                                }
-                              },
-                              borderRadius: BorderRadius.circular(10),
-                              child: InputDecorator(
-                                decoration: _fieldDecoration(
-                                  context,
-                                  label: 'Tanggal transaksi',
-                                  prefix: const Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 18,
-                                  ),
-                                ),
-                                child: Text(
-                                  DateFormat(
-                                    'EEEE, dd MMMM yyyy',
-                                    'id',
-                                  ).format(selectedDate.value),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: cs.onSurface,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      crossFadeState: showAdvanced.value
-                          ? CrossFadeState.showSecond
-                          : CrossFadeState.showFirst,
-                      duration: const Duration(milliseconds: 180),
-                    ),
-                    if (canShowPreview) ...[
-                      const SizedBox(height: 12),
-                      _SectionCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Ringkasan',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: cs.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            _SummaryRow(
-                              label: 'Tipe',
-                              value: typeVisual.label,
-                              color: cs.onSurface,
-                            ),
-                            const SizedBox(height: 8),
-                            _SummaryRow(
-                              label: 'Kategori',
-                              value: isExpenseBatch
-                                  ? '${batchItems.value.length} item pengeluaran'
-                                  : transactionType.value == 'transfer'
-                                  ? 'Transfer antar akun'
-                                  : (selectedCategoryName ?? '-'),
-                              color: cs.onSurface,
-                            ),
-                            const SizedBox(height: 8),
-                            _SummaryRow(
-                              label: 'Jumlah',
-                              value:
-                                  'Rp ${nf.format(isExpenseBatch ? batchTotal : previewAmount)}',
-                              color: cs.onSurface,
-                              isAmount: true,
-                            ),
-                          ],
                         ),
-                      ),
                     ],
                   ],
                 ),
@@ -1823,14 +1818,15 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
-class _TypePill extends StatelessWidget {
+/// One of the two big buttons for the most common kinds of entry.
+class _TypeButton extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
 
-  const _TypePill({
+  const _TypeButton({
     required this.label,
     required this.icon,
     required this.color,
@@ -1841,73 +1837,45 @@ class _TypePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final color = _accentFor(context, this.color);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? color.withValues(alpha: 0.12)
-              : cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? color : cs.outlineVariant,
-            width: 1.2,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: selected ? color : cs.onSurfaceVariant, size: 16),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? color : cs.onSurface,
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
+    final accent = _accentFor(context, color);
+    return Material(
+      color: selected
+          ? accent.withValues(alpha: 0.14)
+          : cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? accent : cs.outlineVariant,
+              width: selected ? 2 : 1,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? accent : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? accent : cs.onSurface,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color color;
-  final bool isAmount;
-
-  const _SummaryRow({
-    required this.label,
-    required this.value,
-    required this.color,
-    this.isAmount = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 14, color: color.withValues(alpha: 0.7)),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: isAmount ? 18 : 14,
-            fontWeight: isAmount ? FontWeight.bold : FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 }

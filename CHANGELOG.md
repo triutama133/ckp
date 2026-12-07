@@ -237,3 +237,10 @@ All remaining issues are stylistic/informational:
 - Fixed: **Pengeluaran** counted money you put into savings or investments as spending. It no longer does (the History screen already worked this way), so "Sisa" and the chat summary change too. The saved amount is shown on its own line.
 - Latest entries come next. Then at most **two** tips (the ones needing attention first; the emergency-fund tip only in the monthly view) instead of up to ten. Month/year comparison shows only when you pick it. Then categories, up to three Targets (with "Lihat semua"), and Gold if you have any. The four-box grid (Saldo bersih / Tabungan / Investasi / Emas) is gone: the same facts are inside the Total aset card.
 
+### ✍️ A simpler Manual form
+- Top to bottom: "Dicatat ke" (Pribadi / grup), two big buttons **Pengeluaran** and **Pemasukan** (Tabungan, Investasi and Transfer are small chips under them), the amount with +10rb/+50rb/+100rb/+500rb shortcuts, **six category buttons**, and the date as **Hari ini / Kemarin / Pilih tanggal**. Then Simpan. The bottom button says what it will save ("Simpan pengeluaran · Rp 35.000").
+- Categories: the six you use most in the space you are recording to come first; "Lainnya" opens the search for the rest. A category you pick stays visible.
+- Everything else is under **Detail**, closed by default and showing the chosen account on its label ("Detail · BCA"): source account, note, target (for Tabungan and Investasi) and "Catat banyak item sekaligus" (batch, with a "Satu item saja" way back). Transfer shows its two accounts right away because both are needed.
+- The form starts on the account you used last time in that space and keeps it after saving, so most entries need no account tap. Before, the account and category were reset after every save.
+- Removed: the "Ringkasan" box (the Simpan button already says it) and the long dropdown for Kategori.
+
