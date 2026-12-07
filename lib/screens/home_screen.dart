@@ -467,7 +467,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       if (confirm == true && mounted) {
                         try {
                           // Personal entries live only on this phone.
-                          if (!await confirmLogoutDataLoss(context)) return;
+                          final dataChoice = await askLogoutDataChoice(context);
+                          if (dataChoice == LogoutDataChoice.cancel) return;
                           if (!mounted) return;
                           // Guard: check for pending local changes before logging out
                           final hasPending = await SyncService.instance
@@ -549,7 +550,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             // if choice == 1 -> logout anyway
                           }
 
-                          await AuthService.instance.signOut();
+                          await AuthService.instance.signOut(
+                            keepPersonalData:
+                                dataChoice == LogoutDataChoice.keep,
+                          );
                           if (mounted) {
                             context.go('/login');
                           }

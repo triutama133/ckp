@@ -1,8 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 
 void main() {
+  group('personal copy on the phone', snapshotTests);
+
   group('LocalOnlySummary', () {
     test('is empty with nothing personal', () {
       expect(const LocalOnlySummary().isEmpty, isTrue);
@@ -67,5 +71,126 @@ void main() {
         ]),
       );
     });
+  });
+}
+
+// Saving and restoring the personal copy kept on the phone at logout.
+void snapshotTests() {
+  sqfliteFfiInit();
+
+  late Database db;
+  late Directory dir;
+
+  Future<void> addTables() async {
+    await db.execute(
+      'CREATE TABLE transactions (id TEXT PRIMARY KEY, amount REAL, groupId TEXT, deletedAt INTEGER)',
+    );
+    await db.execute(
+      'CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, balance REAL, openingBalance REAL, groupId TEXT)',
+    );
+  }
+
+  setUp(() async {
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    dir = await Directory.systemTemp.createTemp('snapshot_test');
+    await addTables();
+    await db.insert('transactions', {'id': 'p1', 'amount': 35000.0});
+    await db.insert('transactions', {
+      'id': 'p2',
+      'amount': 1000.0,
+      'deletedAt': 5,
+    });
+    await db.insert('transactions', {
+      'id': 'g1',
+      'amount': 99.0,
+      'groupId': 'grp',
+    });
+    await db.insert('accounts', {
+      'id': 'a1',
+      'name': 'BCA',
+      'balance': 1500000.0,
+      'openingBalance': 1200000.0,
+    });
+  });
+
+  tearDown(() async {
+    await db.close();
+    await dir.delete(recursive: true);
+  });
+
+  final svc = BackupService.instance;
+
+  test(
+    'keeps personal rows only, and what a logout clears comes back',
+    () async {
+      expect(await svc.savePersonalSnapshot('u1', db: db, dir: dir), 3);
+      expect(await svc.hasPersonalSnapshot('u1', dir: dir), isTrue);
+
+      // What logout does: clear the tables.
+      await db.delete('transactions');
+      await db.delete('accounts');
+
+      expect(await svc.restorePersonalSnapshot('u1', db: db, dir: dir), 3);
+      final tx = await db.query('transactions', orderBy: 'id');
+      expect(tx.map((r) => r['id']), ['p1', 'p2']); // the group row stayed out
+      expect(tx.first['amount'], 35000.0);
+      expect(tx.last['deletedAt'], 5);
+      final acc = (await db.query('accounts')).single;
+      expect(acc['openingBalance'], 1200000.0);
+      expect(acc['balance'], 1500000.0);
+    },
+  );
+
+  test('the saved copy is used once', () async {
+    await svc.savePersonalSnapshot('u1', db: db, dir: dir);
+    await svc.restorePersonalSnapshot('u1', db: db, dir: dir);
+    expect(await svc.hasPersonalSnapshot('u1', dir: dir), isFalse);
+    expect(await svc.restorePersonalSnapshot('u1', db: db, dir: dir), 0);
+  });
+
+  test('another user does not get this copy', () async {
+    await svc.savePersonalSnapshot('u1', db: db, dir: dir);
+    await db.delete('transactions');
+    expect(await svc.restorePersonalSnapshot('u2', db: db, dir: dir), 0);
+    expect(await db.query('transactions'), isEmpty);
+  });
+
+  test('deleting the copy means nothing comes back', () async {
+    await svc.savePersonalSnapshot('u1', db: db, dir: dir);
+    await svc.deletePersonalSnapshot('u1', dir: dir);
+    expect(await svc.restorePersonalSnapshot('u1', db: db, dir: dir), 0);
+  });
+
+  test('a restore does not duplicate rows that are still there', () async {
+    await svc.savePersonalSnapshot('u1', db: db, dir: dir);
+    await svc.restorePersonalSnapshot('u1', db: db, dir: dir);
+    expect(await db.query('transactions'), hasLength(3)); // p1, p2, g1
+  });
+
+  test('columns that no longer exist are skipped, not fatal', () async {
+    await File('${dir.path}/personal_snapshot_u3.json').writeAsString(
+      buildBackupJson(
+        tables: {
+          'transactions': [
+            {'id': 'old', 'amount': 5.0, 'columnFromTheFuture': 'x'},
+          ],
+        },
+        createdAt: DateTime.utc(2026, 12, 8),
+        dbVersion: 99,
+      ),
+    );
+    expect(await svc.restorePersonalSnapshot('u3', db: db, dir: dir), 1);
+    expect(
+      (await db.query('transactions', where: "id = 'old'")).single['amount'],
+      5.0,
+    );
+  });
+
+  test('a file that is not ours is ignored', () async {
+    await File(
+      '${dir.path}/personal_snapshot_u4.json',
+    ).writeAsString('{"hello":1}');
+    expect(await svc.restorePersonalSnapshot('u4', db: db, dir: dir), 0);
+    expect(parseBackupTables('not json'), isNull);
   });
 }

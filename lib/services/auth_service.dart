@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
@@ -106,6 +107,7 @@ class AuthService {
         }
 
         await _saveUserIdLocally(newUserId);
+        await _restoreSavedPersonalData(newUserId);
         // Ensure public.users row exists (in case signup happened before we added this)
         await _ensureUserProfile(newUserId, email, null);
 
@@ -176,6 +178,7 @@ class AuthService {
         }
 
         await _saveUserIdLocally(newUserId);
+        await _restoreSavedPersonalData(newUserId);
         // Ensure public.users row exists for Google sign-in too
         await _ensureUserProfile(
           newUserId,
@@ -202,9 +205,31 @@ class AuthService {
     }
   }
 
-  /// Sign out
-  Future<void> signOut() async {
+  /// Brings back the personal entries saved on this phone at the last logout.
+  Future<void> _restoreSavedPersonalData(String userId) async {
     try {
+      await BackupService.instance.restorePersonalSnapshot(userId);
+    } catch (e) {
+      // The saved copy stays on the phone, so the next login tries again.
+      AppLogger.info('⚠️  Could not restore saved personal data: $e');
+    }
+  }
+
+  /// Sign out. With [keepPersonalData], the user's personal entries (never
+  /// uploaded) are first saved on this phone and restored at the next login;
+  /// if that save fails the sign out stops, so nothing is cleared unsaved.
+  /// Without it, personal entries are deleted for good.
+  Future<void> signOut({bool keepPersonalData = false}) async {
+    try {
+      final userId = _supabase.auth.currentUser?.id ?? await getLocalUserId();
+      if (userId != null) {
+        if (keepPersonalData) {
+          await BackupService.instance.savePersonalSnapshot(userId);
+        } else {
+          await BackupService.instance.deletePersonalSnapshot(userId);
+        }
+      }
+
       // Attempt best-effort sync before signing out so local changes are pushed
       try {
         AppLogger.info('🔄 Attempting final sync before sign out...');
