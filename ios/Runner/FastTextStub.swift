@@ -17,10 +17,9 @@ public class FastTextStub: NSObject {
       // let path = args?["path"] as? String
       result(nil)
     case "predict":
-      // let args = call.arguments as? [String:Any]
-      // let text = args?["text"] as? String ?? ""
-      // return sample
-      result([["label": "create", "score": 0.75]])
+      // Native fastText inference is not bundled on iOS yet; return empty
+      // predictions so callers fall back cleanly to Dart keyword/learned rules.
+      result([])
     default:
       result(FlutterMethodNotImplemented)
     }

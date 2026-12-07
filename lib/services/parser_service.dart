@@ -599,7 +599,10 @@ class ParserService {
                       .replaceAll('__label__', '')
                       .replaceAll('label__', '')
                       .trim();
-                  if (score >= 0.4 && labelClean.isNotEmpty) {
+                  const intentLabels = {'create', 'delete', 'summary', 'query'};
+                  if (score >= 0.4 &&
+                      labelClean.isNotEmpty &&
+                      !intentLabels.contains(labelClean.toLowerCase())) {
                     // map predicted label to category if it matches our built-in map
                     final lookup = _categoryMap.firstWhere(
                       (e) =>
