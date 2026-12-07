@@ -5,11 +5,13 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
+import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:intl/intl.dart';
 import 'package:showcaseview/showcaseview.dart';
 
@@ -23,7 +25,9 @@ class GoalsScreen extends HookWidget {
     final goals = useState<List<Goal>>([]);
     final groups = useState<List<Group>>([]);
     final accounts = useState<List<Account>>([]);
-    final selectedGroupId = useState<String?>(null);
+    final selectedGroupId = useState<String?>(
+      ActiveSpace.instance.groupId.value,
+    );
     final isLoading = useState(true);
     final showCompleted = useState(false);
     final goalsTourStarted = useState(false);
@@ -113,6 +117,7 @@ class GoalsScreen extends HookWidget {
         if (selectedGroupId.value != null &&
             !gs.any((g) => g.id == selectedGroupId.value)) {
           selectedGroupId.value = null;
+          await ActiveSpace.instance.select(null);
         }
         final accts = await DBService.instance.getAccounts();
         accounts.value = accts;
@@ -124,6 +129,16 @@ class GoalsScreen extends HookWidget {
       unawaited(loadGroupsAndAccounts());
       return null;
     }, [showCompleted.value, selectedGroupId.value]);
+
+    // Follow the shared "Dicatat ke" choice made on any tab.
+    useEffect(() {
+      void follow() {
+        selectedGroupId.value = ActiveSpace.instance.groupId.value;
+      }
+
+      ActiveSpace.instance.groupId.addListener(follow);
+      return () => ActiveSpace.instance.groupId.removeListener(follow);
+    }, const []);
 
     // CRITICAL: Auto-reload when tab becomes visible after manual transaction
     useEffect(() {
@@ -278,7 +293,7 @@ class GoalsScreen extends HookWidget {
                           items: [
                             const DropdownMenuItem(
                               value: null,
-                              child: Text('Personal'),
+                              child: Text('Pribadi'),
                             ),
                             ...groups.value.map(
                               (g) => DropdownMenuItem(
@@ -562,6 +577,11 @@ class GoalsScreen extends HookWidget {
           await DBService.instance.updateGoal(newGoal);
         }
 
+        // Show the goal where it was saved, so it never seems to vanish.
+        if (goalGroupId != selectedGroupId.value) {
+          selectedGroupId.value = goalGroupId;
+          await ActiveSpace.instance.select(goalGroupId);
+        }
         await loadGoals();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -681,49 +701,6 @@ class GoalsScreen extends HookWidget {
       },
       builder: (showcaseContext) {
         goalsShowcaseContext.value = showcaseContext;
-        String goalScopeLabel() {
-          if (selectedGroupId.value == null) return 'Target personal';
-          for (final g in groups.value) {
-            if (g.id == selectedGroupId.value) return 'Grup: ${g.name}';
-          }
-          return 'Target grup';
-        }
-
-        Future<void> pickGoalScope() async {
-          final picked = await showModalBottomSheet<String>(
-            context: context,
-            showDragHandle: true,
-            builder: (sheetContext) => SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: const Text('Target personal'),
-                    trailing: selectedGroupId.value == null
-                        ? const Icon(Icons.check)
-                        : null,
-                    onTap: () => Navigator.pop(sheetContext, ''),
-                  ),
-                  ...groups.value.map(
-                    (g) => ListTile(
-                      leading: const Icon(Icons.groups_outlined),
-                      title: Text('Grup: ${g.name}'),
-                      trailing: selectedGroupId.value == g.id
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => Navigator.pop(sheetContext, g.id),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
-          if (picked != null)
-            selectedGroupId.value = picked.isEmpty ? null : picked;
-        }
-
         Future<void> confirmDeleteGoal(Goal goal) async {
           final confirm = await showDialog<bool>(
             context: context,
@@ -828,20 +805,15 @@ class GoalsScreen extends HookWidget {
                       key: filterShowcaseKey,
                       title: 'Filter Target',
                       description:
-                          'Atur target berdasarkan Personal atau Grup, dan tampilkan/ sembunyikan target yang sudah selesai.',
+                          'Pilih target Pribadi atau grup, dan tampilkan/ sembunyikan target yang sudah selesai.',
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                         child: Row(
                           children: [
                             Expanded(
-                              child: _GoalScopePill(
-                                icon: selectedGroupId.value == null
-                                    ? Icons.person_outline
-                                    : Icons.groups_outlined,
-                                label: goalScopeLabel(),
-                                onTap: groups.value.isEmpty
-                                    ? null
-                                    : pickGoalScope,
+                              child: SpaceSwitcher(
+                                label: 'Target untuk',
+                                showWhenAlone: true,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -883,7 +855,7 @@ class GoalsScreen extends HookWidget {
                                       const SizedBox(height: 10),
                                   itemBuilder: (context, index) {
                                     final goal = goals.value[index];
-                                    String scope = 'Personal';
+                                    String scope = 'Pribadi';
                                     if (goal.groupId != null) {
                                       scope = 'Grup';
                                       for (final g in groups.value) {
@@ -921,46 +893,6 @@ class GoalsScreen extends HookWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _GoalScopePill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  const _GoalScopePill({required this.icon, required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: cs.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-              if (onTap != null)
-                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

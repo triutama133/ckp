@@ -3,11 +3,13 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
+import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:intl/intl.dart';
 import 'package:showcaseview/showcaseview.dart';
 
@@ -23,8 +25,11 @@ class AccountsScreen extends HookWidget {
     final isLoading = useState(true);
 
     // Filter state - untuk memilih Personal atau Grup
-    final filterScope = useState<String>('personal'); // 'personal' or 'group'
-    final selectedFilterGroupId = useState<String?>(null);
+    final initialSpace = ActiveSpace.instance.groupId.value;
+    final filterScope = useState<String>(
+      initialSpace == null ? 'personal' : 'group',
+    ); // 'personal' or 'group'
+    final selectedFilterGroupId = useState<String?>(initialSpace);
     final accountsTourStarted = useState(false);
     final accountsShowcaseContext = useState<BuildContext?>(null);
     final filterShowcaseKey = useMemoized(() => GlobalKey(), const []);
@@ -44,6 +49,7 @@ class AccountsScreen extends HookWidget {
                 !groupData.any((g) => g.id == selectedFilterGroupId.value))) {
           filterScope.value = 'personal';
           selectedFilterGroupId.value = null;
+          await ActiveSpace.instance.select(null);
         }
       } catch (e) {
         if (context.mounted) {
@@ -54,6 +60,18 @@ class AccountsScreen extends HookWidget {
       }
       isLoading.value = false;
     }
+
+    // Follow the shared "Dicatat ke" choice made on any tab.
+    useEffect(() {
+      void follow() {
+        final id = ActiveSpace.instance.groupId.value;
+        filterScope.value = id == null ? 'personal' : 'group';
+        selectedFilterGroupId.value = id;
+      }
+
+      ActiveSpace.instance.groupId.addListener(follow);
+      return () => ActiveSpace.instance.groupId.removeListener(follow);
+    }, const []);
 
     useEffect(() {
       loadAccounts();
@@ -109,8 +127,10 @@ class AccountsScreen extends HookWidget {
       String selectedType = account?.type ?? 'cash';
       String selectedIcon = account?.icon ?? '💵';
       String selectedColor = account?.color ?? '#4CAF50';
-      String selectedScope = account?.scope ?? 'personal';
-      String? selectedGroupId = account?.groupId;
+      String selectedScope =
+          account?.scope ??
+          (filterScope.value == 'group' ? 'group' : 'personal');
+      String? selectedGroupId = account?.groupId ?? selectedFilterGroupId.value;
 
       final typeOptions = {
         'cash': 'Tunai',
@@ -207,7 +227,7 @@ class AccountsScreen extends HookWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Pilih apakah akun ini untuk Personal atau Grup',
+                          'Pilih apakah akun ini untuk Pribadi atau Grup',
                           style: TextStyle(
                             fontSize: 13,
                             color: Theme.of(
@@ -237,7 +257,7 @@ class AccountsScreen extends HookWidget {
                                       ),
                                     const Text('👤 '),
                                     const Text(
-                                      'Personal',
+                                      'Pribadi',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -716,7 +736,7 @@ class AccountsScreen extends HookWidget {
     Future<void> _resetCurrentWallet() async {
       final isPersonal = filterScope.value == 'personal';
       final activeGroupId = selectedFilterGroupId.value;
-      final walletLabel = isPersonal ? 'Personal' : 'Grup ini';
+      final walletLabel = isPersonal ? 'Pribadi' : 'Grup ini';
 
       if (!isPersonal && (activeGroupId == null || activeGroupId.isEmpty)) {
         if (!context.mounted) return;
@@ -882,60 +902,6 @@ class AccountsScreen extends HookWidget {
       },
       builder: (showcaseContext) {
         accountsShowcaseContext.value = showcaseContext;
-        String scopeLabel() {
-          if (filterScope.value == 'personal') return 'Personal';
-          for (final g in groups.value) {
-            if (g.id == selectedFilterGroupId.value) return g.name;
-          }
-          return 'Grup';
-        }
-
-        Future<void> pickScope() async {
-          final picked = await showModalBottomSheet<String>(
-            context: context,
-            showDragHandle: true,
-            builder: (sheetContext) => SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: const Text('Personal'),
-                    trailing: filterScope.value == 'personal'
-                        ? const Icon(Icons.check)
-                        : null,
-                    onTap: () => Navigator.pop(sheetContext, 'personal'),
-                  ),
-                  ...groups.value.map(
-                    (g) => ListTile(
-                      leading: Text(
-                        g.icon ?? '👥',
-                        style: const TextStyle(fontSize: 22),
-                      ),
-                      title: Text(g.name),
-                      trailing:
-                          filterScope.value == 'group' &&
-                              selectedFilterGroupId.value == g.id
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => Navigator.pop(sheetContext, g.id),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
-          if (picked == null) return;
-          if (picked == 'personal') {
-            filterScope.value = 'personal';
-            selectedFilterGroupId.value = null;
-          } else {
-            filterScope.value = 'group';
-            selectedFilterGroupId.value = picked;
-          }
-        }
-
         return Scaffold(
           appBar: AppBar(
             title: const Text('Akun & Sumber Dana'),
@@ -976,15 +942,12 @@ class AccountsScreen extends HookWidget {
                       key: filterShowcaseKey,
                       title: 'Filter Dompet Akun',
                       description:
-                          'Pilih Personal atau Grup untuk melihat akun sesuai konteks dompet aktif.',
+                          'Pilih Pribadi atau grup untuk melihat akun sesuai konteks dompet aktif.',
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                        child: _ScopePill(
-                          icon: filterScope.value == 'personal'
-                              ? Icons.person_outline
-                              : Icons.groups_outlined,
-                          label: scopeLabel(),
-                          onTap: groups.value.isEmpty ? null : pickScope,
+                        child: const SpaceSwitcher(
+                          label: 'Akun di',
+                          showWhenAlone: true,
                         ),
                       ),
                     ),
@@ -1045,7 +1008,7 @@ class AccountsScreen extends HookWidget {
                                                     .firstOrNull
                                                     ?.name ??
                                                 'Grup')
-                                          : 'Personal',
+                                          : 'Pribadi',
                                       isVirtual: isVirtual,
                                       onTap: isVirtual
                                           ? null
@@ -1099,46 +1062,6 @@ String _accountTypeLabel(String? type) {
       return 'Kartu kredit';
     default:
       return 'Tunai';
-  }
-}
-
-class _ScopePill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  const _ScopePill({required this.icon, required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: cs.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-              if (onTap != null)
-                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
