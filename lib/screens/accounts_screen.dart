@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
@@ -746,6 +748,20 @@ class AccountsScreen extends HookWidget {
         return;
       }
 
+      if (!isPersonal) {
+        final me = AuthService.instance.userId;
+        final member = me == null
+            ? null
+            : await DBService.instance.getMemberByUser(activeGroupId!, me);
+        if (!canResetGroup(member?.role)) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(GroupResetForbidden().toString())),
+          );
+          return;
+        }
+      }
+
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -807,6 +823,11 @@ class AccountsScreen extends HookWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Reset dompet $walletLabel berhasil')),
         );
+      } on GroupResetForbidden catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       } catch (e) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(

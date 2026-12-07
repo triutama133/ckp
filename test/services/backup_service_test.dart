@@ -265,49 +265,52 @@ void snapshotTests() {
     expect(await db.query('groups', where: "id = 'g_skip'"), isEmpty);
   });
 
-  test('restoreBackupJson restores exported tables and rejects invalid JSON', () async {
-    await db.execute('CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT)');
-    final payload = buildBackupJson(
-      tables: {
-        'transactions': [
-          {'id': 'imp1', 'amount': 42000.0},
-        ],
-        'accounts': [
-          {
-            'id': 'imp_acc',
-            'name': 'Mandiri',
-            'balance': 500000.0,
-            'openingBalance': 500000.0,
-          },
-        ],
-        'groups': [
-          {'id': 'imp_grp', 'name': 'Keluarga'},
-        ],
-      },
-      createdAt: DateTime.utc(2026, 12, 8),
-      dbVersion: 26,
-    );
+  test(
+    'restoreBackupJson restores exported tables and rejects invalid JSON',
+    () async {
+      await db.execute('CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT)');
+      final payload = buildBackupJson(
+        tables: {
+          'transactions': [
+            {'id': 'imp1', 'amount': 42000.0},
+          ],
+          'accounts': [
+            {
+              'id': 'imp_acc',
+              'name': 'Mandiri',
+              'balance': 500000.0,
+              'openingBalance': 500000.0,
+            },
+          ],
+          'groups': [
+            {'id': 'imp_grp', 'name': 'Keluarga'},
+          ],
+        },
+        createdAt: DateTime.utc(2026, 12, 8),
+        dbVersion: 26,
+      );
 
-    final count = await svc.restoreBackupJson(payload, db: db);
-    expect(count, 3);
-    expect(
-      (await db.query('transactions', where: "id = 'imp1'")).single['amount'],
-      42000.0,
-    );
-    expect(
-      (await db.query(
-        'accounts',
-        where: "id = 'imp_acc'",
-      )).single['openingBalance'],
-      500000.0,
-    );
-    expect(await db.query('groups', where: "id = 'imp_grp'"), hasLength(1));
+      final count = await svc.restoreBackupJson(payload, db: db);
+      expect(count, 3);
+      expect(
+        (await db.query('transactions', where: "id = 'imp1'")).single['amount'],
+        42000.0,
+      );
+      expect(
+        (await db.query(
+          'accounts',
+          where: "id = 'imp_acc'",
+        )).single['openingBalance'],
+        500000.0,
+      );
+      expect(await db.query('groups', where: "id = 'imp_grp'"), hasLength(1));
 
-    await expectLater(
-      () => svc.restoreBackupJson('{"not":"ckp"}', db: db),
-      throwsA(isA<FormatException>()),
-    );
-  });
+      await expectLater(
+        () => svc.restoreBackupJson('{"not":"ckp"}', db: db),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
 
   test('restoreBackupJson personalOnly skips group metadata tables', () async {
     await db.execute('CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT)');

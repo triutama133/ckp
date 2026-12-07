@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🔐 Group reset and invite links (1.0.16)
+- Only a group's owner or admin can reset the group wallet. Members now see a short explanation instead of the reset dialog.
+- The server decides: the `group_reset` function checks the role first, and the phone no longer has a back-door that edits group tables directly. Deploy it with `supabase functions deploy group_reset`.
+- Invite links (`ckp://invite?token=…`) now open the app on the Join-group screen with the code filled in. If you are not logged in yet, the code waits until you are. Shared text no longer includes a placeholder web link.
+- Also in this release: delete account (Settings → Keamanan), restore from a JSON backup, faster lists (database indexes), authenticated realtime worker.
+
 ### 🧹 Clean-up
 - Removed the old `ckp://reset-password` link handler and its screen. Password reset only uses the emailed 6-digit code, so that link could never be reached.
 

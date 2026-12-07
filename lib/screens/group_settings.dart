@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/invite_link.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -168,7 +169,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   Future<void> _showQrCode(String token) async {
-    final deep = 'ckp://invite?token=$token';
+    final deep = inviteLinkFor(token);
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -251,12 +252,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                     IconButton(
                       icon: const Icon(Icons.share),
                       onPressed: () async {
-                        // create a deep-link and a web fallback link
-                        final deep = 'ckp://invite?token=${i.token}';
-                        final web =
-                            'https://your-app.example.com/invite?token=${i.token}';
+                        final deep = inviteLinkFor(i.token);
                         final text =
-                            'Anda diundang ke grup. Token: ${i.token}\nLink deep: $deep\nLink web: $web';
+                            'Kamu diundang ke grup keuangan. Buka link ini di HP yang sudah terpasang aplikasinya: $deep\n\nAtau tempel kode ini di Gabung grup: ${i.token}';
                         await Clipboard.setData(ClipboardData(text: text));
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(

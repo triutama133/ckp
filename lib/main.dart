@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:app_links/app_links.dart';
+import 'package:catatan_keuangan_pintar/services/invite_link.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -181,9 +183,43 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  StreamSubscription<Uri>? _linkSub;
+
+  /// Invite links (`ckp://invite?token=…`) open the join screen.
+  Future<void> _listenForInviteLinks() async {
+    try {
+      final links = AppLinks();
+      final first = await links.getInitialLink();
+      if (first != null) _handleLink(first);
+      _linkSub = links.uriLinkStream.listen(
+        _handleLink,
+        onError: (Object e) => AppLogger.info('❌ Link error: $e'),
+      );
+    } catch (e) {
+      AppLogger.info('❌ Could not listen for links: $e');
+    }
+  }
+
+  void _handleLink(Uri uri) {
+    final token = inviteTokenFrom(uri);
+    if (token == null) return;
+    PendingInvite.set(token);
+    // Already past the splash: re-visit Home so the router hands the code over.
+    // On a cold start the splash reaches Home by itself, which does the same.
+    final path = AppRouter.router.routeInformationProvider.value.uri.path;
+    if (path != '/') AppRouter.router.go('/home');
+  }
+
+  @override
+  void dispose() {
+    _linkSub?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _listenForInviteLinks();
     var workerFlag = '';
     try {
       workerFlag = dotenv.env['ENABLE_CLIENT_REALTIME_WORKER'] ?? '';

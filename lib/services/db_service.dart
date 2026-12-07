@@ -9,6 +9,7 @@ import 'package:catatan_keuangan_pintar/models/models.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 
@@ -3444,6 +3445,10 @@ class DBService {
     final now = DateTime.now().millisecondsSinceEpoch;
     const activeRow = '(deletedAt IS NULL OR deletedAt = 0)';
 
+    // Ask the server first: it alone decides who may reset a group. A refusal
+    // throws before anything on this phone is touched.
+    await _requestGroupResetInCloud(groupId, now);
+
     await db.transaction((txn) async {
       // Reset group accounts to 0 balance
       final resetAccounts = await txn.rawUpdate(
@@ -3485,7 +3490,6 @@ class DBService {
         '🧹 [RESET][group=$groupId] accounts=$resetAccounts tx=$resetTransactions goals=$resetGoals gold_holdings=$resetGoldHoldings gold_tx=$resetGoldTransactions messages=$resetMessages',
       );
     });
-    await _propagateGroupResetToCloud(groupId, now);
     print('✅ Group data reset (values to 0) for $groupId');
   }
 
@@ -3541,81 +3545,33 @@ class DBService {
     print('✅ Personal data reset (values to 0)');
   }
 
-  Future<void> _propagateGroupResetToCloud(String groupId, int nowMs) async {
+  /// Resets the group in the cloud through the `group_reset` Edge Function,
+  /// which only accepts the group's creator, owners and admins.
+  ///
+  /// Throws [GroupResetForbidden] when the server refuses. If the server cannot
+  /// be reached (offline), the local reset still goes ahead and the normal
+  /// sync pushes it later. There is deliberately no direct table update from
+  /// the phone as a fallback: it would let any member bypass the role check.
+  Future<void> _requestGroupResetInCloud(String groupId, int nowMs) async {
     if (groupId.isEmpty) return;
     final nowIso = DateTime.fromMillisecondsSinceEpoch(
       nowMs,
     ).toUtc().toIso8601String();
-
-    // Preferred path: server-side reset via Edge Function with service-role.
-    // This avoids client-side RLS limitations for group-wide mass updates.
     try {
-      final res = await _supabase.functions.invoke(
-        'group_reset',
-        method: HttpMethod.post,
-        body: {'group_id': groupId, 'reset_at': nowIso},
-      );
-      print(
-        '☁️ [RESET-CLOUD][$groupId] function group_reset status=${res.status}',
-      );
-      if (res.status >= 200 && res.status < 300) {
-        return;
-      }
+      final res = await _supabase.functions
+          .invoke(
+            'group_reset',
+            method: HttpMethod.post,
+            body: {'group_id': groupId, 'reset_at': nowIso},
+          )
+          .timeout(const Duration(seconds: 20));
+      print('☁️ [RESET-CLOUD][$groupId] group_reset status=${res.status}');
+    } on FunctionException catch (e) {
+      if (e.status == 403) throw GroupResetForbidden();
+      print('⚠️ [RESET-CLOUD][$groupId] group_reset failed: ${e.status}');
     } catch (e) {
-      print('⚠️ [RESET-CLOUD][$groupId] function group_reset failed: $e');
+      print('⚠️ [RESET-CLOUD][$groupId] group_reset not reached: $e');
     }
-
-    Future<void> runStep(String label, Future<void> Function() action) async {
-      try {
-        await action();
-        print('☁️ [RESET-CLOUD][$groupId] $label ok');
-      } catch (e) {
-        print('⚠️ [RESET-CLOUD][$groupId] $label failed: $e');
-      }
-    }
-
-    // Push reset to cloud immediately so other members/devices don't wait for periodic sync.
-    await runStep('accounts', () async {
-      await _supabase
-          .from('accounts')
-          .update({'balance': 0, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
-
-    await runStep('goals', () async {
-      await _supabase
-          .from('goals')
-          .update({'current_amount': 0, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
-
-    await runStep('gold_holdings', () async {
-      await _supabase
-          .from('gold_holdings')
-          .update({'grams': 0, 'purchase_price': 0, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
-
-    await runStep('transactions', () async {
-      await _supabase
-          .from('transactions')
-          .update({'deleted_at': nowIso, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
-
-    await runStep('gold_transactions', () async {
-      await _supabase
-          .from('gold_transactions')
-          .update({'deleted_at': nowIso, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
-
-    await runStep('messages', () async {
-      await _supabase
-          .from('messages')
-          .update({'deleted_at': nowIso, 'updated_at': nowIso})
-          .eq('group_id', groupId);
-    });
   }
 
   Future<void> leaveGroup(String groupId, String userId) async {

@@ -31,6 +31,16 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- app_links handles invite links itself; keep Flutter's own
+                 deep-link routing off so the router is not also pushed. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <!-- Invite links: ckp://invite?token=... (handled by app_links) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="ckp" android:host="invite"/>
+            </intent-filter>
         </activity>
         <!-- Default FCM notification channel for system-delivered notifications (app killed) -->
         <meta-data

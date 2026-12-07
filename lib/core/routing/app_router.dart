@@ -15,6 +15,7 @@ import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/gold_savings_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
+import 'package:catatan_keuangan_pintar/services/invite_link.dart';
 import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
 import 'package:catatan_keuangan_pintar/screens/notifications_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/settings_screen.dart';
@@ -111,7 +112,9 @@ class AppRouter {
       GoRoute(
         path: '/accept-invite',
         name: 'accept-invite',
-        builder: (context, state) => const AcceptInviteScreen(),
+        builder: (context, state) => AcceptInviteScreen(
+          initialToken: state.uri.queryParameters['token'],
+        ),
       ),
 
       // Settings & System Routes
@@ -177,6 +180,14 @@ class AppRouter {
       if (location == '/') return null;
 
       if (!isLoggedIn && !isAuthRoute) return '/login';
+      // An invite link opened the app: show the join screen once the person
+      // is logged in and lands on Home.
+      if (isLoggedIn && location == '/home') {
+        final invite = PendingInvite.take();
+        if (invite != null) {
+          return '/accept-invite?token=${Uri.encodeQueryComponent(invite)}';
+        }
+      }
       // A logged-in user may open the reset flow from Settings.
       if (isLoggedIn && isAuthRoute && location != '/forgot-password') {
         return '/home';

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
@@ -7,14 +8,19 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 
 class AcceptInviteScreen extends StatefulWidget {
-  const AcceptInviteScreen({Key? key}) : super(key: key);
+  /// A code that came in with an invite link; filled in for the person.
+  final String? initialToken;
+
+  const AcceptInviteScreen({Key? key, this.initialToken}) : super(key: key);
 
   @override
   _AcceptInviteScreenState createState() => _AcceptInviteScreenState();
 }
 
 class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(
+    text: widget.initialToken ?? '',
+  );
   bool _loading = false;
 
   Future<void> _accept() async {
@@ -49,7 +55,11 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
               content: Text('Invite diterima. Anda sekarang anggota grup.'),
             ),
           );
-          Navigator.of(context).pop(true);
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop(true);
+          } else {
+            context.go('/home');
+          }
         }
       }
     } catch (e) {
