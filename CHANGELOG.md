@@ -222,3 +222,7 @@ All remaining issues are stylistic/informational:
 - Fixed: the Dashboard's "Progress Tujuan" and the Target screen in Pribadi mode listed every target you can see, your own plus those of all your groups, so you saw several "Dana Darurat" (each space gets one) with no way to tell which was which. Both now show only the space chosen in "Dicatat ke". Deleted targets also no longer reappear under "Selesai".
 - The automatic "Dana Darurat" is now added one at a time and only if the space has none (also not a finished one), so two screens loading at once cannot add it twice.
 
+### 🛟 Logout no longer deletes personal data by surprise
+- Your Pribadi entries (transactions, accounts, targets) are never uploaded; only group data is. Logging out clears the phone's database, so they were deleted for good with a single "Are you sure?". Now, if you have any, Logout first says how many ("12 transaksi, 2 akun") and offers **Simpan cadangan**: a JSON file with all your data, shared through the phone's share sheet (save to Files, Drive, AirDrop...). You can back up and then still choose "Hapus & logout" or "Batal". With no personal data the logout works as before.
+- Not built yet: restoring a backup file back into the app. Until then the file is a safe copy of your data, not something the app can import. Signing in with a different account also clears the database; that path has no warning yet.
+

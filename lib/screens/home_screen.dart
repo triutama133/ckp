@@ -20,6 +20,7 @@ import 'package:catatan_keuangan_pintar/services/onboarding_service.dart';
 import 'package:catatan_keuangan_pintar/services/invitation_handler.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/feature_hint.dart';
+import 'package:catatan_keuangan_pintar/widgets/logout_data_warning.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -465,6 +466,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
                       if (confirm == true && mounted) {
                         try {
+                          // Personal entries live only on this phone.
+                          if (!await confirmLogoutDataLoss(context)) return;
+                          if (!mounted) return;
                           // Guard: check for pending local changes before logging out
                           final hasPending = await SyncService.instance
                               .hasPendingLocalChanges();
