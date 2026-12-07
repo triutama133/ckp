@@ -19,6 +19,9 @@ function json(data: Json, status = 200) {
 
 serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+    return json({ error: "Server configuration missing" }, 500);
+  }
 
   try {
     const authHeader = req.headers.get("Authorization") ?? "";
@@ -36,23 +39,40 @@ serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Validate caller identity from JWT and ensure caller is accepted member of group.
+    // Validate caller identity from JWT and ensure caller is group creator or accepted owner/admin.
     const { data: userData, error: userErr } = await admin.auth.getUser(token);
     if (userErr || !userData?.user?.id) {
       return json({ error: "Unauthorized", details: userErr?.message }, 401);
     }
     const callerId = userData.user.id;
 
+    const { data: groupRow, error: groupErr } = await admin
+      .from("groups")
+      .select("id, created_by")
+      .eq("id", groupId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (groupErr) return json({ error: "Group check failed", details: groupErr.message }, 500);
+    if (!groupRow) return json({ error: "Group not found" }, 404);
+
     const { data: member, error: memberErr } = await admin
       .from("group_members")
-      .select("id")
+      .select("id, role")
       .eq("group_id", groupId)
       .eq("user_id", callerId)
       .eq("status", "accepted")
       .is("deleted_at", null)
       .maybeSingle();
     if (memberErr) return json({ error: "Membership check failed", details: memberErr.message }, 500);
-    if (!member) return json({ error: "Forbidden: not a group member" }, 403);
+
+    const isCreator = groupRow.created_by === callerId;
+    const isAdminRole = member?.role === "owner" || member?.role === "admin";
+    if (!isCreator && !isAdminRole) {
+      return json(
+        { error: "Forbidden: only group owner or admin can reset group data" },
+        403,
+      );
+    }
 
     const countRows = async (table: string) => {
       const { count, error } = await admin

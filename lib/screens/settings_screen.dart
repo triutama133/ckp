@@ -1,14 +1,29 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
-import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  final Future<void> Function()? deleteAccountFn;
+  final Future<LocalOnlySummary> Function()? localSummaryFn;
+  final Future<void> Function(BuildContext)? shareBackupFn;
+  final Future<int?> Function()? restoreBackupFn;
+  final bool? isLoggedInOverride;
+
+  const SettingsScreen({
+    super.key,
+    this.deleteAccountFn,
+    this.localSummaryFn,
+    this.shareBackupFn,
+    this.restoreBackupFn,
+    this.isLoggedInOverride,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -19,9 +34,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _emailCtrl = TextEditingController();
   bool _loading = true;
   bool _saving = false;
+  bool _deleting = false;
+  bool _restoring = false;
   bool _voiceAutoSave = true;
 
   static const _prefVoiceAutoSave = 'voice_auto_save';
+
+  bool get _isLoggedIn =>
+      widget.isLoggedInOverride ?? AuthService.instance.isLoggedIn;
 
   @override
   void initState() {
@@ -30,12 +50,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _load() {
-    final name = AuthService.instance.userName ?? '';
-    final email = AuthService.instance.userEmail ?? '';
-    _nameCtrl.text = name;
-    _emailCtrl.text = email;
+    if (widget.isLoggedInOverride == null) {
+      _nameCtrl.text = AuthService.instance.userName ?? '';
+      _emailCtrl.text = AuthService.instance.userEmail ?? '';
+    }
     () async {
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       setState(() {
         _voiceAutoSave = prefs.getBool(_prefVoiceAutoSave) ?? true;
         _loading = false;
@@ -195,6 +216,180 @@ class _SettingsScreenState extends State<SettingsScreen> {
     context.pop(true);
   }
 
+  Future<void> _exportBackup() async {
+    try {
+      await (widget.shareBackupFn ?? BackupService.instance.shareBackup).call(
+        context,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal membuat cadangan: $e')));
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    if (_restoring) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pulihkan cadangan JSON?'),
+        content: const Text(
+          'Data dari file cadangan akan digabungkan ke perangkat ini. '
+          'Baris dengan ID yang sama akan diperbarui.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Pilih file'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    setState(() => _restoring = true);
+    try {
+      final restored =
+          await (widget.restoreBackupFn ??
+                  BackupService.instance.pickAndRestoreBackup)
+              .call();
+      if (!mounted || restored == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$restored baris data berhasil dipulihkan dari cadangan',
+          ),
+        ),
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal memulihkan cadangan: $e')));
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _confirmAndDeleteAccount() async {
+    if (_deleting || !_isLoggedIn) return;
+    final summary =
+        await (widget.localSummaryFn ?? BackupService.instance.localOnlySummary)
+            .call();
+    if (!mounted) return;
+
+    String? backupNote;
+    var confirmed = false;
+    while (mounted) {
+      final choice = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          final cs = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            icon: Icon(
+              Icons.delete_forever_outlined,
+              color: cs.error,
+              size: 32,
+            ),
+            title: const Text('Hapus akun permanen?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Akun, profil, data pribadi, dan keanggotaan grupmu akan '
+                  'dihapus permanen dari server dan perangkat ini. Tindakan ini '
+                  'tidak dapat dibatalkan.',
+                ),
+                if (!summary.isEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Di HP ini masih ada ${summary.describe()} yang tidak '
+                    'tersimpan di cloud.',
+                  ),
+                ],
+                if (backupNote != null) ...[
+                  const SizedBox(height: 12),
+                  Text(backupNote, style: TextStyle(color: cs.primary)),
+                ],
+              ],
+            ),
+            actionsOverflowDirection: VerticalDirection.down,
+            actions: [
+              if (!summary.isEmpty)
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.pop(ctx, 'backup'),
+                  icon: const Icon(Icons.ios_share),
+                  label: const Text('Simpan cadangan dulu'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'cancel'),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, 'delete'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.error,
+                  foregroundColor: cs.onError,
+                ),
+                child: const Text('Hapus akun permanen'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (choice == 'delete') {
+        confirmed = true;
+        break;
+      }
+      if (choice != 'backup') return;
+
+      try {
+        await (widget.shareBackupFn ?? BackupService.instance.shareBackup).call(
+          context,
+        );
+        backupNote =
+            'Cadangan dibagikan. Pastikan file sudah tersimpan sebelum menghapus akun.';
+      } catch (e) {
+        backupNote = 'Gagal membuat cadangan: $e';
+      }
+    }
+
+    if (!confirmed || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      await (widget.deleteAccountFn ?? AuthService.instance.deleteAccount)
+          .call();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Akun berhasil dihapus permanen')),
+      );
+      context.go('/login');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menghapus akun: ${friendlyAuthError(e)}'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   @override
   void dispose() {
     _nameCtrl.dispose();
@@ -223,7 +418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     }
 
-    if (!AuthService.instance.isLoggedIn) {
+    if (!_isLoggedIn) {
       return Scaffold(
         appBar: AppBar(title: const Text('Pengaturan')),
         body: EmptyState(
@@ -353,6 +548,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: _resetTutorials,
             ),
           ]),
+          section('Cadangan data', [
+            actionTile(
+              icon: Icons.ios_share,
+              color: f.income,
+              title: 'Simpan cadangan (JSON)',
+              subtitle: 'Ekspor seluruh datamu ke file untuk disimpan',
+              onTap: _exportBackup,
+            ),
+            actionTile(
+              icon: Icons.restore_page_outlined,
+              color: f.saving,
+              title: _restoring
+                  ? 'Memulihkan cadangan...'
+                  : 'Pulihkan dari cadangan',
+              subtitle: 'Impor file cadangan JSON ke perangkat ini',
+              onTap: _restoring ? () {} : _restoreBackup,
+            ),
+          ]),
           section('Keamanan', [
             actionTile(
               icon: Icons.lock_reset,
@@ -360,6 +573,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: 'Reset password',
               subtitle: 'Kami kirim kode verifikasi ke emailmu',
               onTap: _resetPassword,
+            ),
+            actionTile(
+              icon: Icons.delete_forever_outlined,
+              color: cs.error,
+              title: _deleting ? 'Menghapus akun...' : 'Hapus akun',
+              subtitle: 'Hapus akun dan seluruh datamu secara permanen',
+              onTap: _deleting ? () {} : _confirmAndDeleteAccount,
             ),
           ]),
         ],

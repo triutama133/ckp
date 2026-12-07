@@ -346,12 +346,18 @@ class RealtimeSyncService {
           limit: 1,
         );
         if (existing.isEmpty) {
+          if (table == 'accounts' && localData['openingBalance'] == null) {
+            localData.remove('openingBalance');
+          }
           await db.insert(
             table,
             localData,
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         } else {
+          if (table == 'accounts' && localData['openingBalance'] == null) {
+            localData['openingBalance'] = existing.first['openingBalance'] ?? 0;
+          }
           // last_write_wins: only update if remote is newer
           final localUpdated = (existing.first['updatedAt'] as int?) ?? 0;
           final remoteUpdated = (localData['updatedAt'] as int?) ?? 0;
@@ -495,8 +501,9 @@ class RealtimeSyncService {
     }
   }
 
-  /// Dispose all resources
-  Future<void> dispose() async {
+  /// Unsubscribe from all active channels (e.g. on logout/account deletion)
+  /// without closing the shared change stream.
+  Future<void> unsubscribeAll() async {
     for (final channel in _groupChannels.values) {
       await channel.unsubscribe();
     }
@@ -506,6 +513,13 @@ class RealtimeSyncService {
     await _broadcastChannel?.unsubscribe();
     _broadcastChannel = null;
     _recentRealtimeIds.clear();
+    _nameCache.clear();
+    _lastTxFrom.clear();
+  }
+
+  /// Dispose all resources
+  Future<void> dispose() async {
+    await unsubscribeAll();
     await _changeController.close();
   }
 

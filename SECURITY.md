@@ -32,8 +32,8 @@ Builds before this fix packaged the root `.env` into every APK/IPA. That file ho
 ### 🟠 S2: `send_push` did not authorize the caller (fixed in code, needs deploy)
 The function now requires `Authorization: Bearer <jwt>`. It resolves the caller via `/auth/v1/user` and only sends when the target is the caller, or belongs to a group where the caller is an accepted member. The service-role key is accepted for server-side callers. `user_id` is URL-encoded, and title/body are capped at 100/500 characters. **Deploy:** `supabase functions deploy send_push`.
 
-### 🟠 S3: `realtime-outbox-worker` has no caller check
-It runs with the service role on any invocation. Prefer scheduled invocation (Supabase cron) and keep `ENABLE_CLIENT_REALTIME_WORKER=false`. If client invocation is kept, require a valid JWT and rate-limit.
+### 🟠 S3: `realtime-outbox-worker` has no caller check (fixed in code, needs deploy)
+The function now requires `Authorization: Bearer <jwt>` (validating user JWTs via `auth.getUser`) or the service-role key, and applies a 5-second cooldown for client calls. Prefer scheduled invocation (Supabase cron) and keep `ENABLE_CLIENT_REALTIME_WORKER=false`. **Deploy:** `supabase functions deploy realtime-outbox-worker`.
 
 ### ✅ S4: Live RLS policies left the database open (fixed 2026-10-31)
 An audit of `pg_policies` on 2026-10-31 found `true` policies on `accounts`, `categories`, `group_members` and `users`, plus `debug_*` policies on `messages`. Anyone holding the anon key could read and modify all accounts and categories, read all chat messages and user emails, and add themselves to any group. `user_is_group_member()` also ignored invite status and removal.
@@ -46,8 +46,8 @@ An audit of `pg_policies` on 2026-10-31 found `true` policies on `accounts`, `ca
 
 Applied 2026-10-31. Verified: as `anon`, accounts/categories/messages/users/group_members return 0 rows (tables hold 16 accounts, 537 messages, 4 users, 29 memberships). The app falls back to direct queries if the RPCs are ever missing.
 
-### 🟡 S5: Account deletion is not implemented
-`AuthService.deleteAccount()` only signs out. Implement a `delete-user` Edge Function that removes the auth user and their personal/cloud rows (required by Google Play and the App Store).
+### 🟠 S5: Account deletion (fixed in code, needs deploy)
+`supabase/functions/delete-user` removes the caller's personal rows, detaches or cleans up groups, deletes `public.users`, and removes the `auth.users` account. `AuthService.deleteAccount()` invokes it and clears local state; Settings → Keamanan → Hapus akun exposes the flow with an optional local backup prompt. **Deploy:** `supabase functions deploy delete-user`. Also redeploy `group_reset` (`supabase functions deploy group_reset`) for the owner/admin role check.
 
 ### ✅ S6: Sensitive logging (mitigated)
 `SyncService` logs user ID and email on every sync. In release builds `main.dart` now silences `debugPrint` and zone `print`, so these no longer reach `logcat`/Console. Debug builds still log, so never log tokens.

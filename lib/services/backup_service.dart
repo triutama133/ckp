@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 
 /// How much of the user's own (non-group) data lives only on this phone.
 class LocalOnlySummary {
@@ -148,24 +150,15 @@ class BackupService {
   Future<bool> hasPersonalSnapshot(String userId, {Directory? dir}) async =>
       (await _snapshotFile(userId, dir)).exists();
 
-  /// Puts a saved snapshot back into the database, then removes the file.
-  /// Returns the rows restored (0 when there was none). A failure leaves the
-  /// file in place so the next login can try again.
-  Future<int> restorePersonalSnapshot(
-    String userId, {
-    Database? db,
-    Directory? dir,
-  }) async {
-    final file = await _snapshotFile(userId, dir);
-    if (!await file.exists()) return 0;
-    final tables = parseBackupTables(await file.readAsString());
-    if (tables == null) return 0;
-    db ??= await DBService.instance.database;
-
+  Future<int> _insertBackupTables(
+    Database db,
+    Map<String, List<Map<String, Object?>>> tables,
+    List<String> allowedTables,
+  ) async {
     var restored = 0;
     await db.transaction((txn) async {
       for (final entry in tables.entries) {
-        if (!personalSnapshotTables.contains(entry.key)) continue;
+        if (!allowedTables.contains(entry.key)) continue;
         final info = await txn.rawQuery('PRAGMA table_info(${entry.key})');
         final cols = {for (final c in info) c['name'] as String};
         if (cols.isEmpty) continue;
@@ -183,9 +176,79 @@ class BackupService {
         }
       }
     });
+    return restored;
+  }
+
+  /// Puts a saved snapshot back into the database, then removes the file.
+  /// Returns the rows restored (0 when there was none). A failure leaves the
+  /// file in place so the next login can try again.
+  Future<int> restorePersonalSnapshot(
+    String userId, {
+    Database? db,
+    Directory? dir,
+  }) async {
+    final file = await _snapshotFile(userId, dir);
+    if (!await file.exists()) return 0;
+    final tables = parseBackupTables(await file.readAsString());
+    if (tables == null) return 0;
+    db ??= await DBService.instance.database;
+
+    final restored = await _insertBackupTables(
+      db,
+      tables,
+      personalSnapshotTables,
+    );
     await file.delete();
     AppLogger.info('♻️  Restored $restored personal rows from the saved copy');
     return restored;
+  }
+
+  /// Restores data from a user-exported JSON backup string.
+  /// Throws [FormatException] when [jsonText] is not a valid CKP backup.
+  Future<int> restoreBackupJson(
+    String jsonText, {
+    Database? db,
+    bool personalOnly = false,
+  }) async {
+    final tables = parseBackupTables(jsonText);
+    if (tables == null) {
+      throw const FormatException(
+        'File bukan cadangan Catatan Keuangan Pintar yang valid.',
+      );
+    }
+    final isLiveDb = db == null;
+    final targetDb = db ?? await DBService.instance.database;
+    final restored = await _insertBackupTables(
+      targetDb,
+      tables,
+      personalOnly ? personalSnapshotTables : backupTables,
+    );
+    if (isLiveDb) {
+      try {
+        await DBService.instance.recalculateAccountBalances();
+      } catch (_) {}
+      try {
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'transactions',
+          id: 'backup_restore',
+        );
+      } catch (_) {}
+    }
+    AppLogger.info('♻️  Restored $restored rows from JSON backup');
+    return restored;
+  }
+
+  /// Prompts the user to pick a `.json` backup file and restores it.
+  /// Returns null when the user cancels the picker.
+  Future<int?> pickAndRestoreBackup() async {
+    final picked = await FilePicker.pickFile(
+      dialogTitle: 'Pilih file cadangan JSON',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (picked == null) return null;
+    final raw = utf8.decode(await picked.readAsBytes());
+    return restoreBackupJson(raw);
   }
 
   Future<void> deletePersonalSnapshot(String userId, {Directory? dir}) async {

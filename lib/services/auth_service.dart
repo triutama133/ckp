@@ -1,8 +1,10 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
@@ -249,18 +251,26 @@ class AuthService {
       await _supabase.auth.signOut();
 
       // CRITICAL: Clear all local data on logout
-      AppLogger.info('🗑️  Clearing all local data on logout...');
-      await DBService.instance.clearAllLocalData();
-
-      // Reset sync timestamp so re-login triggers a fresh full download
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt('sync_last_at', 0);
-
-      // Clear local storage
-      await _clearUserIdLocally();
+      await _clearSessionState();
     } catch (e) {
       rethrow;
     }
+  }
+
+  Future<void> _clearSessionState() async {
+    try {
+      await RealtimeSyncService.instance.unsubscribeAll();
+    } catch (_) {}
+    AppLogger.info('🗑️  Clearing all local data on logout...');
+    await DBService.instance.clearAllLocalData();
+
+    // Reset sync timestamp so re-login triggers a fresh full download
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('sync_last_at', 0);
+
+    // Clear local storage and active space selection
+    await _clearUserIdLocally();
+    await ActiveSpace.instance.select(null);
   }
 
   /// Reset password (send reset email)
@@ -387,19 +397,36 @@ class AuthService {
     }
   }
 
-  /// Delete account (requires re-authentication)
+  /// Permanently delete the signed-in user's cloud account and local data.
   Future<void> deleteAccount() async {
-    try {
-      // Note: Supabase doesn't have built-in delete account API
-      // You need to implement this via Supabase Function or RPC call
-      // For now, just sign out
-      await signOut();
-
-      // TODO: Call Supabase function to delete user data
-      // await _supabase.functions.invoke('delete-user');
-    } catch (e) {
-      rethrow;
+    final user = _supabase.auth.currentUser;
+    if (user == null) {
+      throw const AuthException('Silakan login kembali sebelum menghapus akun');
     }
+
+    final session = _supabase.auth.currentSession;
+    if (session == null || session.isExpired) {
+      await _supabase.auth.refreshSession();
+    }
+
+    final res = await _supabase.functions.invoke(
+      'delete-user',
+      method: HttpMethod.post,
+    );
+    if (res.status < 200 || res.status >= 300) {
+      throw Exception('Gagal menghapus akun di server (${res.status})');
+    }
+
+    await BackupService.instance.deletePersonalSnapshot(user.id);
+    if (await googleSignIn.isSignedIn()) {
+      await googleSignIn.signOut();
+    }
+    try {
+      await _supabase.auth.signOut();
+    } catch (_) {
+      // Server-side deletion already invalidated the user's remote session.
+    }
+    await _clearSessionState();
   }
 
   /// Check if email is available (not already registered)

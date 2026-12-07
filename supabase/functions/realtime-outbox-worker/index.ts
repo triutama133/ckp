@@ -1,29 +1,24 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.3";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
-const SUPABASE_SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SUPABASE_SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const CLIENT_COOLDOWN_MS = 5000;
+let lastClientRunAt = 0;
 
-console.log(`🚀 Edge Function initialized`);
-console.log(`   SUPABASE_URL: ${SUPABASE_URL ? '✓' : '✗'}`);
-console.log(`   SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE ? '✓ SET' : '✗ NOT SET'}`);
-
-if (!SUPABASE_URL) {
-  console.error("❌ Missing SUPABASE_URL env");
-  Deno.exit(1);
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE) {
+  console.error("❌ Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY env");
 }
 
-if (!SUPABASE_SERVICE_ROLE) {
-  console.error("❌ Missing SUPABASE_SERVICE_ROLE_KEY env - please set it in Supabase dashboard");
-  console.log("   Instructions: Supabase > Project Settings > Edge Functions > Environment Variables");
-  console.log("   Add: SUPABASE_SERVICE_ROLE_KEY = your-service-role-key");
-}
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE || "temp", {
-  realtime: { params: { eventsPerSecond: 100 } },
-});
+const supabase = SUPABASE_URL && SUPABASE_SERVICE_ROLE
+  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { params: { eventsPerSecond: 100 } },
+  })
+  : null;
 
 async function fetchOutboxBatch(limit = 50) {
+  if (!supabase) throw new Error("Server configuration missing");
   const { data, error } = await supabase
     .from("realtime_outbox")
     .select("*")
@@ -39,6 +34,7 @@ async function fetchOutboxBatch(limit = 50) {
 }
 
 async function markSent(id: string) {
+  if (!supabase) throw new Error("Server configuration missing");
   const { error } = await supabase
     .from("realtime_outbox")
     .update({ sent: true, sent_at: new Date().toISOString() })
@@ -51,6 +47,7 @@ async function markSent(id: string) {
 }
 
 async function broadcastEvent(outboxRow: any) {
+  if (!supabase) throw new Error("Server configuration missing");
   const channelName = `outbox:${outboxRow.table_name}`;
   const ch = supabase.channel(channelName);
   const eventName = outboxRow.event_type.toLowerCase();
@@ -107,35 +104,62 @@ async function processOutbox() {
 }
 
 serve(async (req) => {
-  console.log(`\n📨 [${new Date().toISOString()}] Realtime worker invoked`);
-  console.log(`   Method: ${req.method}`);
-  
   if (req.method !== "POST") {
-    console.log(`   ❌ Method not allowed`);
     return new Response("Method not allowed", { status: 405 });
   }
 
-  // If SERVICE_ROLE_KEY is set, use it. Otherwise, try to process anyway with limited permissions
-  if (!SUPABASE_SERVICE_ROLE) {
-    console.warn(`⚠️  SERVICE_ROLE_KEY not set - will attempt with available permissions`);
+  if (!supabase || !SUPABASE_SERVICE_ROLE) {
+    return new Response(
+      JSON.stringify({ success: false, error: "Server configuration missing" }),
+      { status: 500, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const bearer = authHeader.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : "";
+  if (!bearer) {
+    return new Response(
+      JSON.stringify({ success: false, error: "Missing bearer token" }),
+      { status: 401, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  const isServiceCaller = bearer === SUPABASE_SERVICE_ROLE;
+  if (!isServiceCaller) {
+    const { data: userData, error: userErr } = await supabase.auth.getUser(bearer);
+    if (userErr || !userData?.user?.id) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Unauthorized" }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    const now = Date.now();
+    if (now - lastClientRunAt < CLIENT_COOLDOWN_MS) {
+      return new Response(
+        JSON.stringify({ success: true, skipped: "cooldown" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    lastClientRunAt = now;
   }
 
   try {
     const result = await processOutbox();
-    console.log(`   ✅ Result: ${JSON.stringify(result)}`);
-    
     return new Response(JSON.stringify(result), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {
-    console.error(`   ❌ Error: ${err}`);
+    console.error(`❌ Error: ${err}`);
     return new Response(
       JSON.stringify({
         success: false,
-        error: err.message
+        error: err instanceof Error ? err.message : String(err),
       }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
+      { status: 500, headers: { "Content-Type": "application/json" } },
     );
   }
 });
