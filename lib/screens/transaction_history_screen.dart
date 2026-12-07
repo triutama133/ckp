@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:intl/intl.dart';
@@ -139,7 +140,13 @@ class TransactionHistoryScreen extends HookWidget {
     // Calculate totals
     double getTotalIncome() {
       return transactions.value
-          .where((tx) => tx.isIncome)
+          .where(
+            (tx) => countsAsIncome(
+              isIncome: tx.isIncome,
+              type: tx.type,
+              goalId: tx.goalId,
+            ),
+          )
           .fold(0.0, (sum, tx) => sum + tx.amount);
     }
 
@@ -147,7 +154,13 @@ class TransactionHistoryScreen extends HookWidget {
       return transactions.value
           .where(
             (tx) =>
-                !tx.isIncome && tx.type != 'saving' && tx.type != 'investment',
+                tx.type != 'saving' &&
+                tx.type != 'investment' &&
+                countsAsExpense(
+                  isIncome: tx.isIncome,
+                  type: tx.type,
+                  goalId: tx.goalId,
+                ),
           )
           .fold(0.0, (sum, tx) => sum + tx.amount);
     }

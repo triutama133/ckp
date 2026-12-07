@@ -213,3 +213,8 @@ All remaining issues are stylistic/informational:
 ### 🎯 Target and Akun follow the same switch
 - Target Keuangan and Akun & Sumber Dana now show the same "Pribadi / grup" chips as the other tabs (before, it was a small drop-down that was disabled and looked like a label). Changing it on one tab changes it everywhere. A new account starts in the chosen space, and a target saved into another space switches the view to it so it does not seem to vanish.
 
+### 🔁 Transfers are not income
+- Fixed: moving money between your own accounts raised "Pemasukan" by the same amount (the "in" leg was counted as earnings). Transfers now count as neither income nor spending, in the dashboard, the chat summary and the history totals. Withdrawing from savings or investments is not counted as spending either (the helper row chat adds for it was).
+- One rule in `lib/services/ledger_rules.dart` is shared by the database totals and the history screen, and tested against a real SQLite database. Totals for past months change on their own once you update: nothing stored was altered.
+- Not changed: "Pengeluaran" still includes money put into savings or investments (the dashboard adds it back to "Total aset"), and deleting one half of a transfer does not delete the other.
+

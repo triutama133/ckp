@@ -9,6 +9,7 @@ import 'package:catatan_keuangan_pintar/models/models.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 
 // Re-export models so existing imports still work
@@ -1434,17 +1435,16 @@ class DBService {
       extraArgs.add(scope);
     }
 
-    // total income (isIncome = 1) EXCLUDING goal transactions (counted separately as savings)
+    // total income: see ledger_rules.dart (transfers and goal deposits are not earnings)
     final incomeRow = await db.rawQuery(
-      'SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 1 AND goalId IS NULL AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql',
+      'SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE $incomeRowsSql AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql',
       [startMs, endMs, ...extraArgs],
     );
     final totalIncome = (incomeRow.first['total'] as num).toDouble();
 
-    // total expense (isIncome = 0) but exclude asset-withdrawal rows (type LIKE '%_out') because those are transfers back to cash
-    // ALSO exclude goal transactions (goalId IS NOT NULL) because they are counted separately as savings
+    // total expense: see ledger_rules.dart (transfers and %_out rows are not spending)
     final expenseRow = await db.rawQuery(
-      "SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE isIncome = 0 AND (type IS NULL OR type NOT LIKE '%_out') AND goalId IS NULL AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql",
+      "SELECT IFNULL(SUM(amount),0) as total FROM transactions WHERE $expenseRowsSql AND date BETWEEN ? AND ? AND deletedAt IS NULL $extraSql",
       [startMs, endMs, ...extraArgs],
     );
     final totalExpense = (expenseRow.first['total'] as num).toDouble();
