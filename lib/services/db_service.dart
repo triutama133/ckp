@@ -149,24 +149,32 @@ class DBService {
   }) async {
     final groupId = account.groupId;
     if (groupId == null || groupId.isEmpty) return;
+    final row = {
+      'id': account.id,
+      'name': account.name,
+      'type': account.type,
+      'icon': account.icon,
+      'balance': account.balance,
+      'opening_balance': account.openingBalance,
+      'color': account.color,
+      'created_at': account.createdAt.toUtc().toIso8601String(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+      'scope': account.scope,
+      'group_id': groupId,
+      'user_id': AuthService.instance.userId,
+      if (deletedAtMs != null)
+        'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+          deletedAtMs,
+        ).toUtc().toIso8601String(),
+    };
     try {
-      await _supabase.from('accounts').upsert({
-        'id': account.id,
-        'name': account.name,
-        'type': account.type,
-        'icon': account.icon,
-        'balance': account.balance,
-        'color': account.color,
-        'created_at': account.createdAt.toUtc().toIso8601String(),
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-        'scope': account.scope,
-        'group_id': groupId,
-        'user_id': AuthService.instance.userId,
-        if (deletedAtMs != null)
-          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
-            deletedAtMs,
-          ).toUtc().toIso8601String(),
-      });
+      try {
+        await _supabase.from('accounts').upsert(row);
+      } catch (e) {
+        if (!e.toString().contains('opening_balance')) rethrow;
+        final fallback = {...row}..remove('opening_balance');
+        await _supabase.from('accounts').upsert(fallback);
+      }
     } catch (_) {}
   }
 
@@ -368,7 +376,8 @@ class DBService {
 
     return openDatabase(
       path,
-      version: 25, // v25 adds accounts.openingBalance; v24 adds messages.card
+      version:
+          26, // v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -611,6 +620,8 @@ class DBService {
             'userId': 'local_user',
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
+
+        await _createIndexes(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -1078,6 +1089,9 @@ class DBService {
             ''');
           } catch (_) {}
         }
+        if (oldVersion < 26) {
+          await createIndexes(db);
+        }
       },
       onOpen: (db) async {
         // ensure builtin categories exist (idempotent)
@@ -1102,6 +1116,26 @@ class DBService {
       },
     );
   }
+
+  /// Creates query and sync indexes on core tables (safe to run repeatedly).
+  static Future<void> createIndexes(DatabaseExecutor db) async {
+    const statements = [
+      'CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(accountId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_group ON transactions(groupId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_sync ON transactions(updatedAt, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_accounts_group ON accounts(groupId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_goals_group ON goals(groupId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
+    ];
+    for (final sql in statements) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _createIndexes(DatabaseExecutor db) => createIndexes(db);
 
   Future<void> insertMessage(Message message) async {
     final db = await database;
@@ -2236,17 +2270,16 @@ class DBService {
       }
     }
 
-    await db.update(
-      'accounts',
-      {'deletedAt': now},
-      where: 'id = ?',
-      whereArgs: [id],
+    await db.rawUpdate(
+      'UPDATE accounts SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [now, now, id],
     );
 
-    // Nullify accountId on transactions so they move to virtual unassigned
+    // Nullify accountId on transactions so they move to virtual unassigned,
+    // bumping updatedAt/version so offline changes sync reliably.
     await db.rawUpdate(
-      'UPDATE transactions SET accountId = NULL WHERE accountId = ?',
-      [id],
+      'UPDATE transactions SET accountId = NULL, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE accountId = ?',
+      [now, id],
     );
 
     if (old.isNotEmpty) {
@@ -2318,9 +2351,10 @@ class DBService {
     final db = await database;
     final account = await getAccount(accountId);
     if (account == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
     await db.rawUpdate(
-      'UPDATE accounts SET openingBalance = COALESCE(openingBalance, 0) + ? WHERE id = ?',
-      [delta, accountId],
+      'UPDATE accounts SET openingBalance = COALESCE(openingBalance, 0) + ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [delta, now, accountId],
     );
     await updateAccountBalance(accountId, account.balance + delta);
   }

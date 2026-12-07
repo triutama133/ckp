@@ -503,6 +503,15 @@ class SyncService {
           AppLogger.info('  ✅ Upload complete');
         } catch (e) {
           var handled = false;
+          if (table == 'accounts' && e.toString().contains('opening_balance')) {
+            await _supabase.from(table).upsert([
+              for (final row in payload) {...row}..remove('opening_balance'),
+            ]);
+            AppLogger.info(
+              '  ✅ Upload complete (without opening_balance; cloud migration pending)',
+            );
+            handled = true;
+          }
           // Handle FK issues on group_members gracefully so full sync can continue.
           if (table == 'group_members' &&
               (e.toString().contains('23503') ||
@@ -706,12 +715,19 @@ class SyncService {
         limit: 1,
       );
       if (localExisting.isEmpty) {
+        if (table == 'accounts' && local['openingBalance'] == null) {
+          local.remove('openingBalance');
+        }
         await db.insert(
           table,
           local,
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
         continue;
+      }
+
+      if (table == 'accounts' && local['openingBalance'] == null) {
+        local['openingBalance'] = localExisting.first['openingBalance'] ?? 0;
       }
 
       if (strategy == 'remote_wins') {
