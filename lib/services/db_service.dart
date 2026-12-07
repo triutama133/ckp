@@ -1507,6 +1507,50 @@ class DBService {
     };
   }
 
+  /// Savings and investments held today, all time. Goal money is not counted
+  /// from transactions: a goal linked to an account already sits inside that
+  /// account's balance, and one without an account is added from its own
+  /// progress, so nothing is counted twice.
+  Future<Map<String, double>> getHeldAssets({
+    String? groupId,
+    String? scope,
+  }) async {
+    final db = await database;
+    var extraSql = '';
+    final extraArgs = <Object?>[];
+    if (groupId != null) {
+      if (groupId != 'all') {
+        extraSql += ' AND groupId = ?';
+        extraArgs.add(groupId);
+      }
+    } else {
+      extraSql += ' AND groupId IS NULL';
+    }
+    if (scope != null) {
+      extraSql += ' AND scope = ?';
+      extraArgs.add(scope);
+    }
+    final rows = await db.rawQuery('''
+      SELECT
+        IFNULL(SUM(CASE WHEN type = 'saving' THEN amount WHEN type = 'saving_out' THEN -amount ELSE 0 END), 0) AS saved,
+        IFNULL(SUM(CASE WHEN type = 'investment' THEN amount WHEN type = 'investment_out' THEN -amount ELSE 0 END), 0) AS invested
+      FROM transactions
+      WHERE goalId IS NULL AND deletedAt IS NULL $extraSql
+    ''', extraArgs);
+    var saved = (rows.first['saved'] as num).toDouble();
+    final invested = (rows.first['invested'] as num).toDouble();
+
+    final goals = await getGoals(
+      activeOnly: false,
+      groupId: groupId,
+      scope: scope ?? (groupId == null ? 'personal' : null),
+    );
+    for (final g in goals) {
+      if (g.accountId == null || g.accountId!.isEmpty) saved += g.currentAmount;
+    }
+    return {'saved': saved, 'invested': invested};
+  }
+
   // New: get savings summary grouped by category or total
   Future<List<Map<String, Object?>>> getSavingsSummaryByPeriod({
     required DateTime start,
@@ -3702,6 +3746,13 @@ class DBService {
       );
     }
 
+    // What you own right now, whatever period is on screen. Money recorded
+    // without an account is already inside the personal total.
+    final held = await getHeldAssets(groupId: groupId, scope: scope);
+    final groupUnassigned = (groupId != null && groupId != 'all')
+        ? await getUnassignedBalance(groupId: groupId)
+        : 0.0;
+
     // Active goals progress
     final goalsData = await getGoals(
       activeOnly: true,
@@ -3731,6 +3782,9 @@ class DBService {
       'transactionCount': totals['count'],
       'topExpenseCategories': topExpenseQuery,
       'totalBalance': totalBalance,
+      'cashBalance': totalBalance + groupUnassigned,
+      'savedTotal': held['saved'],
+      'investedTotal': held['invested'],
       'accountCount': accountsData.length,
       'goalsProgress': goalsProgress,
       'activeGoalsCount': goalsData.length,

@@ -7,7 +7,9 @@ import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
+import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -454,7 +456,9 @@ class DashboardScreen extends HookWidget {
       final insights = <Map<String, dynamic>>[];
       final saving = (data['saving'] as num?)?.toDouble() ?? 0;
       final savingRate = income > 0 ? (saving / income * 100) : 0;
-      final totalBalance = (data['totalBalance'] as num?)?.toDouble() ?? 0;
+      final totalBalance =
+          ((data['cashBalance'] ?? data['totalBalance']) as num?)?.toDouble() ??
+          0;
 
       // === COMPARISON INSIGHTS ===
       if (previousData != null) {
@@ -546,11 +550,13 @@ class DashboardScreen extends HookWidget {
       }
 
       // 2. Emergency Fund (3-6 months of average monthly income)
-      final monthlyIncome = income; // Current period income (assumed monthly)
+      final monthlyIncome = income; // only meaningful for a monthly view
       final emergencyFundMonths = monthlyIncome > 0
           ? (totalBalance / monthlyIncome)
           : 0;
-      if (emergencyFundMonths < 3) {
+      if (selectedPeriod.value != 'month') {
+        // skip: cash vs. one month of income only makes sense monthly
+      } else if (emergencyFundMonths < 3) {
         insights.add({
           'icon': Icons.emergency,
           'color': Colors.red,
@@ -669,7 +675,17 @@ class DashboardScreen extends HookWidget {
         });
       }
 
-      return insights;
+      // Two tips at most, the ones that need attention first.
+      int rank(Color c) => c == Colors.red ? 0 : (c == Colors.orange ? 1 : 2);
+      final indexed = [
+        for (var i = 0; i < insights.length; i++) (i, insights[i]),
+      ];
+      indexed.sort((x, y) {
+        final byRank =
+            rank(x.$2['color'] as Color) - rank(y.$2['color'] as Color);
+        return byRank != 0 ? byRank : x.$1 - y.$1;
+      });
+      return [for (final e in indexed.take(2)) e.$2];
     }
 
     if (stats.value == null) {
@@ -709,21 +725,16 @@ class DashboardScreen extends HookWidget {
 
     final data = stats.value!;
     final periodEmpty = _isEmptyStats(data);
-    final income = (data['income'] as num?)?.toDouble() ?? 0;
-    final expense = (data['expense'] as num?)?.toDouble() ?? 0;
-    final balance = income - expense;
-    final saving = (data['saving'] as num?)?.toDouble() ?? 0;
-    final investment = (data['investment'] as num?)?.toDouble() ?? 0;
-    final totalBalance = (data['totalBalance'] as num?)?.toDouble() ?? 0;
-
-    // Use transaction-derived net balance (income - expense) as cash balance
-    // since account balances are not updated by transactions
-    final cashBalance = balance > 0 ? balance : totalBalance;
+    double figure(String k) => ((data[k] as num?) ?? 0).toDouble();
+    final income = figure('income');
+    final expense = figure('expense');
+    final saving = figure('saving');
+    final investment = figure('investment');
+    final cash = figure('cashBalance');
+    final savedTotal = figure('savedTotal');
+    final investedTotal = figure('investedTotal');
 
     final topCategories = (data['topExpenseCategories'] as List?) ?? [];
-    final goldSummary = (data['goldSummary'] as Map?) ?? {};
-    final goldValue = (goldSummary['value'] as num?)?.toDouble() ?? 0;
-    final goldGrams = (goldSummary['grams'] as num?)?.toDouble() ?? 0;
 
     // Calculate total gold value from holdings
     double totalGoldValue = 0;
@@ -742,20 +753,8 @@ class DashboardScreen extends HookWidget {
       totalGoldValue += holding.grams * type.pricePerGram;
     }
 
-    // Total portfolio = cash balance (net from transactions) + savings + investments + gold value
-    final totalPortfolio = cashBalance + saving + investment + totalGoldValue;
-
-    String scopeLabel = 'Pribadi';
-    if (selectedGroupId.value != null) {
-      String? groupName;
-      for (final g in groups.value) {
-        if (g.id == selectedGroupId.value) {
-          groupName = g.name;
-          break;
-        }
-      }
-      scopeLabel = 'Grup${groupName != null ? ': $groupName' : ''}';
-    }
+    // What you own now. It does not change with the period on screen.
+    final totalAssets = cash + savedTotal + investedTotal + totalGoldValue;
 
     final aiInsights = _generateInsights(
       data,
@@ -763,6 +762,36 @@ class DashboardScreen extends HookWidget {
       expense,
       previousStats.value,
     );
+
+    Widget periodChips() {
+      final custom =
+          selectedPeriod.value == 'custom' || comparisonMode.value != null;
+      Widget chip(String label, String value) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: selectedPeriod.value == value && !custom,
+          onSelected: (_) => _pickPeriodDate(value),
+        ),
+      );
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            chip('Hari ini', 'day'),
+            chip('Minggu ini', 'week'),
+            chip('Bulan ini', 'month'),
+            chip('Tahun ini', 'year'),
+            ChoiceChip(
+              avatar: const Icon(Icons.calendar_today_outlined, size: 16),
+              label: Text(custom ? _rangeLabel() : 'Lainnya'),
+              selected: custom,
+              onSelected: (_) => _pickCustomRange(),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       body: RefreshIndicator(
@@ -790,52 +819,33 @@ class DashboardScreen extends HookWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Filter Controls
-                      _buildFilterControls(
-                        context,
-                        selectedGroupId,
-                        groups,
-                        selectedPeriod,
-                        _pickPeriodDate,
-                        _pickCustomRange,
-                        _rangeLabel,
-                        loadStats,
-                      ),
+                      // Whose money: Pribadi or a group (same choice as every tab)
+                      const SpaceSwitcher(label: 'Lihat'),
+                      const SizedBox(height: 8),
+                      periodChips(),
+                      const SizedBox(height: 16),
 
-                      const SizedBox(height: 20),
-
-                      // Portfolio Overview Card - HERO SECTION
-                      _buildPortfolioOverviewCard(
+                      // 1. What you own now
+                      _buildAssetsCard(
                         context,
-                        totalPortfolio,
-                        cashBalance,
-                        totalGoldValue,
+                        totalAssets,
+                        cash,
+                        savedTotal,
+                        investedTotal,
                         totalGoldGrams,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 2. What happened in the chosen period
+                      _buildPeriodCard(
+                        context,
+                        _rangeLabel(),
                         income,
                         expense,
-                        saving,
-                        nf,
+                        saving + investment,
                       ),
-
-                      const SizedBox(height: 20),
-
-                      // Quick Stats Grid
-                      _buildQuickStatsGrid(
-                        context,
-                        income,
-                        expense,
-                        saving,
-                        investment,
-                        balance,
-                        totalGoldValue,
-                        totalGoldGrams,
-                        nf,
-                      ),
-
-                      const SizedBox(height: 12),
-
                       if (periodEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 12),
                         _EmptyPeriodCard(
                           onAdd: onNavigateTab == null
                               ? null
@@ -849,10 +859,10 @@ class DashboardScreen extends HookWidget {
                                   selectedPeriod.value = 'year';
                                 },
                         ),
-                        const SizedBox(height: 20),
                       ],
+                      const SizedBox(height: 20),
 
-                      // Recent transactions
+                      // 3. Latest entries
                       SectionHeader(
                         'Transaksi terbaru',
                         actionLabel: recent.value.isEmpty
@@ -892,16 +902,31 @@ class DashboardScreen extends HookWidget {
                         ),
                       const SizedBox(height: 24),
 
-                      // Comparison with Previous Period
-                      if (previousStats.value != null &&
+                      // 4. At most two tips
+                      if (aiInsights.isNotEmpty) ...[
+                        _buildSectionHeader('Saran untukmu', Icons.lightbulb),
+                        const SizedBox(height: 4),
+                        ...aiInsights.map(
+                          (insight) => _buildInsightCard(
+                            context,
+                            insight['icon'] as IconData,
+                            insight['color'] as Color,
+                            insight['title'] as String,
+                            insight['message'] as String,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Only when asked for: "Bulan ini vs lalu" / "Tahun ini vs lalu"
+                      if (comparisonMode.value != null &&
+                          previousStats.value != null &&
                           !(periodEmpty &&
                               _isEmptyStats(previousStats.value!))) ...[
                         _buildSectionHeader(
                           comparisonMode.value == 'month'
                               ? 'Bulan Ini vs Bulan Lalu'
-                              : comparisonMode.value == 'year'
-                              ? 'Tahun Ini vs Tahun Lalu'
-                              : 'Perbandingan Periode',
+                              : 'Tahun Ini vs Tahun Lalu',
                           Icons.compare_arrows,
                         ),
                         const SizedBox(height: 12),
@@ -917,51 +942,7 @@ class DashboardScreen extends HookWidget {
                         const SizedBox(height: 20),
                       ],
 
-                      // AI Insights Section
-                      if (aiInsights.isNotEmpty) ...[
-                        _buildSectionHeader('Smart Insights', Icons.lightbulb),
-                        const SizedBox(height: 12),
-                        ...aiInsights.map(
-                          (insight) => _buildInsightCard(
-                            context,
-                            insight['icon'] as IconData,
-                            insight['color'] as Color,
-                            insight['title'] as String,
-                            insight['message'] as String,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // Gold Portfolio Card
-                      if (goldHoldings.value.isNotEmpty) ...[
-                        _buildSectionHeader('Portfolio Emas', Icons.stars),
-                        const SizedBox(height: 12),
-                        _buildGoldPortfolioCard(
-                          context,
-                          goldHoldings.value,
-                          goldTypes.value,
-                          totalGoldValue,
-                          totalGoldGrams,
-                          nf,
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // Goals Progress
-                      if (goals.value.isNotEmpty) ...[
-                        _buildSectionHeader(
-                          'Progress Tujuan',
-                          Icons.track_changes,
-                        ),
-                        const SizedBox(height: 12),
-                        ...goals.value.map(
-                          (goal) => _buildGoalProgressCard(context, goal, nf),
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // Category Breakdown Pie Chart
+                      // Where the money went
                       if (topCategories.isNotEmpty) ...[
                         _buildSectionHeader(
                           'Kategori pengeluaran',
@@ -972,6 +953,41 @@ class DashboardScreen extends HookWidget {
                           context,
                           topCategories,
                           expense,
+                          nf,
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Targets: three here, the rest on their own screen
+                      if (goals.value.isNotEmpty) ...[
+                        SectionHeader(
+                          'Target',
+                          actionLabel: 'Lihat semua',
+                          onAction: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const GoalsScreen(),
+                            ),
+                          ),
+                        ),
+                        ...goals.value
+                            .take(3)
+                            .map(
+                              (goal) =>
+                                  _buildGoalProgressCard(context, goal, nf),
+                            ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Gold
+                      if (goldHoldings.value.isNotEmpty) ...[
+                        _buildSectionHeader('Portfolio Emas', Icons.stars),
+                        const SizedBox(height: 12),
+                        _buildGoldPortfolioCard(
+                          context,
+                          goldHoldings.value,
+                          goldTypes.value,
+                          totalGoldValue,
+                          totalGoldGrams,
                           nf,
                         ),
                         const SizedBox(height: 20),
@@ -989,143 +1005,47 @@ class DashboardScreen extends HookWidget {
     );
   }
 
-  // Helper: Build Filter Controls
-  Widget _buildFilterControls(
+  // What you own now: one big number and what it is made of.
+  Widget _buildAssetsCard(
     BuildContext context,
-    ValueNotifier<String?> selectedGroupId,
-    ValueNotifier<List<Group>> groups,
-    ValueNotifier<String> selectedPeriod,
-    Function(String) pickPeriodDate,
-    Function() pickCustomRange,
-    String Function() rangeLabel,
-    Function() loadStats,
-  ) {
-    String scopeName = 'Pribadi';
-    for (final g in groups.value) {
-      if (g.id == selectedGroupId.value) scopeName = g.name;
-    }
-
-    Future<void> pickScope() async {
-      final picked = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: const Text('Pribadi'),
-                trailing: selectedGroupId.value == null
-                    ? const Icon(Icons.check)
-                    : null,
-                onTap: () => Navigator.pop(sheetContext, ''),
-              ),
-              ...groups.value.map(
-                (g) => ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: Text(g.name),
-                  trailing: selectedGroupId.value == g.id
-                      ? const Icon(Icons.check)
-                      : null,
-                  onTap: () => Navigator.pop(sheetContext, g.id),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
-      if (picked == null) return;
-      final v = picked.isEmpty ? null : picked;
-      selectedGroupId.value = v;
-      await ActiveSpace.instance.select(v);
-      await loadStats();
-    }
-
-    return Row(
-      children: [
-        Expanded(
-          child: _FilterPill(
-            icon: selectedGroupId.value == null
-                ? Icons.person_outline
-                : Icons.groups_outlined,
-            label: scopeName,
-            onTap: groups.value.isEmpty ? null : pickScope,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _FilterPill(
-            icon: Icons.calendar_today_outlined,
-            label: rangeLabel(),
-            onTap: () => pickCustomRange(),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Helper: Build Portfolio Overview Card
-  Widget _buildPortfolioOverviewCard(
-    BuildContext context,
-    double totalPortfolio,
-    double cashBalance,
-    double goldValue,
+    double total,
+    double cash,
+    double saved,
+    double invested,
     double goldGrams,
-    double income,
-    double expense,
-    double saving,
-    NumberFormat nf,
   ) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Solid brand green in light mode; a deep tonal green in dark mode so
-    // the card doesn't glare.
     final bg = isDark ? cs.primaryContainer : cs.primary;
     final on = isDark ? cs.onPrimaryContainer : cs.onPrimary;
-    final savingRate = income > 0 ? (saving / income * 100) : 0.0;
 
-    Widget flow(IconData icon, String label, double amount) {
-      return Expanded(
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: on.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 16, color: on),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: tt.labelSmall?.copyWith(
-                      color: on.withValues(alpha: 0.75),
-                    ),
-                  ),
-                  MoneyText(
-                    amount,
-                    style: tt.titleSmall?.copyWith(
-                      color: on,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    Widget part(String label, String value) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: tt.labelSmall?.copyWith(color: on.withValues(alpha: 0.75)),
         ),
-      );
-    }
+        Text(
+          value,
+          style: tt.labelLarge?.copyWith(
+            color: on,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+
+    final parts = <Widget>[
+      part('Kas', formatRupiah(cash)),
+      if (saved != 0) part('Tabungan', formatRupiah(saved)),
+      if (invested != 0) part('Investasi', formatRupiah(invested)),
+      if (goldGrams > 0) part('Emas', '${goldGrams.toStringAsFixed(2)} g'),
+    ];
 
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: bg,
@@ -1134,118 +1054,88 @@ class DashboardScreen extends HookWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                'Total aset',
-                style: tt.labelLarge?.copyWith(
-                  color: on.withValues(alpha: 0.8),
-                ),
-              ),
-              const Spacer(),
-              if (income > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: on.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    'Menabung ${savingRate.toStringAsFixed(0)}%',
-                    style: tt.labelSmall?.copyWith(
-                      color: on,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
+          Text(
+            'Total aset kamu sekarang',
+            style: tt.labelLarge?.copyWith(color: on.withValues(alpha: 0.8)),
           ),
           const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: MoneyText(
-              totalPortfolio,
+              total,
               style: tt.headlineLarge?.copyWith(
                 color: on,
                 fontWeight: FontWeight.w800,
               ),
             ),
           ),
-          Text(
-            goldValue > 0
-                ? 'Kas ${formatRupiah(cashBalance)} · Emas ${goldGrams.toStringAsFixed(2)} g'
-                : 'Kas ${formatRupiah(cashBalance)}',
-            style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.75)),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              flow(Icons.south_west_rounded, 'Pemasukan', income),
-              const SizedBox(width: 12),
-              flow(Icons.north_east_rounded, 'Pengeluaran', expense),
-            ],
-          ),
+          const SizedBox(height: 14),
+          Wrap(spacing: 24, runSpacing: 10, children: parts),
         ],
       ),
     );
   }
 
-  // Helper: Build Quick Stats Grid
-  Widget _buildQuickStatsGrid(
+  // The chosen period: money in, money spent, what is left.
+  Widget _buildPeriodCard(
     BuildContext context,
+    String title,
     double income,
     double expense,
-    double saving,
-    double investment,
-    double balance,
-    double goldValue,
-    double goldGrams,
-    NumberFormat nf,
+    double kept,
   ) {
     final f = context.finance;
-    final tiles = <Widget>[
-      _MiniStat(
-        icon: Icons.account_balance_wallet_outlined,
-        label: 'Saldo bersih',
-        amount: balance,
-        color: balance >= 0 ? f.income : f.expense,
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final left = income - expense;
+
+    Widget figure(String label, double amount, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              amount,
+              style: tt.titleMedium?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
-      _MiniStat(
-        icon: Icons.savings_outlined,
-        label: 'Tabungan',
-        amount: saving,
-        color: f.saving,
+    );
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: tt.titleSmall),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              figure('Pemasukan', income, f.income),
+              figure('Pengeluaran', expense, f.expense),
+              figure('Sisa', left, left >= 0 ? f.income : f.expense),
+            ],
+          ),
+          if (kept > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Ditabung & diinvestasikan: ${formatRupiah(kept)}',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ],
       ),
-      _MiniStat(
-        icon: Icons.trending_up_rounded,
-        label: 'Investasi',
-        amount: investment,
-        color: f.investment,
-      ),
-      if (goldGrams > 0)
-        _MiniStat(
-          icon: Icons.workspace_premium_outlined,
-          label: 'Emas ${goldGrams.toStringAsFixed(2)} g',
-          amount: goldValue,
-          color: f.gold,
-          caption: goldValue == 0 ? 'Harga belum diatur' : null,
-        ),
-    ];
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 76,
-      ),
-      children: tiles,
     );
   }
 
@@ -1911,110 +1801,12 @@ class _PeriodDialogOption extends StatelessWidget {
   }
 }
 
-class _FilterPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  const _FilterPill({required this.icon, required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: cs.onSurfaceVariant),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-              ),
-              if (onTap != null)
-                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 bool _isEmptyStats(Map<String, dynamic> d) {
   double v(String k) => ((d[k] as num?) ?? 0).toDouble();
   return v('income') == 0 &&
       v('expense') == 0 &&
       v('saving') == 0 &&
       v('investment') == 0;
-}
-
-class _MiniStat extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final double amount;
-  final Color color;
-  final String? caption;
-
-  const _MiniStat({
-    required this.icon,
-    required this.label,
-    required this.amount,
-    required this.color,
-    this.caption,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          IconBadge(icon, color: color, size: 36),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                caption != null
-                    ? Text(
-                        caption!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.labelMedium?.copyWith(color: color),
-                      )
-                    : MoneyText(
-                        amount,
-                        style: tt.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _EmptyPeriodCard extends StatelessWidget {

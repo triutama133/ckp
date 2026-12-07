@@ -153,14 +153,11 @@ class TransactionHistoryScreen extends HookWidget {
     double getTotalExpense() {
       return transactions.value
           .where(
-            (tx) =>
-                tx.type != 'saving' &&
-                tx.type != 'investment' &&
-                countsAsExpense(
-                  isIncome: tx.isIncome,
-                  type: tx.type,
-                  goalId: tx.goalId,
-                ),
+            (tx) => countsAsExpense(
+              isIncome: tx.isIncome,
+              type: tx.type,
+              goalId: tx.goalId,
+            ),
           )
           .fold(0.0, (sum, tx) => sum + tx.amount);
     }

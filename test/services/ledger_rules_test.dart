@@ -17,6 +17,8 @@ final rows = <Map<String, Object?>>[
   {'id': 'xfer_in', 'amount': 1000000.0, 'isIncome': 1, 'type': 'transfer_in'},
   // Chat's "tarik tabungan" helper leg: money back to cash, saved as not-income.
   {'id': 'helper', 'amount': 500000.0, 'isIncome': 0, 'type': 'transfer_in'},
+  {'id': 'saving_in', 'amount': 300000.0, 'isIncome': 0, 'type': 'saving'},
+  {'id': 'invest_in', 'amount': 400000.0, 'isIncome': 0, 'type': 'investment'},
   {'id': 'saving_out', 'amount': 500000.0, 'isIncome': 0, 'type': 'saving_out'},
   {
     'id': 'goal_dep',
@@ -62,8 +64,8 @@ void main() {
   });
 
   test('moving money between accounts is not spending', () async {
-    // Only lunch and the untyped expense are spending. The transfer legs, the
-    // withdrawal from savings and its helper leg are not.
+    // Only lunch and the untyped expense are spending. Transfer legs, money
+    // put into savings or investments, and taking it back out are not.
     expect(await sum(expenseRowsSql), 55000);
   });
 

@@ -13,11 +13,13 @@ bool isTransferType(String? type) =>
 bool countsAsIncome({required bool isIncome, String? type, String? goalId}) =>
     isIncome && !isTransferType(type) && (goalId == null || goalId.isEmpty);
 
-/// Money spent. Transfers, withdrawals from savings or investments, and goal
-/// movements are not.
+/// Money spent. Transfers, money put into savings or investments (and taken
+/// back out), and goal movements are not: that money is kept, not spent.
 bool countsAsExpense({required bool isIncome, String? type, String? goalId}) =>
     !isIncome &&
     !isTransferType(type) &&
+    type != 'saving' &&
+    type != 'investment' &&
     !(type ?? '').endsWith('_out') &&
     (goalId == null || goalId.isEmpty);
 
@@ -25,4 +27,4 @@ bool countsAsExpense({required bool isIncome, String? type, String? goalId}) =>
 const String incomeRowsSql =
     "isIncome = 1 AND goalId IS NULL AND (type IS NULL OR type NOT IN ('transfer_in', 'transfer_out'))";
 const String expenseRowsSql =
-    "isIncome = 0 AND goalId IS NULL AND (type IS NULL OR (type NOT IN ('transfer_in', 'transfer_out') AND type NOT LIKE '%_out'))";
+    "isIncome = 0 AND goalId IS NULL AND (type IS NULL OR (type NOT IN ('transfer_in', 'transfer_out', 'saving', 'investment') AND type NOT LIKE '%_out'))";

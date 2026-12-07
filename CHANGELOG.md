@@ -229,3 +229,11 @@ All remaining issues are stylistic/informational:
   - **Kirim file cadangan**: shares a JSON file of all your data (Files, Drive, AirDrop...) as an extra safe copy. Restoring from such a file inside the app is not built yet.
 - Group data is not part of the saved copy; it comes back from the cloud when you sign in.
 - Signing in with a different account (without logging out first) still clears the database without a warning.
+
+### 🏠 A simpler Dashboard
+- Top: the same "Lihat: Pribadi / grup" chips as the other tabs, then period chips (Hari ini, Minggu ini, Bulan ini, Tahun ini, Lainnya) instead of two drop-down pills.
+- **Total aset kamu sekarang** is one big number that no longer changes with the period. It is Kas (all account balances, plus money recorded without an account) + Tabungan + Investasi + Emas. Before, "Kas" was the chosen period's income minus expenses, so the total jumped around when you switched between day and year. Goal money is not counted twice (a target linked to an account is already in that account).
+- A single card for the chosen period: Pemasukan, Pengeluaran, Sisa, plus "Ditabung & diinvestasikan" when there is some.
+- Fixed: **Pengeluaran** counted money you put into savings or investments as spending. It no longer does (the History screen already worked this way), so "Sisa" and the chat summary change too. The saved amount is shown on its own line.
+- Latest entries come next. Then at most **two** tips (the ones needing attention first; the emergency-fund tip only in the monthly view) instead of up to ten. Month/year comparison shows only when you pick it. Then categories, up to three Targets (with "Lihat semua"), and Gold if you have any. The four-box grid (Saldo bersih / Tabungan / Investasi / Emas) is gone: the same facts are inside the Total aset card.
+
