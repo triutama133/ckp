@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -279,6 +280,51 @@ class SmartNotificationService {
               ),
             );
           }
+        }
+      }
+    } catch (_) {}
+
+    // Insight 7c: Recurring / planned bills overdue or due within 3 days
+    try {
+      final activeGroup = ActiveSpace.instance.groupId.value;
+      final rules = await DBService.instance.getRecurringRules(
+        groupId: activeGroup,
+        activeOnly: true,
+      );
+      final today = DateTime(now.year, now.month, now.day);
+      for (final rule in rules) {
+        final due = DateTime(
+          rule.nextDueDate.year,
+          rule.nextDueDate.month,
+          rule.nextDueDate.day,
+        );
+        final diffDays = due.difference(today).inDays;
+        final kindLabel = rule.isIncome ? 'Pemasukan rutin' : 'Tagihan';
+        if (diffDays < 0) {
+          insights.add(
+            SmartInsight(
+              type: InsightType.warning,
+              title: 'Tagihan Terlambat: ${rule.title}',
+              message:
+                  '$kindLabel ${formatRupiah(rule.amount)} melewati jatuh tempo ${-diffDays} hari lalu.',
+              priority: InsightPriority.high,
+              source: 'Sumber: Tagihan & Rutin',
+            ),
+          );
+        } else if (diffDays <= 3) {
+          insights.add(
+            SmartInsight(
+              type: diffDays == 0 ? InsightType.warning : InsightType.info,
+              title: diffDays == 0
+                  ? 'Jatuh Tempo Hari Ini: ${rule.title}'
+                  : 'Segera Jatuh Tempo: ${rule.title}',
+              message: diffDays == 0
+                  ? '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo hari ini.'
+                  : '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo dalam $diffDays hari.',
+              priority: InsightPriority.high,
+              source: 'Sumber: Tagihan & Rutin',
+            ),
+          );
         }
       }
     } catch (_) {}

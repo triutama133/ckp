@@ -122,6 +122,28 @@ CREATE TABLE public.budgets (
   CONSTRAINT budgets_pkey PRIMARY KEY (id),
   CONSTRAINT budgets_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id)
 );
+CREATE TABLE public.recurring_rules (
+  id text NOT NULL,
+  title text NOT NULL,
+  amount numeric NOT NULL,
+  type text DEFAULT 'expense'::text,
+  category text,
+  account_id text,
+  frequency text DEFAULT 'monthly'::text,
+  next_due_date timestamp with time zone NOT NULL,
+  is_active boolean DEFAULT true,
+  auto_create boolean DEFAULT false,
+  scope text DEFAULT 'personal'::text,
+  group_id text,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  deleted_at timestamp with time zone,
+  version integer DEFAULT 1,
+  user_id text,
+  CONSTRAINT recurring_rules_pkey PRIMARY KEY (id),
+  CONSTRAINT recurring_rules_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id),
+  CONSTRAINT recurring_rules_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id)
+);
 CREATE TABLE public.transactions (
   id text NOT NULL,
   message_id text,

@@ -5,12 +5,15 @@ import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
+import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:intl/intl.dart';
@@ -53,6 +56,8 @@ class DashboardScreen extends HookWidget {
     final goldTypes = useState<List<GoldType>>([]);
     final goals = useState<List<Goal>>([]);
     final budgetProgress = useState<List<BudgetProgress>>([]);
+    final accountCards = useState<List<Account>>([]);
+    final upcomingBills = useState<List<RecurringRule>>([]);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
 
     Future<void> loadGroupsAndPrefs() async {
@@ -99,6 +104,21 @@ class DashboardScreen extends HookWidget {
       }
     }
 
+    // The accounts of the chosen space, richest first (virtual savings
+    // envelopes are goals, not accounts, so they are left out).
+    Future<void> loadAccountCards() async {
+      try {
+        final all = await DBService.instance.getAccountsWithSavings(
+          groupId: selectedGroupId.value,
+        );
+        final real = all.where((a) => !a.id.startsWith('saving_')).toList()
+          ..sort((x, y) => y.balance.compareTo(x.balance));
+        accountCards.value = real;
+      } catch (_) {
+        // Silent fail
+      }
+    }
+
     Future<void> loadBudgets() async {
       try {
         final budgets = await DBService.instance.getBudgets(
@@ -117,6 +137,24 @@ class DashboardScreen extends HookWidget {
           groupId: selectedGroupId.value,
         );
         budgetProgress.value = computeBudgetProgress(budgets, txs);
+      } catch (_) {
+        // Silent fail
+      }
+    }
+
+    Future<void> loadUpcomingBills() async {
+      try {
+        final rules = await DBService.instance.getRecurringRules(
+          groupId: selectedGroupId.value,
+          activeOnly: true,
+        );
+        final now = DateTime.now();
+        upcomingBills.value = rules
+            .where(
+              (r) =>
+                  classifyDue(r.nextDueDate, now: now) != DueUrgency.scheduled,
+            )
+            .toList();
       } catch (_) {
         // Silent fail
       }
@@ -253,6 +291,8 @@ class DashboardScreen extends HookWidget {
         loadGoldData();
         loadGoals();
         loadBudgets();
+        loadAccountCards();
+        loadUpcomingBills();
         return null;
       },
       [
@@ -839,6 +879,8 @@ class DashboardScreen extends HookWidget {
             loadGoldData(),
             loadGoals(),
             loadBudgets(),
+            loadAccountCards(),
+            loadUpcomingBills(),
           ]);
         },
         child: AnimatedSwitcher(
@@ -877,6 +919,29 @@ class DashboardScreen extends HookWidget {
                         totalGoldGrams,
                       ),
                       const SizedBox(height: 16),
+
+                      // Your accounts at a glance (colour = the account's colour)
+                      if (accountCards.value.isNotEmpty) ...[
+                        SectionHeader(
+                          'Akun saya',
+                          actionLabel: 'Kelola',
+                          onAction: onOpenMenuItem == null
+                              ? null
+                              : () => onOpenMenuItem!('accounts'),
+                        ),
+                        SizedBox(
+                          height: 96,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: accountCards.value.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 10),
+                            itemBuilder: (_, i) =>
+                                _AccountCard(accountCards.value[i]),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
 
                       // 2. What happened in the chosen period
                       _buildPeriodCard(
@@ -1024,6 +1089,64 @@ class DashboardScreen extends HookWidget {
                               ) ...[
                                 if (i > 0) const SizedBox(height: 12),
                                 _DashboardBudgetRow(budgetProgress.value[i]),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Recurring bills due within 7 days or overdue
+                      if (upcomingBills.value.isNotEmpty) ...[
+                        SectionHeader(
+                          'Tagihan segera jatuh tempo',
+                          actionLabel: 'Lihat semua',
+                          onAction: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const RecurringScreen(),
+                              ),
+                            );
+                            await Future.wait([
+                              loadUpcomingBills(),
+                              loadStats(),
+                              loadBudgets(),
+                            ]);
+                          },
+                        ),
+                        AppCard(
+                          child: Column(
+                            children: [
+                              for (
+                                var i = 0;
+                                i < upcomingBills.value.take(3).length;
+                                i++
+                              ) ...[
+                                if (i > 0) const SizedBox(height: 12),
+                                _DashboardBillRow(
+                                  rule: upcomingBills.value[i],
+                                  onQuickRecord: () async {
+                                    final rule = upcomingBills.value[i];
+                                    await RecurringService.instance
+                                        .recordPayment(rule);
+                                    await Future.wait([
+                                      loadUpcomingBills(),
+                                      loadStats(),
+                                      loadBudgets(),
+                                    ]);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            '${rule.title} dicatat',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
                               ],
                             ],
                           ),
@@ -2042,8 +2165,23 @@ class _DashboardBudgetRow extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(
-                item.budget.category,
+              child: Text.rich(
+                TextSpan(
+                  text: item.budget.category,
+                  children: [
+                    if (item.status != BudgetStatus.ok)
+                      TextSpan(
+                        text: item.status == BudgetStatus.exceeded
+                            ? '  Terlampaui'
+                            : '  Hampir habis',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -2071,6 +2209,139 @@ class _DashboardBudgetRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DashboardBillRow extends StatelessWidget {
+  final RecurringRule rule;
+  final VoidCallback onQuickRecord;
+
+  const _DashboardBillRow({required this.rule, required this.onQuickRecord});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final urgency = classifyDue(rule.nextDueDate);
+    final statusLabel = switch (urgency) {
+      DueUrgency.overdue => 'Terlambat',
+      DueUrgency.dueToday => 'Hari ini',
+      DueUrgency.upcoming => DateFormat('d MMM', 'id').format(rule.nextDueDate),
+      DueUrgency.scheduled => DateFormat(
+        'd MMM',
+        'id',
+      ).format(rule.nextDueDate),
+    };
+    final statusColor = urgency == DueUrgency.overdue
+        ? cs.error
+        : (urgency == DueUrgency.dueToday ? f.gold : cs.onSurfaceVariant);
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                rule.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$statusLabel • ${formatRupiah(rule.amount)}',
+                style: tt.bodySmall?.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonal(
+          onPressed: onQuickRecord,
+          style: FilledButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          ),
+          child: const Text('Catat'),
+        ),
+      ],
+    );
+  }
+}
+
+/// A small coloured card for one account: icon, name, balance.
+class _AccountCard extends StatelessWidget {
+  final Account account;
+
+  const _AccountCard(this.account);
+
+  static Color _colorOf(String? hex, Color fallback) {
+    if (hex == null || !hex.startsWith('#') || hex.length != 7) return fallback;
+    final v = int.tryParse(hex.substring(1), radix: 16);
+    return v == null ? fallback : Color(0xFF000000 | v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _colorOf(account.color, Theme.of(context).colorScheme.primary);
+    final dark = HSLColor.fromColor(base);
+    final deep = dark
+        .withLightness((dark.lightness * 0.7).clamp(0.0, 1.0))
+        .toColor();
+    final negative = account.balance < 0;
+    return Container(
+      width: 156,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [base, deep],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(account.icon ?? '💳', style: const TextStyle(fontSize: 18)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  account.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              formatRupiah(account.balance),
+              style: TextStyle(
+                color: negative ? const Color(0xFFFFD2CC) : Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

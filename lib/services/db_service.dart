@@ -378,7 +378,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          27, // v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          28, // v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -557,6 +557,29 @@ class DBService {
             limitAmount REAL NOT NULL,
             period TEXT DEFAULT 'monthly',
             alertThreshold REAL DEFAULT 0.8,
+            scope TEXT DEFAULT 'personal',
+            groupId TEXT,
+            userId TEXT,
+            createdAt INTEGER,
+            updatedAt INTEGER,
+            deletedAt INTEGER,
+            version INTEGER DEFAULT 1
+          )
+        ''');
+
+        // recurring / planned bills
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS recurring_rules (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            amount REAL NOT NULL,
+            type TEXT DEFAULT 'expense',
+            category TEXT,
+            accountId TEXT,
+            frequency TEXT DEFAULT 'monthly',
+            nextDueDate INTEGER NOT NULL,
+            isActive INTEGER DEFAULT 1,
+            autoCreate INTEGER DEFAULT 0,
             scope TEXT DEFAULT 'personal',
             groupId TEXT,
             userId TEXT,
@@ -1136,6 +1159,36 @@ class DBService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 28) {
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS recurring_rules (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                amount REAL NOT NULL,
+                type TEXT DEFAULT 'expense',
+                category TEXT,
+                accountId TEXT,
+                frequency TEXT DEFAULT 'monthly',
+                nextDueDate INTEGER NOT NULL,
+                isActive INTEGER DEFAULT 1,
+                autoCreate INTEGER DEFAULT 0,
+                scope TEXT DEFAULT 'personal',
+                groupId TEXT,
+                userId TEXT,
+                createdAt INTEGER,
+                updatedAt INTEGER,
+                deletedAt INTEGER,
+                version INTEGER DEFAULT 1
+              )
+            ''');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_recurring_group ON recurring_rules(groupId, deletedAt)',
+            );
+          } catch (_) {}
+        }
       },
       onOpen: (db) async {
         // ensure builtin categories exist (idempotent)
@@ -1171,6 +1224,7 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_accounts_group ON accounts(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_goals_group ON goals(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_budgets_group ON budgets(groupId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_recurring_group ON recurring_rules(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
     ];
     for (final sql in statements) {
@@ -3474,6 +3528,7 @@ class DBService {
       await txn.delete('categories');
       await txn.delete('goals');
       await txn.delete('budgets');
+      await txn.delete('recurring_rules');
       await txn.delete('groups');
       await txn.delete('group_members');
       await txn.delete('group_invites');
@@ -3930,6 +3985,115 @@ class DBService {
         'created_at': budget.createdAt.toUtc().toIso8601String(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
         'version': budget.version,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toUtc().toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  // ---- Recurring / Planned Bills ----
+
+  Future<List<RecurringRule>> getRecurringRules({
+    String? groupId,
+    bool activeOnly = false,
+  }) async {
+    final db = await database;
+    final whereClauses = <String>['deletedAt IS NULL'];
+    final args = <Object?>[];
+
+    if (activeOnly) {
+      whereClauses.add('isActive = 1');
+    }
+    if (groupId == 'all') {
+      // no group filter
+    } else if (groupId == null || groupId.isEmpty) {
+      whereClauses.add("(groupId IS NULL OR groupId = '')");
+    } else {
+      whereClauses.add('groupId = ?');
+      args.add(groupId);
+    }
+
+    final rows = await db.query(
+      'recurring_rules',
+      where: whereClauses.join(' AND '),
+      whereArgs: args,
+      orderBy: 'nextDueDate ASC',
+    );
+    return rows.map((r) => RecurringRule.fromMap(r)).toList();
+  }
+
+  Future<void> upsertRecurringRule(RecurringRule rule) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final map = rule.toMap();
+    map['updatedAt'] = now;
+    map['version'] = rule.version;
+    map['userId'] = rule.userId ?? AuthService.instance.userId;
+
+    await _runWithSqliteBusyRetry(() async {
+      await db.insert(
+        'recurring_rules',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    unawaited(
+      _upsertRemoteGroupRecurringRule(
+        rule,
+      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+    );
+  }
+
+  Future<void> deleteRecurringRule(String id) async {
+    final db = await database;
+    final existing = await db.query(
+      'recurring_rules',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.rawUpdate(
+      'UPDATE recurring_rules SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [now, now, id],
+    );
+    if (existing.isNotEmpty) {
+      final rule = RecurringRule.fromMap(existing.first);
+      unawaited(
+        _upsertRemoteGroupRecurringRule(
+          rule,
+          deletedAtMs: now,
+        ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+      );
+    }
+  }
+
+  Future<void> _upsertRemoteGroupRecurringRule(
+    RecurringRule rule, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = rule.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('recurring_rules').upsert({
+        'id': rule.id,
+        'title': rule.title,
+        'amount': rule.amount,
+        'type': rule.type,
+        'category': rule.category,
+        'account_id': _normalizeRemoteAccountId(rule.accountId),
+        'frequency': rule.frequency,
+        'next_due_date': rule.nextDueDate.toUtc().toIso8601String(),
+        'is_active': rule.isActive,
+        'auto_create': rule.autoCreate,
+        'scope': rule.scope,
+        'group_id': groupId,
+        'user_id': rule.userId ?? AuthService.instance.userId,
+        'created_at': rule.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'version': rule.version,
         if (deletedAtMs != null)
           'deleted_at': DateTime.fromMillisecondsSinceEpoch(
             deletedAtMs,

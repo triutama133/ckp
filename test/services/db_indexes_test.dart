@@ -21,6 +21,9 @@ void main() {
         'CREATE TABLE budgets (id TEXT PRIMARY KEY, groupId TEXT, deletedAt INTEGER)',
       );
       await db.execute(
+        'CREATE TABLE recurring_rules (id TEXT PRIMARY KEY, groupId TEXT, deletedAt INTEGER)',
+      );
+      await db.execute(
         'CREATE TABLE messages (id TEXT PRIMARY KEY, groupId TEXT, createdAt INTEGER)',
       );
 
@@ -42,6 +45,7 @@ void main() {
           'idx_accounts_group',
           'idx_goals_group',
           'idx_budgets_group',
+          'idx_recurring_group',
           'idx_messages_group_created',
         }),
       );

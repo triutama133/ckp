@@ -179,6 +179,14 @@ class SyncService {
       groupIds,
       strategy,
     );
+    await _syncTable(
+      'recurring_rules',
+      groupDataLastSync,
+      nowMs,
+      userId,
+      groupIds,
+      strategy,
+    );
 
     // Phase 4: Master data (categories depends on accounts, gold types independent)
     await _syncTable(
@@ -548,12 +556,12 @@ class SyncService {
             handled = true;
           }
           if (!handled) {
-            if (table == 'budgets' &&
+            if ((table == 'budgets' || table == 'recurring_rules') &&
                 (e.toString().contains('42P01') ||
                     e.toString().contains('PGRST205') ||
                     e.toString().contains('Could not find the table'))) {
               AppLogger.info(
-                '  ⏭️  Cloud budgets table not migrated yet, skipping upload',
+                '  ⏭️  Cloud $table table not migrated yet, skipping upload',
               );
               skipDownload = true;
             } else if (e.toString().contains(
@@ -786,6 +794,7 @@ class SyncService {
       'categories',
       'goals',
       'budgets',
+      'recurring_rules',
       'transactions',
       'gold_types',
       'gold_holdings',
@@ -813,6 +822,7 @@ class SyncService {
       'categories',
       'goals',
       'budgets',
+      'recurring_rules',
       'transactions',
       'group_members',
       'groups',
@@ -829,6 +839,7 @@ class SyncService {
       'categories',
       'goals',
       'budgets',
+      'recurring_rules',
       'transactions',
       'gold_types',
       'gold_holdings',
@@ -865,7 +876,10 @@ class SyncService {
             ms,
           ).toUtc().toIso8601String();
         }
-      } else if (key == 'isIncome' || key == 'isSystem' || key == 'isActive') {
+      } else if (key == 'isIncome' ||
+          key == 'isSystem' ||
+          key == 'isActive' ||
+          key == 'autoCreate') {
         out[remoteKey] = value == 1 || value == true;
       } else {
         out[remoteKey] = value;
@@ -910,7 +924,8 @@ class SyncService {
         }
       } else if (localKey == 'isIncome' ||
           localKey == 'isSystem' ||
-          localKey == 'isActive') {
+          localKey == 'isActive' ||
+          localKey == 'autoCreate') {
         out[localKey] = (value == true) ? 1 : 0;
       } else {
         out[localKey] = value;
@@ -928,6 +943,7 @@ class SyncService {
         key == 'usedAt' ||
         key == 'expiresAt' ||
         key == 'targetDate' ||
+        key == 'nextDueDate' ||
         key == 'date';
   }
 
@@ -1191,6 +1207,10 @@ class SyncService {
       'imageUrl': 'image_url',
       'voiceUrl': 'voice_url',
       'openingBalance': 'opening_balance',
+      'limitAmount': 'limit_amount',
+      'alertThreshold': 'alert_threshold',
+      'nextDueDate': 'next_due_date',
+      'autoCreate': 'auto_create',
     };
     return mapping[key] ?? key;
   }
@@ -1224,6 +1244,10 @@ class SyncService {
       'image_url': 'imageUrl',
       'voice_url': 'voiceUrl',
       'opening_balance': 'openingBalance',
+      'limit_amount': 'limitAmount',
+      'alert_threshold': 'alertThreshold',
+      'next_due_date': 'nextDueDate',
+      'auto_create': 'autoCreate',
     };
     return mapping[key] ?? key;
   }

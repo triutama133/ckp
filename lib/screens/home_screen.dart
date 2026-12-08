@@ -11,6 +11,7 @@ import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/accounts_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/manual_transaction_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/notifications_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/settings_screen.dart';
@@ -39,12 +40,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  int _selected = 0; // 0 dashboard, 1 chat, 2 manual, 3 more
+  int _selected = 0; // 0 beranda, 1 chat, 2 manual, 3 menu, 4 riwayat
 
   /// Tabs opened at least once. Chat and Manual load their data in
   /// initState, so they are built on first visit instead of at launch.
   final Set<int> _visited = {0, 3};
   int _dashboardRefreshKey = 0;
+  int _historyRefreshKey = 0;
   final _menuSearch = TextEditingController();
   MenuGroup? _menuGroup;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
@@ -237,8 +239,82 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// The round "+" button: pick what you are about to record.
+  Future<void> _showQuickAdd() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        Widget option(
+          String id,
+          IconData icon,
+          Color color,
+          String title,
+          String sub,
+        ) {
+          return ListTile(
+            leading: IconBadge(icon, color: color, size: 48),
+            title: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(sub),
+            onTap: () => Navigator.pop(ctx, id),
+          );
+        }
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Mau catat apa?',
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              option(
+                'expense',
+                Icons.north_east_rounded,
+                const Color(0xFFB42318),
+                'Pengeluaran',
+                'Belanja, makan, tagihan',
+              ),
+              option(
+                'income',
+                Icons.south_west_rounded,
+                const Color(0xFF16803A),
+                'Pemasukan',
+                'Gaji, hasil usaha, kiriman',
+              ),
+              option(
+                'chat',
+                Icons.chat_bubble_rounded,
+                const Color(0xFF2E7D32),
+                'Ketik atau ucapkan',
+                'Tulis "makan siang 25 ribu" atau foto struk',
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'chat') return _goToTab(1);
+    ManualEntryPreset.request(choice);
+    _goToTab(2);
+  }
+
   void _goToTab(int i) => setState(() {
     if (i == 0 && _selected != 0) _dashboardRefreshKey++;
+    if (i == 4 && _selected != 4) _historyRefreshKey++;
     _selected = i;
     _visited.add(i);
   });
@@ -251,15 +327,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         return _goToTab(1);
       case 'manual':
         return _goToTab(2);
+      case 'history':
+        return _goToTab(4);
       case moreTileId:
         return _goToTab(3);
     }
     final page = switch (id) {
-      'history' => const TransactionHistoryScreen(),
       'categories' => const CategoriesScreen(),
       'accounts' => const AccountsScreen(),
       'goals' => const GoalsScreen(),
       'budgets' => const BudgetsScreen(),
+      'recurring' => const RecurringScreen(),
       'gold' => const GoldSavingsScreen(),
       'notifications' => const NotificationsScreen(),
       'sync' => const SyncSettingsScreen(),
@@ -732,6 +810,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? const ManualTransactionScreen()
           : const SizedBox.shrink(),
       _buildMoreScreen(),
+      _visited.contains(4)
+          ? TransactionHistoryScreen(
+              key: ValueKey('history-$_historyRefreshKey'),
+            )
+          : const SizedBox.shrink(),
     ];
 
     return ShowCaseWidget(
@@ -746,67 +829,94 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           body: SafeArea(
             child: IndexedStack(index: _selected, children: pages),
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _selected,
-            onDestinationSelected: (index) => setState(() {
-              if (index == 0 && _selected != 0) {
-                _dashboardRefreshKey++;
-              }
-              _selected = index;
-              _visited.add(index);
-            }),
-            destinations: [
-              NavigationDestination(
-                icon: Showcase(
-                  key: _dashboardTabShowcaseKey,
-                  title: 'Beranda',
-                  description:
-                      'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
-                  child: const Icon(Icons.home_outlined),
-                ),
-                selectedIcon: const Icon(Icons.home_rounded),
-                label: 'Beranda',
-              ),
-              NavigationDestination(
-                icon: Showcase(
-                  key: _chatTabShowcaseKey,
-                  title: 'Chat',
-                  description:
-                      'Input transaksi cepat lewat percakapan natural.',
-                  child: const Icon(Icons.chat_outlined),
-                ),
-                selectedIcon: const Icon(Icons.chat),
-                label: 'Chat',
-              ),
-              NavigationDestination(
-                icon: Showcase(
+          floatingActionButtonLocation:
+              FloatingActionButtonLocation.centerDocked,
+          // Out of the way while the keyboard is open (Chat, forms).
+          floatingActionButton:
+              MediaQuery.viewInsetsOf(showcaseContext).bottom > 0
+              ? null
+              : Showcase(
                   key: _manualTabShowcaseKey,
-                  title: 'Manual',
+                  title: 'Catat',
                   description:
-                      'Input transaksi detail, termasuk batch item sekaligus.',
-                  child: const Icon(Icons.add_circle_outline),
+                      'Tombol bulat ini untuk mencatat pengeluaran, pemasukan, atau lewat chat.',
+                  child: FloatingActionButton(
+                    tooltip: 'Catat transaksi',
+                    shape: const CircleBorder(),
+                    onPressed: _showQuickAdd,
+                    child: const Icon(Icons.add_rounded, size: 34),
+                  ),
                 ),
-                selectedIcon: const Icon(Icons.add_circle),
-                label: 'Manual',
-              ),
-              NavigationDestination(
-                icon: Showcase(
-                  key: _moreTabShowcaseKey,
-                  title: 'Menu',
-                  description:
-                      'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
-                  disposeOnTap: true,
-                  onTargetClick: () {
-                    if (mounted) {
-                      setState(() => _selected = 3);
-                    }
-                  },
-                  child: const Icon(Icons.more_horiz),
+          bottomNavigationBar: BottomAppBar(
+            padding: EdgeInsets.zero,
+            height: 68,
+            shape: const CircularNotchedRectangle(),
+            notchMargin: 8,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Showcase(
+                    key: _dashboardTabShowcaseKey,
+                    title: 'Beranda',
+                    description:
+                        'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
+                    child: _NavItem(
+                      icon: Icons.home_outlined,
+                      selectedIcon: Icons.home_rounded,
+                      label: 'Beranda',
+                      selected: _selected == 0,
+                      onTap: () => _goToTab(0),
+                    ),
+                  ),
                 ),
-                selectedIcon: const Icon(Icons.menu),
-                label: 'Menu',
-              ),
-            ],
+                Expanded(
+                  child: Showcase(
+                    key: _chatTabShowcaseKey,
+                    title: 'Chat',
+                    description:
+                        'Input transaksi cepat lewat percakapan natural.',
+                    child: _NavItem(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      selectedIcon: Icons.chat_bubble_rounded,
+                      label: 'Chat',
+                      selected: _selected == 1,
+                      onTap: () => _goToTab(1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 72), // room for the round "+"
+                Expanded(
+                  child: _NavItem(
+                    icon: Icons.receipt_long_outlined,
+                    selectedIcon: Icons.receipt_long_rounded,
+                    label: 'Riwayat',
+                    selected: _selected == 4,
+                    onTap: () => _goToTab(4),
+                  ),
+                ),
+                Expanded(
+                  child: Showcase(
+                    key: _moreTabShowcaseKey,
+                    title: 'Menu',
+                    description:
+                        'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
+                    disposeOnTap: true,
+                    onTargetClick: () {
+                      if (mounted) {
+                        setState(() => _selected = 3);
+                      }
+                    },
+                    child: _NavItem(
+                      icon: Icons.menu_rounded,
+                      selectedIcon: Icons.menu_rounded,
+                      label: 'Menu',
+                      selected: _selected == 3,
+                      onTap: () => _goToTab(3),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -919,6 +1029,52 @@ class _MenuChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One slot in the bottom bar: an icon with its name under it.
+class _NavItem extends StatelessWidget {
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = selected ? cs.primary : cs.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(selected ? selectedIcon : icon, color: color, size: 26),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: color,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

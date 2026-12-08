@@ -12,6 +12,7 @@ import 'package:catatan_keuangan_pintar/screens/manual_transaction_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/accounts_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/gold_savings_screen.dart';
@@ -99,6 +100,11 @@ class AppRouter {
         path: '/budgets',
         name: 'budgets',
         builder: (context, state) => const BudgetsScreen(),
+      ),
+      GoRoute(
+        path: '/recurring',
+        name: 'recurring',
+        builder: (context, state) => const RecurringScreen(),
       ),
       GoRoute(
         path: '/gold-savings',

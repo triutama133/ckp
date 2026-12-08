@@ -115,3 +115,11 @@ TransactionModel buildTransactionFromRule(
     groupId: rule.groupId,
   );
 }
+
+/// The same bill on the same due date always gets the same transaction id, so
+/// two phones recording it (you and your partner both opening the app) end up
+/// with one row, not two.
+String recurringTxId(RecurringRule rule, DateTime due) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return 'rec_${rule.id}_${due.year}${two(due.month)}${two(due.day)}';
+}

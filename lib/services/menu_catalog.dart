@@ -116,6 +116,16 @@ const menuItems = <MenuItem>[
     keywords: ['budget', 'batas', 'hemat'],
   ),
   MenuItem(
+    id: 'recurring',
+    title: 'Tagihan & Rutin',
+    tile: 'Tagihan',
+    subtitle: 'Jadwalkan tagihan, langganan, dan pemasukan tetap',
+    group: MenuGroup.uang,
+    icon: Icons.event_repeat_rounded,
+    color: Color(0xFF5E35B1),
+    keywords: ['tagihan', 'rutin', 'langganan', 'listrik', 'gaji', 'jadwal'],
+  ),
+  MenuItem(
     id: 'gold',
     title: 'Tabungan Emas',
     tile: 'Emas',

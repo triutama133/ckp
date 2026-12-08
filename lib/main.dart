@@ -22,6 +22,7 @@ import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -149,6 +150,14 @@ Future<void> main() async {
         // Every tab starts on the same "Dicatat ke" choice.
         await ActiveSpace.instance.load();
         await ThemeService.instance.load();
+
+        try {
+          await RecurringService.instance.processDueAutoEntries();
+        } catch (e) {
+          AppLogger.info(
+            '⚠️  Recurring auto-entries failed (non-critical): $e',
+          );
+        }
 
         AppLogger.info('✅ App initialization complete!');
       } catch (e, stackTrace) {

@@ -16,6 +16,18 @@ import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:showcaseview/showcaseview.dart';
 
+/// Lets the "+" sheet open the form already on Pengeluaran or Pemasukan.
+class ManualEntryPreset {
+  ManualEntryPreset._();
+  static final ValueNotifier<String?> type = ValueNotifier(null);
+
+  /// [t] is 'expense' or 'income'. Notifies even when asked twice in a row.
+  static void request(String t) {
+    type.value = null;
+    type.value = t;
+  }
+}
+
 class ManualTransactionScreen extends HookWidget {
   const ManualTransactionScreen({Key? key}) : super(key: key);
 
@@ -76,6 +88,21 @@ class ManualTransactionScreen extends HookWidget {
         if (saved != null) await ActiveSpace.instance.select(null);
       }
     }
+
+    // The "+" sheet can ask for a type before this tab is even built.
+    useEffect(() {
+      void apply() {
+        final t = ManualEntryPreset.type.value;
+        if (t == null) return;
+        transactionType.value = t;
+        selectedCategory.value = null;
+        if (t != 'expense') isBatchMode.value = false;
+      }
+
+      apply();
+      ManualEntryPreset.type.addListener(apply);
+      return () => ManualEntryPreset.type.removeListener(apply);
+    }, const []);
 
     // Follow the shared "Dicatat ke" choice, so a switch made on the
     // dashboard or in chat is already here when this tab is opened.

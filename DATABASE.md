@@ -59,7 +59,7 @@ Every synced table carries: `id TEXT` (UUID, or a stable prefix such as `builtin
 
 ## 2. Local migrations
 
-- Versioned through `openDatabase(version: 27, onCreate, onUpgrade)` (v24 adds `messages.card`, v25 adds `accounts.openingBalance`, v26 adds query/sync indexes, v27 adds `budgets`). `onCreate` builds the latest schema. `onUpgrade` runs `if (oldVersion < N)` blocks of `ALTER TABLE … ADD COLUMN` / `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`.
+- Versioned through `openDatabase(version: 28, onCreate, onUpgrade)` (v24 adds `messages.card`, v25 adds `accounts.openingBalance`, v26 adds query/sync indexes, v27 adds `budgets`, v28 adds `recurring_rules`). `onCreate` builds the latest schema. `onUpgrade` runs `if (oldVersion < N)` blocks of `ALTER TABLE … ADD COLUMN` / `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`.
 - `onConfigure` sets `PRAGMA journal_mode=WAL` and `busy_timeout=8000`. Writes retry on `SQLITE_BUSY` (4 attempts, 150 ms).
 
 **To change the local schema:**

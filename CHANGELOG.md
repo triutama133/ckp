@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-11-01
 
+### ➕ Round "+" button, account cards, recurring bills (1.0.21)
+- **Bottom bar:** Beranda, Chat, a big round **+**, Riwayat, Menu. Tapping + asks "Mau catat apa?": Pengeluaran, Pemasukan, or Ketik/ucapkan (Chat). The form opens already on the right type. The + hides while the keyboard is open. Riwayat is now a tab; Manual is reached through the +.
+- **Beranda** shows **Akun saya**: a row of coloured cards, one per account, with its balance. Budget rows say "Hampir habis" or "Terlampaui" next to the bar.
+- **Tagihan & Rutin** (Menu → Uang): schedule bills, subscriptions and fixed income, record them in one tap, and get reminders on Beranda and in notifications. Bills marked automatic are recorded on launch.
+- Each bill occurrence has a fixed id, so two phones recording the same bill produce one entry, not two.
+
 ### 🏠 Beranda, Menu and theme (1.0.20)
 - **Beranda** (was Dashboard) starts with one card of six big icons: your five favourites and "Lainnya". The favourites start as Catat Chat, Catat Manual, Riwayat, Akun and Target.
 - **Menu** (was Lainnya) has a search box, chips with counts (Semua, Catat, Uang, Pengaturan), your favourites with "Ubah" to pick up to five, and one list with a plain one-line description for every feature.
