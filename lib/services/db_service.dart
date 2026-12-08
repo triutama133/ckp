@@ -1258,12 +1258,18 @@ class DBService {
 
   Future<void> deleteMessage(String messageId) async {
     final db = await database;
-    // Delete associated transactions first
-    await db.delete(
+    // Soft-delete associated transactions first so account balances, goals,
+    // and cloud sync roll back consistently.
+    final linked = await db.query(
       'transactions',
-      where: 'messageId = ?',
+      columns: ['id'],
+      where: 'messageId = ? AND deletedAt IS NULL',
       whereArgs: [messageId],
     );
+    final linkedIds = [for (final r in linked) r['id'] as String];
+    if (linkedIds.isNotEmpty) {
+      await deleteTransactionsSoft(linkedIds);
+    }
     // Delete the message
     await db.delete('messages', where: 'id = ?', whereArgs: [messageId]);
     // Group chat is shared: also hide it in the cloud so it does not come
@@ -1290,54 +1296,109 @@ class DBService {
     return db.delete('messages', where: 'groupId = ?', whereArgs: [groupId]);
   }
 
-  /// Reverse the account balance effect of a transaction (undo income/expense).
-  Future<void> _reverseTransactionFromAccount(Map<String, Object?> row) async {
+  /// Reverse the account balance or goal progress effect of a transaction row.
+  Future<void> _reverseTransactionEffect(Map<String, Object?> row) async {
+    final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+    final isIncome = (row['isIncome'] as int?) == 1;
+    final delta = isIncome ? -amount : amount;
+
+    final goalId = row['goalId'] as String?;
+    if (goalId != null && goalId.isNotEmpty) {
+      try {
+        await updateGoalProgress(goalId, delta);
+      } catch (_) {}
+      return;
+    }
+
     final accountId = row['accountId'] as String?;
     if (accountId == null ||
         accountId.isEmpty ||
-        accountId.startsWith('saving_'))
+        accountId.startsWith('saving_')) {
       return;
+    }
     if (isVirtualUnassignedAccountId(accountId)) return;
     final account = await getAccount(accountId);
     if (account == null) return;
-    final amount = (row['amount'] as num?)?.toDouble() ?? 0;
-    final isIncome = (row['isIncome'] as int?) == 1;
-    // Reverse: if was income, subtract; if was expense, add back
-    final delta = isIncome ? -amount : amount;
     await updateAccountBalance(account.id, account.balance + delta);
+  }
+
+  /// Apply the account balance or goal progress effect of [tx].
+  Future<void> _applyTransactionEffect(TransactionModel tx) async {
+    final delta = tx.isIncome ? tx.amount : -tx.amount;
+    final goalId = tx.goalId;
+    if (goalId != null && goalId.isNotEmpty) {
+      try {
+        await updateGoalProgress(goalId, delta);
+      } catch (_) {}
+      return;
+    }
+
+    final accountId = tx.accountId;
+    if (accountId == null ||
+        accountId.isEmpty ||
+        accountId.startsWith('saving_') ||
+        isVirtualUnassignedAccountId(accountId)) {
+      return;
+    }
+    final account = await getAccount(accountId);
+    if (account == null) return;
+    await updateAccountBalance(account.id, account.balance + delta);
+  }
+
+  Future<String?> _findTransferCounterpartId(
+    Database db,
+    Map<String, Object?> row,
+  ) async {
+    final type = row['type'] as String?;
+    if (type != 'transfer_out' && type != 'transfer_in') return null;
+    final counterpartType = type == 'transfer_out'
+        ? 'transfer_in'
+        : 'transfer_out';
+    final amount = (row['amount'] as num?)?.toDouble() ?? 0;
+    final dateMs = (row['date'] as num?)?.toInt() ?? 0;
+    final groupId = row['groupId'] as String?;
+    final id = row['id'] as String?;
+    final groupClause = (groupId == null || groupId.isEmpty)
+        ? "(groupId IS NULL OR groupId = '')"
+        : 'groupId = ?';
+    final args = <Object?>[
+      id ?? '',
+      counterpartType,
+      amount,
+      dateMs - 2000,
+      dateMs + 2000,
+      if (groupId != null && groupId.isNotEmpty) groupId,
+    ];
+    final matches = await db.rawQuery('''
+      SELECT id FROM transactions
+      WHERE deletedAt IS NULL
+        AND id != ?
+        AND type = ?
+        AND ABS(amount - ?) < 0.001
+        AND date BETWEEN ? AND ?
+        AND $groupClause
+      ORDER BY ABS(date - $dateMs) ASC
+      LIMIT 1
+      ''', args);
+    return matches.isEmpty ? null : matches.first['id'] as String?;
   }
 
   Future<void> deleteTransaction(String transactionId) async {
     final db = await database;
     final old = await db.query(
       'transactions',
-      where: 'id = ?',
+      where: 'id = ? AND deletedAt IS NULL',
       whereArgs: [transactionId],
       limit: 1,
     );
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    await db.rawUpdate(
-      'UPDATE transactions SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
-      [ts, ts, transactionId],
-    );
-    if (old.isNotEmpty) {
-      // Reverse account balance
-      await _reverseTransactionFromAccount(old.first);
+    if (old.isEmpty) return;
 
-      final oldTx = TransactionModel.fromMap(old.first);
-      await _upsertRemoteGroupTransaction(oldTx, deletedAtMs: ts);
-      final groupId = old.first['groupId'] as String?;
-      if (groupId != null && groupId.isNotEmpty) {
-        await _notifyGroupMembers(
-          groupId: groupId,
-          title: 'Transaksi Grup Diperbarui',
-          body:
-              '${AuthService.instance.userName ?? 'Anggota'} menghapus transaksi grup',
-          type: 'group_transaction_update',
-          data: {'transaction_id': transactionId},
-        );
-      }
+    final idsToDelete = <String>[transactionId];
+    final twinId = await _findTransferCounterpartId(db, old.first);
+    if (twinId != null) {
+      idsToDelete.add(twinId);
     }
+    await deleteTransactionsSoft(idsToDelete);
   }
 
   Future<void> insertTransaction(TransactionModel tx) async {
@@ -1437,12 +1498,67 @@ class DBService {
   Future<void> updateTransactionCategory(String id, String category) =>
       _updateTransactionColumn(id, 'category', category);
 
-  /// Changes only the amount of a saved transaction and refreshes balances.
+  /// Changes only the amount of a saved transaction and refreshes balances/goals.
   Future<void> updateTransactionAmount(String id, double amount) async {
+    final old = await getTransactionById(id);
     await _updateTransactionColumn(id, 'amount', amount);
+    if (old?.goalId != null && old!.goalId!.isNotEmpty) {
+      final delta = (old.isIncome ? 1 : -1) * (amount - old.amount);
+      if (delta != 0) {
+        try {
+          await updateGoalProgress(old.goalId!, delta);
+        } catch (_) {}
+      }
+      return;
+    }
     try {
       await recalculateAccountBalances();
     } catch (_) {}
+  }
+
+  /// Replaces an edited transaction while keeping linked accounts/goals in sync.
+  Future<void> updateTransactionEdited(
+    TransactionModel oldTx,
+    TransactionModel updatedTx,
+  ) async {
+    final db = await database;
+    final existing = await db.query(
+      'transactions',
+      columns: ['userId', 'version'],
+      where: 'id = ?',
+      whereArgs: [oldTx.id],
+      limit: 1,
+    );
+    final existingUserId = existing.isNotEmpty
+        ? existing.first['userId'] as String?
+        : null;
+    final existingVersion = existing.isNotEmpty
+        ? ((existing.first['version'] as int?) ?? 1)
+        : 1;
+
+    await _reverseTransactionEffect(oldTx.toMap());
+    final saved = updatedTx.copyWith(
+      goalId: updatedTx.goalId ?? oldTx.goalId,
+      messageId: updatedTx.messageId ?? oldTx.messageId,
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final map = saved.toMap();
+    map['updatedAt'] = now;
+    map['version'] = existingVersion + 1;
+    map['userId'] = existingUserId ?? AuthService.instance.userId;
+    await _runWithSqliteBusyRetry(() async {
+      await db.insert(
+        'transactions',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    unawaited(
+      _upsertRemoteGroupTransaction(
+        saved,
+      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+    );
+    await _applyTransactionEffect(saved);
   }
 
   Future<void> deleteTransactionsSoft(List<String> ids) async {
@@ -1460,9 +1576,9 @@ class DBService {
       [ts, ts, ...ids],
     );
 
-    // Reverse account balances for all deleted transactions
+    // Reverse account balances or goal progress for all deleted transactions.
     for (final row in rows) {
-      await _reverseTransactionFromAccount(row);
+      await _reverseTransactionEffect(row);
     }
 
     for (final row in rows) {
@@ -1693,11 +1809,24 @@ class DBService {
     required DateTime start,
     required DateTime end,
     required String period, // 'day' | 'month' | 'year' | 'all'
+    String? groupId,
     int limit = 100,
   }) async {
     final db = await database;
     final startMs = start.millisecondsSinceEpoch;
     final endMs = end.millisecondsSinceEpoch;
+    late final String scopeWhere;
+    late final List<Object?> scopeArgs;
+    if (groupId == 'all') {
+      scopeWhere = '1 = 1';
+      scopeArgs = const [];
+    } else if (groupId == null || groupId.isEmpty) {
+      scopeWhere = "(groupId IS NULL OR groupId = '')";
+      scopeArgs = const [];
+    } else {
+      scopeWhere = 'groupId = ?';
+      scopeArgs = [groupId];
+    }
 
     if (period == 'all') {
       final rows = await db.rawQuery('''
@@ -1707,7 +1836,8 @@ class DBService {
           IFNULL(SUM(CASE WHEN type = 'saving_out' THEN amount ELSE 0 END),0) as withdrawals,
           IFNULL(MAX(COALESCE(date, createdAt)), 0) as lastAt
         FROM transactions
-      ''');
+        WHERE deletedAt IS NULL AND $scopeWhere
+      ''', scopeArgs);
 
       final r = rows.first;
       return [
@@ -1733,12 +1863,13 @@ class DBService {
         IFNULL(MAX(COALESCE(date, createdAt)), 0) as lastAt
       FROM transactions
       WHERE COALESCE(date, createdAt) BETWEEN ? AND ? AND deletedAt IS NULL
+        AND $scopeWhere
         AND (type = 'saving' OR type = 'saving_out' OR LOWER(COALESCE(category, '')) LIKE '%tabung%')
       GROUP BY category
       ORDER BY net DESC
       LIMIT ?
     ''',
-      [startMs, endMs, limit],
+      [startMs, endMs, ...scopeArgs, limit],
     );
 
     // Normalize numeric types to Dart-friendly types
@@ -2415,16 +2546,26 @@ class DBService {
       final id = acc['id'] as String;
       if (isVirtualUnassignedAccountId(id)) continue;
 
-      // Sum all non-deleted transactions linked to this account
+      // Sum all non-deleted transactions linked directly to this account OR to
+      // a goal whose physical envelope is this account (when accountId is null).
       final result = await db.rawQuery(
         '''
         SELECT
           COALESCE(SUM(CASE WHEN isIncome = 1 THEN amount ELSE 0 END), 0) as totalIncome,
           COALESCE(SUM(CASE WHEN isIncome = 0 THEN amount ELSE 0 END), 0) as totalExpense
         FROM transactions
-        WHERE accountId = ? AND deletedAt IS NULL
+        WHERE deletedAt IS NULL
+          AND (
+            accountId = ?
+            OR (
+              (accountId IS NULL OR accountId = '')
+              AND goalId IN (
+                SELECT id FROM goals WHERE accountId = ? AND deletedAt IS NULL
+              )
+            )
+          )
       ''',
-        [id],
+        [id, id],
       );
 
       final totalIncome =
@@ -2902,9 +3043,11 @@ class DBService {
     final newAmount = goal.currentAmount + amount;
     final updates = <String, dynamic>{'currentAmount': newAmount};
 
-    // Auto-complete jika mencapai target
+    // Auto-complete when target reached, and clear if a rollback drops below it.
     if (newAmount >= goal.targetAmount && goal.completedAt == null) {
       updates['completedAt'] = DateTime.now().millisecondsSinceEpoch;
+    } else if (newAmount < goal.targetAmount && goal.completedAt != null) {
+      updates['completedAt'] = null;
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -3257,7 +3400,7 @@ class DBService {
     final now = DateTime.now().millisecondsSinceEpoch;
     final old = await db.query(
       'gold_transactions',
-      where: 'id = ?',
+      where: 'id = ? AND deletedAt IS NULL',
       whereArgs: [id],
       limit: 1,
     );
@@ -3271,6 +3414,46 @@ class DBService {
       final deletedTx = GoldTransaction.fromMap(
         Map<String, Object?>.from(old.first)..['deletedAt'] = now,
       );
+
+      // Revert gold holding grams for this type & space.
+      String hWhere = 'typeId = ? AND deletedAt IS NULL';
+      final hArgs = <Object?>[deletedTx.typeId];
+      if (deletedTx.groupId == null) {
+        hWhere += ' AND groupId IS NULL';
+      } else {
+        hWhere += ' AND groupId = ?';
+        hArgs.add(deletedTx.groupId);
+      }
+      final existingHolding = await db.query(
+        'gold_holdings',
+        where: hWhere,
+        whereArgs: hArgs,
+        limit: 1,
+      );
+      if (existingHolding.isNotEmpty) {
+        final current =
+            (existingHolding.first['grams'] as num?)?.toDouble() ?? 0.0;
+        final reverted = deletedTx.txType == 'sell'
+            ? (current + deletedTx.grams)
+            : (current - deletedTx.grams);
+        final holdingId = existingHolding.first['id'] as String;
+        await db.rawUpdate(
+          'UPDATE gold_holdings SET grams = ?, updatedAt = ?, version = COALESCE(version,0)+1 WHERE id = ?',
+          [reverted, now, holdingId],
+        );
+        final updatedRows = await db.query(
+          'gold_holdings',
+          where: 'id = ?',
+          whereArgs: [holdingId],
+          limit: 1,
+        );
+        if (updatedRows.isNotEmpty) {
+          await _upsertRemoteGroupGoldHolding(
+            GoldHolding.fromMap(updatedRows.first),
+          );
+        }
+      }
+
       await _upsertRemoteGroupGoldTransaction(deletedTx, deletedAtMs: now);
       final groupId = old.first['groupId'] as String?;
       if (groupId != null && groupId.isNotEmpty) {
@@ -3802,7 +3985,7 @@ class DBService {
       '''
       SELECT category, SUM(amount) as total, COUNT(*) as count
       FROM transactions
-      WHERE type = 'expense' AND deletedAt IS NULL
+      WHERE $expenseRowsSql AND deletedAt IS NULL
         AND date BETWEEN ? AND ?
         AND category IS NOT NULL
         AND category NOT LIKE '%Transfer%'
