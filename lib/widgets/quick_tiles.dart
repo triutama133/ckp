@@ -29,12 +29,17 @@ class QuickTiles extends StatelessWidget {
               menuItemById(id)!,
         ];
         return AppCard(
-          padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
-          child: GridView.count(
-            crossAxisCount: 3,
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+          // Four across, with a fixed row height: compact, and the icons line
+          // up even when one label wraps to two lines.
+          child: GridView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 0.95,
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              mainAxisExtent: 84,
+            ),
             children: [
               for (final m in items)
                 QuickTile(
@@ -85,13 +90,13 @@ class QuickTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: 46,
+                height: 46,
                 decoration: BoxDecoration(
                   // Soft top-to-bottom gradient and a tinted shadow make each
                   // tile feel like a small coin; the white icon stays crisp.
@@ -100,24 +105,28 @@ class QuickTile extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [Color.lerp(color, Colors.white, 0.18)!, color],
                   ),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
-                      color: color.withValues(alpha: 0.30),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
+                      color: color.withValues(alpha: 0.28),
+                      blurRadius: 6,
+                      offset: const Offset(0, 3),
                     ),
                   ],
                 ),
-                child: Icon(icon, color: Colors.white, size: 29),
+                child: Icon(icon, color: Colors.white, size: 24),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 label,
                 maxLines: 2,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
-                style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                style: tt.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11.5,
+                  height: 1.15,
+                ),
               ),
             ],
           ),
