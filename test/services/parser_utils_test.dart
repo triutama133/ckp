@@ -104,4 +104,21 @@ void main() {
       expect(parseCurrencyCode('coffee 5'), isNull);
     });
   });
+
+  group('parseSpelledAmount', () {
+    test('reads Indonesian number words', () {
+      expect(parseSpelledAmount('bensin lima puluh ribu'), 50000);
+      expect(parseSpelledAmount('beli bakso seratus ribu'), 100000);
+      expect(parseSpelledAmount('gaji dua juta lima ratus ribu'), 2500000);
+      expect(parseSpelledAmount('seribu'), 1000);
+      expect(parseSpelledAmount('sejuta'), 1000000);
+      expect(parseSpelledAmount('sebelas ribu'), 11000);
+      expect(parseSpelledAmount('dua belas ribu'), 12000);
+      expect(parseSpelledAmount('makan siang'), isNull);
+    });
+    test('parseAmount falls back to words only when there are no digits', () {
+      expect(parseAmount('bensin lima puluh ribu'), 50000);
+      expect(parseAmount('bensin 30rb'), 30000);
+    });
+  });
 }

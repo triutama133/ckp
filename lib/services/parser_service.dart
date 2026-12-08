@@ -268,6 +268,13 @@ class ParserService {
         'pendapatan',
         'pemasukan',
         'income',
+        'jual',
+        'terjual',
+        'dikasih',
+        'dikasi',
+        'cair',
+        'bunga',
+        'got paid',
         'uang masuk',
         'salary',
         'paycheck',
@@ -317,6 +324,7 @@ class ParserService {
         'simpan',
         'setor',
         'menabung',
+        'nabung',
         'save',
         'saving',
         'emergency fund',
@@ -339,6 +347,9 @@ class ParserService {
       // inside other words ("pay" in "payung", "rent" in "parent"), so they
       // must match as whole words.
       const englishKeywords = {
+        'jual',
+        'cair',
+        'got paid',
         'salary',
         'paycheck',
         'freelance',
@@ -378,6 +389,20 @@ class ParserService {
 
       bool likelyIncome = matchesKeywordList(incomeKeywords);
       bool likelyExpense = matchesKeywordList(expenseKeywords);
+      // "transfer", "kirim", "pakai" and "keluar" also appear in income
+      // sentences ("dapat transferan dari ibu"), so on their own they must not
+      // outvote a clear income word like "dapat" or "terima".
+      const weakExpenseWords = {
+        'transfer',
+        'kirim',
+        'pakai',
+        'keluar',
+        'keluar uang',
+      };
+      final likelyExpenseStrong = matchesKeywordList([
+        for (final k in expenseKeywords)
+          if (!weakExpenseWords.contains(k)) k,
+      ]);
       bool likelySaving = matchesKeywordList(savingKeywords);
       bool likelyInvestment = matchesKeywordList(investmentKeywords);
 
@@ -401,7 +426,13 @@ class ParserService {
             : (likelySaving ? 'saving' : 'expense');
 
         for (final entry in activeMerchantMap.entries) {
-          if (lower.contains(entry.key)) {
+          // Short brand names ("air", "xl", "pln") also sit inside ordinary
+          // words ("cair", "excel"), so they must match as whole words.
+          final key = entry.key;
+          final hit = key.length <= 3
+              ? RegExp(r'\b' + RegExp.escape(key) + r'\b').hasMatch(lower)
+              : lower.contains(key);
+          if (hit) {
             foundCategory = entry.value;
             finalType = 'expense'; // merchants typically indicate expenses
             break;
@@ -470,6 +501,7 @@ class ParserService {
           if (foundCategory == null) {
             // Enhanced keyword scoring system
             Map<String, double> categoryScores = {};
+            final categoryTypes = <String, String>{};
 
             // Check custom categories first (personal + group)
             if (availableCategories.isNotEmpty) {
@@ -500,7 +532,7 @@ class ParserService {
                 if (score > 0) {
                   categoryScores[cat.name] =
                       (categoryScores[cat.name] ?? 0) + score;
-                  if (cat.type != 'expense') finalType = cat.type;
+                  categoryTypes[cat.name] = cat.type;
                 }
               }
             }
@@ -531,7 +563,7 @@ class ParserService {
                 final catName = entry['category'] as String;
                 categoryScores[catName] =
                     (categoryScores[catName] ?? 0) + score;
-                finalType = entry['type'] as String;
+                categoryTypes[catName] = entry['type'] as String;
               }
             }
 
@@ -543,6 +575,21 @@ class ParserService {
               if (bestCategory.value >= 0.8) {
                 // Minimum confidence threshold
                 foundCategory = bestCategory.key;
+                // The type comes from the category that won, not from any
+                // category that merely matched a word ("motor" in
+                // "bensin motor" must not turn a fuel expense into saving).
+                final won = categoryTypes[foundCategory];
+                if (won == 'income' || won == 'investment') {
+                  finalType = won!;
+                } else if (won == 'saving') {
+                  // A saving category (Motor, Haji...) only means "saving up"
+                  // when the sentence says so; "bayar cicilan motor" is a
+                  // plain expense.
+                  final spending = RegExp(
+                    r'\b(bayar|beli|cicil\w*|service|servis|isi|ganti|perbaiki|pajak|sewa|bensin|parkir)\b',
+                  ).hasMatch(lower);
+                  if (likelySaving || !spending) finalType = 'saving';
+                }
               }
             }
           }
@@ -724,7 +771,7 @@ class ParserService {
           if (usedSavingPhrases.any((p) => lower.contains(p))) {
             finalType = 'saving';
           }
-          if (investmentKeywords.any((p) => lower.contains(p))) {
+          if (likelyInvestment) {
             finalType = 'investment';
           }
         } else {
@@ -992,7 +1039,7 @@ class ParserService {
         } else {
           // If we have strong income indicators, classify as income
           // unless there are also strong expense indicators
-          isIncome = likelyIncome && !likelyExpense;
+          isIncome = likelyIncome && !likelyExpenseStrong;
         }
 
         final detectedCurrency =

@@ -115,6 +115,113 @@ double? parseAmount(String text) {
     final value = _parsePlainNumber(m.group(0)!);
     if (value != null && (best == null || value > best)) best = value;
   }
+  return best ?? parseSpelledAmount(lower);
+}
+
+const _unitWords = {
+  'satu': 1,
+  'dua': 2,
+  'tiga': 3,
+  'empat': 4,
+  'lima': 5,
+  'enam': 6,
+  'tujuh': 7,
+  'delapan': 8,
+  'sembilan': 9,
+};
+
+/// Value of the words for 1..999 ("lima puluh", "seratus dua puluh lima"),
+/// or null when [words] is not such a phrase.
+int? _hundreds(List<String> words) {
+  if (words.isEmpty) return null;
+  var total = 0;
+  var i = 0;
+  while (i < words.length) {
+    final w = words[i];
+    final next = i + 1 < words.length ? words[i + 1] : '';
+    if (w == 'seratus') {
+      total += 100;
+      i++;
+    } else if (w == 'sepuluh') {
+      total += 10;
+      i++;
+    } else if (w == 'sebelas') {
+      total += 11;
+      i++;
+    } else if (_unitWords.containsKey(w) && next == 'ratus') {
+      total += _unitWords[w]! * 100;
+      i += 2;
+    } else if (_unitWords.containsKey(w) && next == 'puluh') {
+      total += _unitWords[w]! * 10;
+      i += 2;
+    } else if (_unitWords.containsKey(w) && next == 'belas') {
+      total += _unitWords[w]! + 10;
+      i += 2;
+    } else if (_unitWords.containsKey(w)) {
+      total += _unitWords[w]!;
+      i++;
+    } else {
+      return null;
+    }
+  }
+  return total > 0 && total < 1000 ? total : null;
+}
+
+/// Reads an amount written in Indonesian words: "lima puluh ribu" → 50000,
+/// "seratus ribu" → 100000, "dua juta lima ratus ribu" → 2500000,
+/// "seribu" → 1000. Returns null when no such phrase is found.
+double? parseSpelledAmount(String text) {
+  final words = text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z\s]'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  const scales = {'miliar': 1e9, 'milyar': 1e9, 'juta': 1e6, 'ribu': 1e3};
+  double? best;
+  for (var start = 0; start < words.length; start++) {
+    var total = 0.0;
+    var i = start;
+    var matched = false;
+    var buf = <String>[];
+    while (i < words.length) {
+      final w = words[i];
+      // "sejuta", "seribu", "semiliar" = one of that scale.
+      if (w == 'seribu' || w == 'sejuta' || w == 'semiliar') {
+        total += w == 'seribu' ? 1e3 : (w == 'sejuta' ? 1e6 : 1e9);
+        matched = true;
+        buf = [];
+        i++;
+        continue;
+      }
+      if (scales.containsKey(w)) {
+        final n = _hundreds(buf);
+        if (n == null) break;
+        total += n * scales[w]!;
+        matched = true;
+        buf = [];
+        i++;
+        continue;
+      }
+      if (_hundreds([...buf, w]) != null ||
+          w == 'seratus' ||
+          w == 'sepuluh' ||
+          w == 'sebelas' ||
+          _unitWords.containsKey(w) ||
+          w == 'ratus' ||
+          w == 'puluh' ||
+          w == 'belas') {
+        buf.add(w);
+        i++;
+        continue;
+      }
+      break;
+    }
+    // A trailing group without a scale ("dua juta lima ratus") adds on.
+    if (matched && buf.isNotEmpty) total += _hundreds(buf) ?? 0;
+    if (matched && total > 0 && (best == null || total > best)) best = total;
+    if (matched) break;
+  }
   return best;
 }
 
