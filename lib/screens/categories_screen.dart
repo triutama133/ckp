@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/fasttext_service.dart';
@@ -103,18 +104,21 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Atur Kategori'),
-        content: const Text(
-          'Belum ada kategori. Apakah Anda ingin membuat kategori otomatis atau membuat sendiri?',
+        title: Text(tr('Atur Kategori', 'Set Up Categories')),
+        content: Text(
+          tr(
+            'Belum ada kategori. Apakah Anda ingin membuat kategori otomatis atau membuat sendiri?',
+            'No categories yet. Would you like to create default categories automatically or make your own?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('manual'),
-            child: const Text('Buat Sendiri'),
+            child: Text(tr('Buat Sendiri', 'Create Manually')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop('auto'),
-            child: const Text('Buat Otomatis'),
+            child: Text(tr('Buat Otomatis', 'Create Automatically')),
           ),
         ],
       ),
@@ -182,14 +186,23 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
     for (final cat in basicCategories) {
       await DBService.instance.insertCategory(cat);
+      RealtimeSyncService.instance.notifyLocalChange(
+        table: 'categories',
+        id: cat.id,
+      );
     }
 
     await ParserService.instance.reloadCustomCategories();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Kategori global otomatis berhasil dibuat'),
+        SnackBar(
+          content: Text(
+            tr(
+              'Kategori global otomatis berhasil dibuat',
+              'Default categories created successfully',
+            ),
+          ),
         ),
       );
     }
@@ -306,412 +319,442 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       );
     } catch (_) {}
 
+    if (!mounted) {
+      nameCtrl.dispose();
+      kwCtrl.dispose();
+      return;
+    }
+
     bool sheetActive = true;
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: StatefulBuilder(
-            builder: (ctx2, setStateDialog) {
-              // safe wrapper to avoid calling setState on disposed builder
-              void safeSetStateDialog(VoidCallback fn) {
-                try {
-                  setStateDialog(fn);
-                } catch (_) {
-                  // ignore - sheet likely disposed
-                }
-              }
+    List<String> suggestionsLocal = List<String>.from(initialSuggestions);
+    bool loading = false;
+    Timer? debounce;
+    final Map<String, List<String>> suggestionCache = {};
+    int latestReq = 0;
+    bool initialScheduled = false;
+    String? nameError;
 
-              // suggestion local state
-              List<String> suggestionsLocal = List<String>.from(
-                initialSuggestions,
-              );
-              bool loading = false;
-
-              // debounce timer to avoid firing many concurrent requests while typing
-              Timer? _debounce;
-              // simple in-memory cache for recent inputs (per bottom-sheet lifetime)
-              final Map<String, List<String>> _suggestionCache = {};
-              // request counter to drop stale results
-              int _latestReq = 0;
-
-              Future<void> computeSuggestions(
-                String nameText,
-                String typeKey,
-              ) async {
-                final cacheKey = '${nameText.trim().toLowerCase()}|$typeKey';
-
-                // return cached result synchronously if available
-                if (_suggestionCache.containsKey(cacheKey)) {
-                  setStateDialog(
-                    () => suggestionsLocal = List<String>.from(
-                      _suggestionCache[cacheKey]!,
-                    ),
-                  );
-                  return;
+    ModalRoute<dynamic>? route;
+    try {
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (ctx) {
+          route ??= ModalRoute.of(ctx);
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: StatefulBuilder(
+              builder: (ctx2, setStateDialog) {
+                void safeSetStateDialog(VoidCallback fn) {
+                  if (!sheetActive) return;
+                  try {
+                    setStateDialog(fn);
+                  } catch (_) {
+                    // ignore - sheet likely disposed
+                  }
                 }
 
-                setStateDialog(() => loading = true);
-                final int myReq = ++_latestReq;
-                final temp = <String>[];
-                try {
-                  // DB tokens (history-based) - non-fatal
-                  try {
-                    final dbTokens = await DBService.instance
-                        .topTokensForCategory(nameText, limit: 8);
-                    temp.addAll(dbTokens.where((t) => t.isNotEmpty));
-                  } catch (e) {
-                    debugPrint(
-                      'computeSuggestions: topTokensForCategory failed: $e',
+                Future<void> computeSuggestions(
+                  String nameText,
+                  String typeKey,
+                ) async {
+                  final cacheKey = '${nameText.trim().toLowerCase()}|$typeKey';
+
+                  if (suggestionCache.containsKey(cacheKey)) {
+                    safeSetStateDialog(
+                      () => suggestionsLocal = List<String>.from(
+                        suggestionCache[cacheKey]!,
+                      ),
                     );
+                    return;
                   }
 
-                  // tokens from name (always useful for new words)
-                  final baseName = nameText.trim();
-                  if (baseName.isNotEmpty) {
-                    final nameTokens = baseName
-                        .toLowerCase()
-                        .split(RegExp(r"[^a-z0-9]+"))
-                        .where((s) => s.length >= 2)
-                        .toList();
-                    for (final t in nameTokens) {
-                      if (!temp.contains(t)) temp.add(t);
-                    }
-                  }
-
-                  // builtin keywords for type
+                  safeSetStateDialog(() => loading = true);
+                  final int myReq = ++latestReq;
+                  final temp = <String>[];
                   try {
-                    final builtinForType = BUILTIN_CATEGORIES.where(
-                      (e) => e['type'] == typeKey,
-                    );
-                    for (final e in builtinForType) {
-                      final kws = (e['keywords'] as List).cast<String>();
-                      for (final k in kws) {
-                        final low = k.toLowerCase().trim();
-                        if (!temp.contains(low)) temp.add(low);
-                      }
-                    }
-                  } catch (e) {
-                    debugPrint(
-                      'computeSuggestions: builtin keywords failed: $e',
-                    );
-                  }
-
-                  // lightweight model predictions (optional)
-                  try {
-                    if (nameText.isNotEmpty) {
-                      final preds = await FastTextService.instance.predict(
-                        nameText,
-                        k: 3,
+                    try {
+                      final dbTokens = await DBService.instance
+                          .topTokensForCategory(nameText, limit: 8);
+                      temp.addAll(dbTokens.where((t) => t.isNotEmpty));
+                    } catch (e) {
+                      debugPrint(
+                        'computeSuggestions: topTokensForCategory failed: $e',
                       );
-                      for (final p in preds) {
-                        final lbl = (p['label'] as String).toLowerCase();
-                        if (!temp.contains(lbl)) temp.add(lbl);
+                    }
+
+                    final baseName = nameText.trim();
+                    if (baseName.isNotEmpty) {
+                      final nameTokens = baseName
+                          .toLowerCase()
+                          .split(RegExp(r"[^a-z0-9]+"))
+                          .where((s) => s.length >= 2)
+                          .toList();
+                      for (final t in nameTokens) {
+                        if (!temp.contains(t)) temp.add(t);
                       }
                     }
-                  } catch (e) {
-                    debugPrint(
-                      'computeSuggestions: fasttext predict failed: $e',
-                    );
-                  }
 
-                  // keep list short
-                  if (temp.length > 12) temp.removeRange(12, temp.length);
+                    try {
+                      final builtinForType = BUILTIN_CATEGORIES.where(
+                        (e) => e['type'] == typeKey,
+                      );
+                      for (final e in builtinForType) {
+                        final kws = (e['keywords'] as List).cast<String>();
+                        for (final k in kws) {
+                          final low = k.toLowerCase().trim();
+                          if (!temp.contains(low)) temp.add(low);
+                        }
+                      }
+                    } catch (e) {
+                      debugPrint(
+                        'computeSuggestions: builtin keywords failed: $e',
+                      );
+                    }
 
-                  // fallback: if nothing found, prefer initial suggestions so UI shows something
-                  if (temp.isEmpty && initialSuggestions.isNotEmpty) {
-                    temp.addAll(initialSuggestions);
-                  }
+                    try {
+                      if (nameText.isNotEmpty) {
+                        final preds = await FastTextService.instance.predict(
+                          nameText,
+                          k: 3,
+                        );
+                        for (final p in preds) {
+                          final lbl = (p['label'] as String).toLowerCase();
+                          if (!temp.contains(lbl)) temp.add(lbl);
+                        }
+                      }
+                    } catch (e) {
+                      debugPrint(
+                        'computeSuggestions: fasttext predict failed: $e',
+                      );
+                    }
 
-                  // If this result is still the latest request, apply it; otherwise drop it (avoids race loops)
-                  if (sheetActive && myReq == _latestReq) {
-                    _suggestionCache[cacheKey] = List<String>.from(temp);
-                    safeSetStateDialog(() {
-                      suggestionsLocal = List<String>.from(temp);
-                    });
-                  } else {
-                    // cache stale result for future quick access, but don't set UI
-                    _suggestionCache[cacheKey] = List<String>.from(temp);
+                    if (temp.length > 12) temp.removeRange(12, temp.length);
+
+                    if (temp.isEmpty && initialSuggestions.isNotEmpty) {
+                      temp.addAll(initialSuggestions);
+                    }
+
+                    suggestionCache[cacheKey] = List<String>.from(temp);
+                    if (sheetActive && myReq == latestReq) {
+                      safeSetStateDialog(() {
+                        suggestionsLocal = List<String>.from(temp);
+                      });
+                    }
+                  } catch (e, st) {
+                    debugPrint('computeSuggestions: unexpected error $e\n$st');
+                  } finally {
+                    if (sheetActive && myReq == latestReq) {
+                      safeSetStateDialog(() => loading = false);
+                    }
                   }
-                } catch (e, st) {
-                  debugPrint('computeSuggestions: unexpected error $e\n$st');
-                } finally {
-                  // only clear loading if this was the latest
-                  if (sheetActive && myReq == _latestReq)
-                    safeSetStateDialog(() => loading = false);
                 }
-              }
 
-              void scheduleCompute(String nameText, String typeKey) {
-                _debounce?.cancel();
-                _debounce = Timer(
-                  const Duration(milliseconds: 300),
-                  () => computeSuggestions(nameText, typeKey),
-                );
-              }
+                void scheduleCompute(String nameText, String typeKey) {
+                  debounce?.cancel();
+                  debounce = Timer(
+                    const Duration(milliseconds: 300),
+                    () => computeSuggestions(nameText, typeKey),
+                  );
+                }
 
-              // initial compute (use cached path if possible)
-              scheduleCompute(nameCtrl.text, typeVar);
+                if (!initialScheduled) {
+                  initialScheduled = true;
+                  scheduleCompute(nameCtrl.text, typeVar);
+                }
 
-              // ensure we cancel timers when sheet is closed by wrapping Navigator pop
-              void _onCloseCleanup() {
-                _debounce?.cancel();
-                sheetActive = false;
-              }
+                final dropdownScopeValue =
+                    scopeVar == 'group' &&
+                        groupIdVar != null &&
+                        _groups.any((g) => g.id == groupIdVar)
+                    ? groupIdVar!
+                    : 'personal';
 
-              return SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            c == null ? 'Tambah Kategori' : 'Edit Kategori',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Nama',
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (v) => scheduleCompute(v, typeVar),
-                      ),
-                      const SizedBox(height: 12),
-                      InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Tipe',
-                          border: OutlineInputBorder(),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: typeVar,
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'expense',
-                                child: Text('Pengeluaran'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'income',
-                                child: Text('Pendapatan'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'saving',
-                                child: Text('Tabungan'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'investment',
-                                child: Text('Investasi'),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              setStateDialog(() => typeVar = v);
-                              scheduleCompute(nameCtrl.text, v);
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Lingkup',
-                          border: OutlineInputBorder(),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: scopeVar,
-                            items: [
-                              const DropdownMenuItem(
-                                value: 'personal',
-                                child: Text('👤 Personal'),
-                              ),
-                              ..._groups.map((group) {
-                                return DropdownMenuItem(
-                                  value: group.id,
-                                  child: Text('👥 ${group.name}'),
-                                );
-                              }),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              setStateDialog(() {
-                                scopeVar = v == 'personal'
-                                    ? 'personal'
-                                    : 'group';
-                                groupIdVar = v == 'personal' ? null : v;
-                              });
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: kwCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Kata kunci (pisah koma)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (loading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Center(
-                            child: SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                        ),
-                      if (suggestionsLocal.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Saran kata kunci',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: suggestionsLocal
-                              .map(
-                                (s) => ActionChip(
-                                  label: Text(
-                                    s,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  onPressed: () {
-                                    final current = kwCtrl.text.trim();
-                                    final parts = current.isEmpty
-                                        ? <String>[]
-                                        : current
-                                              .split(',')
-                                              .map((p) => p.trim())
-                                              .where((p) => p.isNotEmpty)
-                                              .toList();
-                                    if (!parts.contains(s)) parts.add(s);
-                                    kwCtrl.text = parts.join(', ');
-                                  },
-                                ),
-                              )
-                              .toList(),
-                        ),
-                        const SizedBox(height: 8),
+                return SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 16,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            OutlinedButton(
-                              onPressed: () {
-                                kwCtrl.text = suggestionsLocal.join(', ');
-                              },
-                              child: const Text('Isi Otomatis'),
+                            Text(
+                              c == null
+                                  ? tr('Tambah Kategori', 'Add Category')
+                                  : tr('Edit Kategori', 'Edit Category'),
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: () {
-                                final cur = kwCtrl.text.trim();
-                                kwCtrl.text = cur.isEmpty
-                                    ? suggestionsLocal.join(', ')
-                                    : '$cur, ${suggestionsLocal.join(', ')}';
-                              },
-                              child: const Text('Tambahkan Semua'),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(ctx).pop(),
                             ),
                           ],
                         ),
                         const SizedBox(height: 8),
-                      ],
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.of(ctx).pop(),
-                              child: const Text('Batal'),
-                            ),
+                        TextField(
+                          controller: nameCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Nama', 'Name'),
+                            errorText: nameError,
+                            border: const OutlineInputBorder(),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () async {
-                                final id = c?.id ?? _uuid.v4();
-                                if (filterIsGroup) {
-                                  scopeVar = 'group';
-                                  groupIdVar = _accountFilter;
-                                } else if (_accountFilter == 'global') {
-                                  scopeVar = 'personal';
-                                  groupIdVar = null;
-                                }
-                                final cat = Category(
-                                  id: id,
-                                  name: nameCtrl.text.trim(),
-                                  type: typeVar,
-                                  keywords: kwCtrl.text.trim(),
-                                  scope: scopeVar,
-                                  groupId: groupIdVar,
-                                  createdAt: DateTime.now(),
-                                );
-                                if (c == null) {
-                                  await DBService.instance.insertCategory(cat);
-                                } else {
-                                  await DBService.instance.updateCategory(cat);
-                                }
-                                await ParserService.instance
-                                    .reloadCustomCategories();
-                                Navigator.of(ctx).pop();
-                                _load();
+                          onChanged: (v) {
+                            if (nameError != null) {
+                              safeSetStateDialog(() => nameError = null);
+                            }
+                            scheduleCompute(v, typeVar);
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: tr('Tipe', 'Type'),
+                            border: const OutlineInputBorder(),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: typeVar,
+                              items: [
+                                DropdownMenuItem(
+                                  value: 'expense',
+                                  child: Text(tr('Pengeluaran', 'Expense')),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'income',
+                                  child: Text(tr('Pendapatan', 'Income')),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'saving',
+                                  child: Text(tr('Tabungan', 'Savings')),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'investment',
+                                  child: Text(tr('Investasi', 'Investment')),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setStateDialog(() => typeVar = v);
+                                scheduleCompute(nameCtrl.text, v);
                               },
-                              child: const Text('Simpan'),
                             ),
                           ),
+                        ),
+                        const SizedBox(height: 12),
+                        InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: tr('Lingkup', 'Scope'),
+                            border: const OutlineInputBorder(),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: dropdownScopeValue,
+                              items: [
+                                DropdownMenuItem(
+                                  value: 'personal',
+                                  child: Text(tr('👤 Personal', '👤 Personal')),
+                                ),
+                                ..._groups.map((group) {
+                                  return DropdownMenuItem(
+                                    value: group.id,
+                                    child: Text('👥 ${group.name}'),
+                                  );
+                                }),
+                              ],
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setStateDialog(() {
+                                  scopeVar = v == 'personal'
+                                      ? 'personal'
+                                      : 'group';
+                                  groupIdVar = v == 'personal' ? null : v;
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: kwCtrl,
+                          maxLines: 2,
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Kata kunci (pisah koma)',
+                              'Keywords (comma separated)',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (loading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Center(
+                              child: SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (suggestionsLocal.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            tr('Saran kata kunci', 'Keyword suggestions'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: suggestionsLocal
+                                .map(
+                                  (s) => ActionChip(
+                                    label: Text(
+                                      s,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    onPressed: () {
+                                      final current = kwCtrl.text.trim();
+                                      final parts = current.isEmpty
+                                          ? <String>[]
+                                          : current
+                                                .split(',')
+                                                .map((p) => p.trim())
+                                                .where((p) => p.isNotEmpty)
+                                                .toList();
+                                      if (!parts.contains(s)) parts.add(s);
+                                      kwCtrl.text = parts.join(', ');
+                                    },
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              OutlinedButton(
+                                onPressed: () {
+                                  kwCtrl.text = suggestionsLocal.join(', ');
+                                },
+                                child: Text(tr('Isi Otomatis', 'Auto-fill')),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () {
+                                  final cur = kwCtrl.text.trim();
+                                  kwCtrl.text = cur.isEmpty
+                                      ? suggestionsLocal.join(', ')
+                                      : '$cur, ${suggestionsLocal.join(', ')}';
+                                },
+                                child: Text(tr('Tambahkan Semua', 'Add All')),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                         ],
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => Navigator.of(ctx).pop(),
+                                child: Text(tr('Batal', 'Cancel')),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: ElevatedButton(
+                                onPressed: () async {
+                                  final trimmedName = nameCtrl.text.trim();
+                                  if (trimmedName.isEmpty) {
+                                    safeSetStateDialog(() {
+                                      nameError = tr(
+                                        'Nama kategori wajib diisi',
+                                        'Category name is required',
+                                      );
+                                    });
+                                    return;
+                                  }
+                                  final id = c?.id ?? _uuid.v4();
+                                  final cat = Category(
+                                    id: id,
+                                    name: trimmedName,
+                                    type: typeVar,
+                                    keywords: kwCtrl.text.trim(),
+                                    scope: scopeVar,
+                                    groupId: scopeVar == 'group'
+                                        ? groupIdVar
+                                        : null,
+                                    createdAt: c?.createdAt ?? DateTime.now(),
+                                  );
+                                  if (c == null) {
+                                    await DBService.instance.insertCategory(
+                                      cat,
+                                    );
+                                  } else {
+                                    await DBService.instance.updateCategory(
+                                      cat,
+                                    );
+                                  }
+                                  RealtimeSyncService.instance
+                                      .notifyLocalChange(
+                                        table: 'categories',
+                                        id: cat.id,
+                                      );
+                                  await ParserService.instance
+                                      .reloadCustomCategories();
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  _load();
+                                },
+                                child: Text(tr('Simpan', 'Save')),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
+                );
+              },
+            ),
+          );
+        },
+      );
+    } finally {
+      sheetActive = false;
+      debounce?.cancel();
+      disposeAfterRoute(route, [nameCtrl, kwCtrl]);
+    }
   }
 
   String _filterLabel() {
-    if (_accountFilter == 'all') return 'Semua kategori';
-    if (_accountFilter == 'global') return 'Personal saja';
+    if (_accountFilter == 'all') return tr('Semua kategori', 'All categories');
+    if (_accountFilter == 'global') {
+      return tr('Personal saja', 'Personal only');
+    }
     for (final g in _groups) {
       if (g.id == _accountFilter) return g.name;
     }
-    return 'Grup';
+    return tr('Grup', 'Group');
   }
 
   Future<void> _pickFilter() async {
@@ -724,7 +767,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.layers_outlined),
-              title: const Text('Semua kategori'),
+              title: Text(tr('Semua kategori', 'All categories')),
               trailing: _accountFilter == 'all'
                   ? const Icon(Icons.check)
                   : null,
@@ -732,7 +775,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.person_outline),
-              title: const Text('Personal saja'),
+              title: Text(tr('Personal saja', 'Personal only')),
               trailing: _accountFilter == 'global'
                   ? const Icon(Icons.check)
                   : null,
@@ -778,25 +821,34 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
           appBar: AppBar(
             title: Text(
               widget.accountName != null
-                  ? 'Kategori - ${widget.accountName}'
-                  : 'Manajemen Kategori',
+                  ? '${tr('Kategori', 'Categories')} - ${widget.accountName}'
+                  : tr('Manajemen Kategori', 'Manage Categories'),
             ),
             actions: [
               if (_accountFilter != 'all' && _accountFilter != 'global')
                 IconButton(
                   icon: const Icon(Icons.auto_awesome),
-                  tooltip: 'Generate kategori otomatis untuk grup ini',
+                  tooltip: tr(
+                    'Generate kategori otomatis untuk grup ini',
+                    'Auto-generate categories for this group',
+                  ),
                   onPressed: () => _generateCategoriesForGroup(),
                 ),
               HintIcon(
-                title: 'Tentang Kategori',
-                message:
-                    'Kategori membantu Anda mengorganisir transaksi. '
-                    'Anda bisa membuat kategori custom atau menggunakan kategori otomatis.\n\n'
-                    '🌍 Kategori Global: Tersedia untuk semua dompet PERSONAL Anda.\n\n'
-                    '👤 Kategori Spesifik Akun: Hanya untuk dompet tertentu.\n\n'
-                    '👥 Kategori Grup: Khusus untuk dompet grup (TIDAK boleh global untuk menghindari konflik data antar member).\n\n'
-                    'Gunakan kata kunci untuk membantu sistem mengenali transaksi secara otomatis.',
+                title: tr('Tentang Kategori', 'About Categories'),
+                message: tr(
+                  'Kategori membantu Anda mengorganisir transaksi. '
+                      'Anda bisa membuat kategori custom atau menggunakan kategori otomatis.\n\n'
+                      '🌍 Kategori Global: Tersedia untuk semua dompet PERSONAL Anda.\n\n'
+                      '👤 Kategori Spesifik Akun: Hanya untuk dompet tertentu.\n\n'
+                      '👥 Kategori Grup: Khusus untuk dompet grup (TIDAK boleh global untuk menghindari konflik data antar member).\n\n'
+                      'Gunakan kata kunci untuk membantu sistem mengenali transaksi secara otomatis.',
+                  'Categories keep your transactions organized. '
+                      'Create custom ones or auto-generate defaults.\n\n'
+                      '👤 Personal Categories: Available across your personal wallet.\n\n'
+                      '👥 Group Categories: Scoped to each shared group so members stay in sync.\n\n'
+                      'Add keywords so chat & auto-parsing can recognize transactions automatically.',
+                ),
               ),
             ],
           ),
@@ -807,9 +859,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 // Account filter dropdown
                 Showcase(
                   key: _filterShowcaseKey,
-                  title: 'Filter Kategori',
-                  description:
-                      'Pilih kategori semua, personal, atau per grup agar tidak tercampur antar dompet.',
+                  title: tr('Filter Kategori', 'Filter Categories'),
+                  description: tr(
+                    'Pilih kategori semua, personal, atau per grup agar tidak tercampur antar dompet.',
+                    'Switch between all, personal, or per-group categories.',
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16.0,
@@ -828,9 +882,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 ),
                 Showcase(
                   key: _searchShowcaseKey,
-                  title: 'Cari Kategori',
-                  description:
-                      'Gunakan pencarian untuk menemukan kategori berdasarkan nama atau kata kunci parser.',
+                  title: tr('Cari Kategori', 'Search Categories'),
+                  description: tr(
+                    'Gunakan pencarian untuk menemukan kategori berdasarkan nama atau kata kunci parser.',
+                    'Find categories by name or parser keywords.',
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16.0,
@@ -839,7 +895,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     child: TextField(
                       controller: _searchCtrl,
                       decoration: InputDecoration(
-                        hintText: 'Cari kategori atau kata kunci...',
+                        hintText: tr(
+                          'Cari kategori atau kata kunci...',
+                          'Search categories or keywords...',
+                        ),
                         prefixIcon: const Icon(Icons.search),
                         suffixIcon: _query.isNotEmpty
                             ? IconButton(
@@ -856,9 +915,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 Expanded(
                   child: Showcase(
                     key: _listShowcaseKey,
-                    title: 'Daftar Kategori',
-                    description:
-                        'Kategori dipisah per tipe transaksi. Edit/hapus kategori dari tiap kartu.',
+                    title: tr('Daftar Kategori', 'Category List'),
+                    description: tr(
+                      'Kategori dipisah per tipe transaksi. Edit/hapus kategori dari tiap kartu.',
+                      'Categories are grouped by type. Tap to edit or delete.',
+                    ),
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 300),
                       switchInCurve: Curves.easeOutQuart,
@@ -867,10 +928,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                         key: ValueKey(_query),
                         padding: const EdgeInsets.only(bottom: 80),
                         children: [
-                          _buildGroup('income', 'Pendapatan'),
-                          _buildGroup('expense', 'Pengeluaran'),
-                          _buildGroup('saving', 'Tabungan'),
-                          _buildGroup('investment', 'Investasi'),
+                          _buildGroup('income', tr('Pendapatan', 'Income')),
+                          _buildGroup('expense', tr('Pengeluaran', 'Expense')),
+                          _buildGroup('saving', tr('Tabungan', 'Savings')),
+                          _buildGroup(
+                            'investment',
+                            tr('Investasi', 'Investments'),
+                          ),
                         ],
                       ),
                     ),
@@ -881,9 +945,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
           ),
           floatingActionButton: Showcase(
             key: _addShowcaseKey,
-            title: 'Tambah Kategori',
-            description:
-                'Buat kategori baru lengkap dengan tipe, lingkup, dan kata kunci untuk auto-parser.',
+            title: tr('Tambah Kategori', 'Add Category'),
+            description: tr(
+              'Buat kategori baru lengkap dengan tipe, lingkup, dan kata kunci untuk auto-parser.',
+              'Create a new category with type, scope, and parser keywords.',
+            ),
             child: FloatingActionButton(
               onPressed: () => _showEditor(),
               child: const Icon(Icons.add),
@@ -897,19 +963,27 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   Future<void> _generateCategoriesForGroup() async {
     if (_accountFilter == 'all' || _accountFilter == 'global') {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Silakan pilih grup terlebih dahulu')),
+        SnackBar(
+          content: Text(
+            tr(
+              'Silakan pilih grup terlebih dahulu',
+              'Please select a group first',
+            ),
+          ),
+        ),
       );
       return;
     }
 
+    bool dialogOpen = false;
     try {
-      // Show loading dialog
       if (mounted) {
+        dialogOpen = true;
         showDialog(
           context: context,
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
-            title: const Text('Membuat Kategori...'),
+            title: Text(tr('Membuat Kategori...', 'Creating Categories...')),
             content: const SizedBox(
               height: 50,
               child: Center(child: CircularProgressIndicator()),
@@ -918,29 +992,44 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         );
       }
 
-      // Call the generate function
       await DBService.instance.generateCategoriesForGroup(_accountFilter);
+      RealtimeSyncService.instance.notifyLocalChange(
+        table: 'categories',
+        id: _accountFilter,
+      );
 
-      // Reload categories
       await _load();
 
-      // Close loading dialog and show success
-      if (mounted) {
-        Navigator.of(context).pop();
+      if (mounted && dialogOpen) {
+        Navigator.of(context, rootNavigator: true).pop();
+        dialogOpen = false;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kategori otomatis berhasil dibuat untuk grup ini!'),
-            duration: Duration(seconds: 2),
+          SnackBar(
+            content: Text(
+              tr(
+                'Kategori otomatis berhasil dibuat untuk grup ini!',
+                'Default categories created for this group!',
+              ),
+            ),
+            duration: const Duration(seconds: 2),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        Navigator.of(context).pop();
+        if (dialogOpen) {
+          Navigator.of(context, rootNavigator: true).pop();
+          dialogOpen = false;
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Gagal membuat kategori: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              tr(
+                'Gagal membuat kategori: $e',
+                'Failed to create categories: $e',
+              ),
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
       }
@@ -951,14 +1040,17 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus kategori?'),
+        title: Text(tr('Hapus kategori?', 'Delete category?')),
         content: Text(
-          'Hapus kategori "${c.name}"? Transaksi yang sudah memakainya tidak dihapus.',
+          tr(
+            'Hapus kategori "${c.name}"? Transaksi yang sudah memakainya tidak dihapus.',
+            'Delete "${c.name}"? Existing transactions using it will remain.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -966,13 +1058,17 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               backgroundColor: Theme.of(ctx).colorScheme.error,
               foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
-            child: const Text('Hapus'),
+            child: Text(tr('Hapus', 'Delete')),
           ),
         ],
       ),
     );
     if (ok != true) return;
     await DBService.instance.deleteCategory(c.id);
+    RealtimeSyncService.instance.notifyLocalChange(
+      table: 'categories',
+      id: c.id,
+    );
     await ParserService.instance.reloadCustomCategories();
     _load();
   }
@@ -1025,8 +1121,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   _query.isEmpty
-                      ? 'Belum ada kategori.'
-                      : 'Tidak ada yang cocok.',
+                      ? tr('Belum ada kategori.', 'No categories yet.')
+                      : tr('Tidak ada yang cocok.', 'No matching categories.'),
                   style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
               )
@@ -1111,7 +1207,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Hapus',
+              tooltip: tr('Hapus', 'Delete'),
               icon: Icon(Icons.delete_outline, color: cs.onSurfaceVariant),
               onPressed: () => _confirmDeleteCategory(c),
             ),

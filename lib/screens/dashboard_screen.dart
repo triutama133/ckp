@@ -5,10 +5,8 @@ import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
-import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
-import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -18,7 +16,6 @@ import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
-import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 
 class DashboardScreen extends HookWidget {
@@ -41,14 +38,11 @@ class DashboardScreen extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nf = NumberFormat('#,##0', 'id');
-    final df = DateFormat.yMMMd('id');
-    const locale = Locale('id');
     final stats = useState<Map<String, dynamic>?>(null);
     final previousStats = useState<Map<String, dynamic>?>(null);
+    final loadError = useState<String?>(null);
     final groups = useState<List<Group>>([]);
     final selectedGroupId = useState<String?>(null);
-    final insights = useState<List<SmartInsight>>([]);
     final recent = useState<List<TransactionModel>>([]);
     final isLoading = useState(true);
     final selectedPeriod = useState('month'); // day, week, month, year, custom
@@ -63,6 +57,7 @@ class DashboardScreen extends HookWidget {
     final accountCards = useState<List<Account>>([]);
     final upcomingBills = useState<List<RecurringRule>>([]);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
+    final touchedPieIndex = useState<int>(-1);
 
     Future<void> loadGroupsAndPrefs() async {
       try {
@@ -194,10 +189,16 @@ class DashboardScreen extends HookWidget {
         } else {
           // Default: compare with same-length previous period
           final periodLength = currentEnd.difference(currentStart).inDays;
-          final previousStart = currentStart.subtract(
-            Duration(days: periodLength + 1),
-          );
-          final previousEnd = currentStart.subtract(const Duration(days: 1));
+          final previousStart = DateTime(
+            currentStart.year,
+            currentStart.month,
+            currentStart.day,
+          ).subtract(Duration(days: periodLength + 1));
+          final previousEnd = DateTime(
+            currentStart.year,
+            currentStart.month,
+            currentStart.day,
+          ).subtract(const Duration(milliseconds: 1));
 
           final data = await DBService.instance.getDashboardStats(
             start: previousStart,
@@ -213,6 +214,7 @@ class DashboardScreen extends HookWidget {
 
     Future<void> loadStats() async {
       isLoading.value = true;
+      loadError.value = null;
       try {
         final now = DateTime.now();
         DateTime start, end;
@@ -232,7 +234,8 @@ class DashboardScreen extends HookWidget {
           start = DateTime(now.year, now.month, now.day);
           end = DateTime(now.year, now.month, now.day, 23, 59, 59);
         } else if (selectedPeriod.value == 'week') {
-          start = now.subtract(Duration(days: now.weekday - 1));
+          final today = DateTime(now.year, now.month, now.day);
+          start = today.subtract(Duration(days: now.weekday - 1));
           end = start.add(
             const Duration(days: 6, hours: 23, minutes: 59, seconds: 59),
           );
@@ -258,23 +261,21 @@ class DashboardScreen extends HookWidget {
         // Load previous period for comparison
         await loadComparisonStats(start, end);
       } catch (e) {
+        loadError.value = e.toString();
         if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Gagal memuat statistik: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr(
+                  'Gagal memuat statistik: $e',
+                  'Failed to load statistics: $e',
+                ),
+              ),
+            ),
+          );
         }
       }
       isLoading.value = false;
-    }
-
-    Future<void> loadInsights() async {
-      try {
-        final insightsList = await SmartNotificationService.instance
-            .generateInsights();
-        insights.value = insightsList;
-      } catch (e) {
-        // Silent fail
-      }
     }
 
     // Follow the shared "Dicatat ke" choice made on any tab.
@@ -291,7 +292,6 @@ class DashboardScreen extends HookWidget {
       () {
         loadGroupsAndPrefs();
         loadStats();
-        loadInsights();
         loadGoldData();
         loadGoals();
         loadBudgets();
@@ -322,7 +322,7 @@ class DashboardScreen extends HookWidget {
       final choice = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Pilih Periode'),
+          title: Text(tr('Pilih Periode', 'Choose Period')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -330,7 +330,7 @@ class DashboardScreen extends HookWidget {
               children: [
                 // === Quick Presets ===
                 Text(
-                  'Periode Cepat',
+                  tr('Periode Cepat', 'Quick Presets'),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -340,32 +340,32 @@ class DashboardScreen extends HookWidget {
                 const SizedBox(height: 8),
                 _PeriodDialogOption(
                   icon: Icons.today,
-                  label: 'Hari Ini',
+                  label: tr('Hari Ini', 'Today'),
                   onTap: () => Navigator.of(ctx).pop('today'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.view_week,
-                  label: 'Minggu Ini',
+                  label: tr('Minggu Ini', 'This Week'),
                   onTap: () => Navigator.of(ctx).pop('week'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.view_week_outlined,
-                  label: 'Minggu Lalu',
+                  label: tr('Minggu Lalu', 'Last Week'),
                   onTap: () => Navigator.of(ctx).pop('last_week'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.calendar_month,
-                  label: 'Bulan Ini',
+                  label: tr('Bulan Ini', 'This Month'),
                   onTap: () => Navigator.of(ctx).pop('month'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.calendar_month_outlined,
-                  label: 'Bulan Lalu',
+                  label: tr('Bulan Lalu', 'Last Month'),
                   onTap: () => Navigator.of(ctx).pop('last_month'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.calendar_today,
-                  label: 'Tahun Ini',
+                  label: tr('Tahun Ini', 'This Year'),
                   onTap: () => Navigator.of(ctx).pop('year'),
                 ),
 
@@ -373,7 +373,7 @@ class DashboardScreen extends HookWidget {
 
                 // === Comparison Modes ===
                 Text(
-                  'Bandingkan Periode',
+                  tr('Bandingkan Periode', 'Compare Periods'),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -383,14 +383,23 @@ class DashboardScreen extends HookWidget {
                 const SizedBox(height: 8),
                 _PeriodDialogOption(
                   icon: Icons.compare_arrows,
-                  label: 'Bulan Ini vs Bulan Lalu',
-                  subtitle: 'Perbandingan pendapatan, pengeluaran, tabungan',
+                  label: tr(
+                    'Bulan Ini vs Bulan Lalu',
+                    'This Month vs Last Month',
+                  ),
+                  subtitle: tr(
+                    'Perbandingan pendapatan, pengeluaran, tabungan',
+                    'Income, expense & savings comparison',
+                  ),
                   onTap: () => Navigator.of(ctx).pop('compare_month'),
                 ),
                 _PeriodDialogOption(
                   icon: Icons.compare_arrows,
-                  label: 'Tahun Ini vs Tahun Lalu',
-                  subtitle: 'Perbandingan tahunan',
+                  label: tr(
+                    'Tahun Ini vs Tahun Lalu',
+                    'This Year vs Last Year',
+                  ),
+                  subtitle: tr('Perbandingan tahunan', 'Annual comparison'),
                   onTap: () => Navigator.of(ctx).pop('compare_year'),
                 ),
 
@@ -399,7 +408,7 @@ class DashboardScreen extends HookWidget {
                 // === Custom Range ===
                 _PeriodDialogOption(
                   icon: Icons.date_range,
-                  label: 'Pilih Tanggal Custom',
+                  label: tr('Pilih Tanggal Custom', 'Custom Date Range'),
                   onTap: () => Navigator.of(ctx).pop('custom'),
                 ),
               ],
@@ -426,7 +435,8 @@ class DashboardScreen extends HookWidget {
           selectedPeriod.value = 'week';
           return;
         case 'last_week':
-          final weekStart = now.subtract(Duration(days: now.weekday - 1));
+          final today = DateTime(now.year, now.month, now.day);
+          final weekStart = today.subtract(Duration(days: now.weekday - 1));
           start = weekStart.subtract(const Duration(days: 7));
           end = weekStart.subtract(const Duration(seconds: 1));
           break;
@@ -472,7 +482,9 @@ class DashboardScreen extends HookWidget {
             firstDate: DateTime(2000),
             lastDate: DateTime(now.year + 5),
             initialDateRange: initialRange,
-            locale: locale,
+            locale: LocaleService.instance.isIndonesian
+                ? const Locale('id')
+                : const Locale('en'),
           );
 
           if (picked == null) return;
@@ -503,36 +515,39 @@ class DashboardScreen extends HookWidget {
 
     String _rangeLabel() {
       if (comparisonMode.value == 'month') {
-        return 'Bulan Ini vs Lalu';
+        return tr('Bulan Ini vs Lalu', 'This Month vs Last');
       }
       if (comparisonMode.value == 'year') {
-        return 'Tahun Ini vs Lalu';
+        return tr('Tahun Ini vs Lalu', 'This Year vs Last');
       }
       if (chosenStart.value != null && chosenEnd.value != null) {
-        return '${df.format(chosenStart.value!)} — ${df.format(chosenEnd.value!)}';
+        return '${formatLocalizedDate(chosenStart.value!, 'd MMM yyyy')} — ${formatLocalizedDate(chosenEnd.value!, 'd MMM yyyy')}';
       }
 
       switch (selectedPeriod.value) {
         case 'day':
-          return 'Hari ini';
+          return tr('Hari ini', 'Today');
         case 'week':
-          return 'Minggu ini';
+          return tr('Minggu ini', 'This week');
         case 'month':
-          return 'Bulan ini';
+          return tr('Bulan ini', 'This month');
         case 'year':
-          return 'Tahun ini';
+          return tr('Tahun ini', 'This year');
         default:
-          return 'Periode';
+          return tr('Periode', 'Period');
       }
     }
 
     // Generate AI insights with international standards and comparisons
     List<Map<String, dynamic>> _generateInsights(
+      BuildContext ctx,
       Map<String, dynamic> data,
       double income,
       double expense,
       Map<String, dynamic>? previousData,
     ) {
+      final f = ctx.finance;
+      final cs = Theme.of(ctx).colorScheme;
       final insights = <Map<String, dynamic>>[];
       final saving = (data['saving'] as num?)?.toDouble() ?? 0;
       final savingRate = income > 0 ? (saving / income * 100) : 0;
@@ -552,18 +567,24 @@ class DashboardScreen extends HookWidget {
           if (incomeChange > 5) {
             insights.add({
               'icon': Icons.trending_up,
-              'color': Colors.green,
-              'title': 'Pendapatan Naik!',
-              'message':
-                  'Pendapatan naik ${incomeChange.toStringAsFixed(1)}% dari periode sebelumnya. Pertahankan!',
+              'color': f.income,
+              'severity': 2,
+              'title': tr('Pendapatan Naik!', 'Income Up!'),
+              'message': tr(
+                'Pendapatan naik ${incomeChange.toStringAsFixed(1)}% dari periode sebelumnya. Pertahankan!',
+                'Income rose ${incomeChange.toStringAsFixed(1)}% vs the previous period. Keep it up!',
+              ),
             });
           } else if (incomeChange < -5) {
             insights.add({
               'icon': Icons.trending_down,
-              'color': Colors.orange,
-              'title': 'Pendapatan Turun',
-              'message':
-                  'Pendapatan turun ${incomeChange.abs().toStringAsFixed(1)}% dari periode sebelumnya.',
+              'color': f.gold,
+              'severity': 1,
+              'title': tr('Pendapatan Turun', 'Income Down'),
+              'message': tr(
+                'Pendapatan turun ${incomeChange.abs().toStringAsFixed(1)}% dari periode sebelumnya.',
+                'Income dropped ${incomeChange.abs().toStringAsFixed(1)}% vs the previous period.',
+              ),
             });
           }
         }
@@ -574,18 +595,24 @@ class DashboardScreen extends HookWidget {
           if (expenseChange > 10) {
             insights.add({
               'icon': Icons.warning_amber,
-              'color': Colors.red,
-              'title': 'Pengeluaran Meningkat!',
-              'message':
-                  'Pengeluaran naik ${expenseChange.toStringAsFixed(1)}% dari periode sebelumnya. Cek pengeluaran Anda!',
+              'color': f.expense,
+              'severity': 0,
+              'title': tr('Pengeluaran Meningkat!', 'Spending Increased!'),
+              'message': tr(
+                'Pengeluaran naik ${expenseChange.toStringAsFixed(1)}% dari periode sebelumnya. Cek pengeluaran Anda!',
+                'Spending rose ${expenseChange.toStringAsFixed(1)}% vs the previous period. Review your expenses!',
+              ),
             });
           } else if (expenseChange < -5) {
             insights.add({
               'icon': Icons.check_circle,
-              'color': Colors.green,
-              'title': 'Pengeluaran Terkendali',
-              'message':
-                  'Pengeluaran turun ${expenseChange.abs().toStringAsFixed(1)}% dari periode sebelumnya. Bagus!',
+              'color': f.income,
+              'severity': 2,
+              'title': tr('Pengeluaran Terkendali', 'Spending Controlled'),
+              'message': tr(
+                'Pengeluaran turun ${expenseChange.abs().toStringAsFixed(1)}% dari periode sebelumnya. Bagus!',
+                'Spending dropped ${expenseChange.abs().toStringAsFixed(1)}% vs the previous period. Nice work!',
+              ),
             });
           }
         }
@@ -596,10 +623,13 @@ class DashboardScreen extends HookWidget {
           if (savingChange > 10) {
             insights.add({
               'icon': Icons.savings,
-              'color': Colors.green,
-              'title': 'Tabungan Meningkat!',
-              'message':
-                  'Tabungan naik ${savingChange.toStringAsFixed(1)}% dari periode sebelumnya. Luar biasa!',
+              'color': f.income,
+              'severity': 2,
+              'title': tr('Tabungan Meningkat!', 'Savings Up!'),
+              'message': tr(
+                'Tabungan naik ${savingChange.toStringAsFixed(1)}% dari periode sebelumnya. Luar biasa!',
+                'Savings grew ${savingChange.toStringAsFixed(1)}% vs the previous period. Great job!',
+              ),
             });
           }
         }
@@ -613,18 +643,24 @@ class DashboardScreen extends HookWidget {
         if (savingsPercentage < 20) {
           insights.add({
             'icon': Icons.pie_chart_outline,
-            'color': Colors.orange,
-            'title': '50/30/20 Rule',
-            'message':
-                'Standar internasional: 50% kebutuhan, 30% keinginan, 20% tabungan. Anda menabung ${savingsPercentage.toStringAsFixed(1)}%. Target: 20%.',
+            'color': f.gold,
+            'severity': 1,
+            'title': tr('Aturan 50/30/20', '50/30/20 Rule'),
+            'message': tr(
+              'Standar internasional: 50% kebutuhan, 30% keinginan, 20% tabungan. Anda menabung ${savingsPercentage.toStringAsFixed(1)}%. Target: 20%.',
+              'Benchmark: 50% needs, 30% wants, 20% savings. You saved ${savingsPercentage.toStringAsFixed(1)}%. Target: 20%.',
+            ),
           });
         } else {
           insights.add({
             'icon': Icons.pie_chart,
-            'color': Colors.green,
-            'title': '50/30/20 Rule ✓',
-            'message':
-                'Anda menabung ${savingsPercentage.toStringAsFixed(1)}% - memenuhi standar 50/30/20! Pertahankan!',
+            'color': f.income,
+            'severity': 2,
+            'title': tr('Aturan 50/30/20 ✓', '50/30/20 Rule ✓'),
+            'message': tr(
+              'Anda menabung ${savingsPercentage.toStringAsFixed(1)}% - memenuhi standar 50/30/20! Pertahankan!',
+              'You saved ${savingsPercentage.toStringAsFixed(1)}% — meeting the 50/30/20 benchmark! Keep going!',
+            ),
           });
         }
       }
@@ -639,26 +675,35 @@ class DashboardScreen extends HookWidget {
       } else if (emergencyFundMonths < 3) {
         insights.add({
           'icon': Icons.emergency,
-          'color': Colors.red,
-          'title': 'Dana Darurat Kurang!',
-          'message':
-              'Dana darurat Anda hanya cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Standar: 3-6x rata-rata pendapatan bulanan (Rp ${nf.format(monthlyIncome * 3)} - ${nf.format(monthlyIncome * 6)}).',
+          'color': f.expense,
+          'severity': 0,
+          'title': tr('Dana Darurat Kurang!', 'Low Emergency Fund!'),
+          'message': tr(
+            'Dana darurat Anda hanya cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Standar: 3-6x rata-rata pendapatan bulanan (${formatCurrency(monthlyIncome * 3)} - ${formatCurrency(monthlyIncome * 6)}).',
+            'Your cash covers ${emergencyFundMonths.toStringAsFixed(1)} months of income. Target 3–6x monthly income (${formatCurrency(monthlyIncome * 3)} – ${formatCurrency(monthlyIncome * 6)}).',
+          ),
         });
       } else if (emergencyFundMonths < 6) {
         insights.add({
           'icon': Icons.shield,
-          'color': Colors.blue,
-          'title': 'Dana Darurat Cukup',
-          'message':
-              'Dana darurat Anda cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Tingkatkan ke 6 bulan untuk keamanan optimal.',
+          'color': cs.primary,
+          'severity': 2,
+          'title': tr('Dana Darurat Cukup', 'Solid Emergency Fund'),
+          'message': tr(
+            'Dana darurat Anda cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Tingkatkan ke 6 bulan untuk keamanan optimal.',
+            'Your cash covers ${emergencyFundMonths.toStringAsFixed(1)} months of income. Build toward 6 months for extra safety.',
+          ),
         });
       } else {
         insights.add({
           'icon': Icons.verified_user,
-          'color': Colors.green,
-          'title': 'Dana Darurat Aman!',
-          'message':
-              'Dana darurat Anda cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Sangat baik!',
+          'color': f.income,
+          'severity': 2,
+          'title': tr('Dana Darurat Aman!', 'Strong Emergency Fund!'),
+          'message': tr(
+            'Dana darurat Anda cukup untuk ${emergencyFundMonths.toStringAsFixed(1)} bulan pendapatan. Sangat baik!',
+            'Your cash covers ${emergencyFundMonths.toStringAsFixed(1)} months of income. Excellent!',
+          ),
         });
       }
 
@@ -668,51 +713,69 @@ class DashboardScreen extends HookWidget {
         if (savingRate > 30) {
           insights.add({
             'icon': Icons.star,
-            'color': Colors.amber,
-            'title': 'Saving Rate Luar Biasa!',
-            'message':
-                'Anda menabung ${savingRate.toStringAsFixed(1)}% dari pendapatan. Jauh di atas rata-rata global (15-20%)!',
+            'color': f.gold,
+            'severity': 2,
+            'title': tr('Saving Rate Luar Biasa!', 'Outstanding Savings Rate!'),
+            'message': tr(
+              'Anda menabung ${savingRate.toStringAsFixed(1)}% dari pendapatan. Jauh di atas rata-rata global (15-20%)!',
+              'You saved ${savingRate.toStringAsFixed(1)}% of income — well above the 15–20% global benchmark!',
+            ),
           });
         } else if (savingRate > 20) {
           insights.add({
             'icon': Icons.celebration,
-            'color': Colors.green,
-            'title': 'Saving Rate Hebat!',
-            'message':
-                'Anda menabung ${savingRate.toStringAsFixed(1)}% dari pendapatan. Memenuhi standar internasional!',
+            'color': f.income,
+            'severity': 2,
+            'title': tr('Saving Rate Hebat!', 'Great Savings Rate!'),
+            'message': tr(
+              'Anda menabung ${savingRate.toStringAsFixed(1)}% dari pendapatan. Memenuhi standar internasional!',
+              'You saved ${savingRate.toStringAsFixed(1)}% of income — meeting international benchmarks!',
+            ),
           });
         } else if (savingRate > 10) {
           insights.add({
             'icon': Icons.thumb_up,
-            'color': Colors.blue,
-            'title': 'Saving Rate Bagus',
-            'message':
-                'Anda menabung ${savingRate.toStringAsFixed(1)}%. Target ideal: 20% (standar internasional).',
+            'color': cs.primary,
+            'severity': 2,
+            'title': tr('Saving Rate Bagus', 'Good Savings Rate'),
+            'message': tr(
+              'Anda menabung ${savingRate.toStringAsFixed(1)}%. Target ideal: 20% (standar internasional).',
+              'You saved ${savingRate.toStringAsFixed(1)}%. Ideal target: 20%.',
+            ),
           });
         } else if (savingRate > 0) {
           insights.add({
             'icon': Icons.warning,
-            'color': Colors.orange,
-            'title': 'Tingkatkan Saving Rate',
-            'message':
-                'Saving rate hanya ${savingRate.toStringAsFixed(1)}%. Standar minimum: 10-15%.',
+            'color': f.gold,
+            'severity': 1,
+            'title': tr('Tingkatkan Saving Rate', 'Boost Your Savings Rate'),
+            'message': tr(
+              'Saving rate hanya ${savingRate.toStringAsFixed(1)}%. Standar minimum: 10-15%.',
+              'Your savings rate is ${savingRate.toStringAsFixed(1)}%. Aim for at least 10–15%.',
+            ),
           });
         } else {
           insights.add({
             'icon': Icons.info_outline,
-            'color': Colors.blue,
-            'title': 'Belum Ada Tabungan',
-            'message':
-                'Pendapatan masih lebih besar dari pengeluaran, tapi belum ada alokasi tabungan. Mulai sisihkan sebagian pendapatan!',
+            'color': cs.primary,
+            'severity': 2,
+            'title': tr('Belum Ada Tabungan', 'No Savings Yet'),
+            'message': tr(
+              'Pendapatan masih lebih besar dari pengeluaran, tapi belum ada alokasi tabungan. Mulai sisihkan sebagian pendapatan!',
+              'Income exceeds spending, but nothing has been set aside for savings yet.',
+            ),
           });
         }
       } else if (income > 0 && expense > income) {
         insights.add({
           'icon': Icons.error,
-          'color': Colors.red,
-          'title': 'Pengeluaran Melebihi!',
-          'message':
-              'Pengeluaran (Rp ${nf.format(expense)}) melebihi pemasukan (Rp ${nf.format(income)}). Segera evaluasi keuangan Anda.',
+          'color': f.expense,
+          'severity': 0,
+          'title': tr('Pengeluaran Melebihi!', 'Overspending Alert!'),
+          'message': tr(
+            'Pengeluaran (${formatCurrency(expense)}) melebihi pemasukan (${formatCurrency(income)}). Segera evaluasi keuangan Anda.',
+            'Expenses (${formatCurrency(expense)}) exceed income (${formatCurrency(income)}). Review your spending.',
+          ),
         });
       }
 
@@ -720,16 +783,19 @@ class DashboardScreen extends HookWidget {
       final topCats = (data['topExpenseCategories'] as List?) ?? [];
       if (topCats.isNotEmpty) {
         final top = topCats[0] as Map;
-        final catName = top['category'] ?? 'Tidak diketahui';
+        final catName = top['category'] ?? tr('Tidak diketahui', 'Unknown');
         final catAmount = (top['total'] as num?)?.toDouble() ?? 0;
         final percentage = expense > 0 ? (catAmount / expense * 100) : 0;
 
         insights.add({
           'icon': Icons.analytics,
-          'color': Colors.purple,
-          'title': 'Kategori Terbesar',
-          'message':
-              '$catName menghabiskan ${percentage.toStringAsFixed(0)}% (Rp ${nf.format(catAmount)}) dari total pengeluaran.',
+          'color': cs.tertiary,
+          'severity': 2,
+          'title': tr('Kategori Terbesar', 'Top Spending Category'),
+          'message': tr(
+            '$catName menghabiskan ${percentage.toStringAsFixed(0)}% (${formatCurrency(catAmount)}) dari total pengeluaran.',
+            '$catName accounts for ${percentage.toStringAsFixed(0)}% (${formatCurrency(catAmount)}) of total expenses.',
+          ),
         });
       }
 
@@ -739,33 +805,75 @@ class DashboardScreen extends HookWidget {
         final surplusRate = (surplus / income * 100);
         insights.add({
           'icon': Icons.trending_up,
-          'color': Colors.green,
+          'color': f.income,
+          'severity': 2,
           'title': 'Surplus ${surplusRate.toStringAsFixed(0)}%',
-          'message':
-              'Anda memiliki surplus Rp ${nf.format(surplus)}. Alokasikan untuk investasi atau dana darurat.',
+          'message': tr(
+            'Anda memiliki surplus ${formatCurrency(surplus)}. Alokasikan untuk investasi atau dana darurat.',
+            'You have a ${formatCurrency(surplus)} surplus. Consider investing or adding to emergency savings.',
+          ),
         });
       } else if (expense > income) {
         final deficit = expense - income;
         insights.add({
           'icon': Icons.trending_down,
-          'color': Colors.red,
-          'title': 'Defisit Keuangan',
-          'message':
-              'Defisit Rp ${nf.format(deficit)}. Kurangi pengeluaran atau tingkatkan pendapatan.',
+          'color': f.expense,
+          'severity': 0,
+          'title': tr('Defisit Keuangan', 'Cash Flow Deficit'),
+          'message': tr(
+            'Defisit ${formatCurrency(deficit)}. Kurangi pengeluaran atau tingkatkan pendapatan.',
+            'Deficit of ${formatCurrency(deficit)}. Trim expenses or boost income.',
+          ),
         });
       }
 
       // Two tips at most, the ones that need attention first.
-      int rank(Color c) => c == Colors.red ? 0 : (c == Colors.orange ? 1 : 2);
       final indexed = [
         for (var i = 0; i < insights.length; i++) (i, insights[i]),
       ];
       indexed.sort((x, y) {
-        final byRank =
-            rank(x.$2['color'] as Color) - rank(y.$2['color'] as Color);
+        final byRank = (x.$2['severity'] as int) - (y.$2['severity'] as int);
         return byRank != 0 ? byRank : x.$1 - y.$1;
       });
       return [for (final e in indexed.take(2)) e.$2];
+    }
+
+    if (stats.value == null && loadError.value != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(tr('Beranda', 'Home'))),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 48,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  tr('Gagal memuat statistik', 'Failed to load statistics'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  loadError.value!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: loadStats,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(tr('Coba Lagi', 'Retry')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
 
     if (stats.value == null) {
@@ -837,6 +945,7 @@ class DashboardScreen extends HookWidget {
     final totalAssets = cash + savedTotal + investedTotal + totalGoldValue;
 
     final aiInsights = _generateInsights(
+      context,
       data,
       income,
       expense,
@@ -858,13 +967,13 @@ class DashboardScreen extends HookWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            chip('Hari ini', 'day'),
-            chip('Minggu ini', 'week'),
-            chip('Bulan ini', 'month'),
-            chip('Tahun ini', 'year'),
+            chip(tr('Hari ini', 'Today'), 'day'),
+            chip(tr('Minggu ini', 'This week'), 'week'),
+            chip(tr('Bulan ini', 'This month'), 'month'),
+            chip(tr('Tahun ini', 'This year'), 'year'),
             ChoiceChip(
               avatar: const Icon(Icons.calendar_today_outlined, size: 16),
-              label: Text(custom ? _rangeLabel() : 'Lainnya'),
+              label: Text(custom ? _rangeLabel() : tr('Lainnya', 'Custom')),
               selected: custom,
               onSelected: (_) => _pickCustomRange(),
             ),
@@ -879,7 +988,6 @@ class DashboardScreen extends HookWidget {
           await Future.wait([
             loadGroupsAndPrefs(),
             loadStats(),
-            loadInsights(),
             loadGoldData(),
             loadGoals(),
             loadBudgets(),
@@ -908,7 +1016,7 @@ class DashboardScreen extends HookWidget {
                         const SizedBox(height: 16),
                       ],
                       // Whose money: Pribadi or a group (same choice as every tab)
-                      const SpaceSwitcher(label: 'Lihat'),
+                      SpaceSwitcher(label: tr('Lihat', 'Space')),
                       const SizedBox(height: 8),
                       periodChips(),
                       const SizedBox(height: 16),
@@ -927,8 +1035,8 @@ class DashboardScreen extends HookWidget {
                       // Your accounts at a glance (colour = the account's colour)
                       if (accountCards.value.isNotEmpty) ...[
                         SectionHeader(
-                          'Akun saya',
-                          actionLabel: 'Kelola',
+                          tr('Akun saya', 'My accounts'),
+                          actionLabel: tr('Kelola', 'Manage'),
                           onAction: onOpenMenuItem == null
                               ? null
                               : () => onOpenMenuItem!('accounts'),
@@ -975,10 +1083,10 @@ class DashboardScreen extends HookWidget {
 
                       // 3. Latest entries
                       SectionHeader(
-                        'Transaksi terbaru',
+                        tr('Transaksi terbaru', 'Recent transactions'),
                         actionLabel: recent.value.isEmpty
                             ? null
-                            : 'Lihat semua',
+                            : tr('Lihat semua', 'See all'),
                         onAction: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
@@ -1018,7 +1126,10 @@ class DashboardScreen extends HookWidget {
 
                       // 4. At most two tips
                       if (aiInsights.isNotEmpty) ...[
-                        _buildSectionHeader('Saran untukmu', Icons.lightbulb),
+                        _buildSectionHeader(
+                          tr('Saran untukmu', 'Tips for you'),
+                          Icons.lightbulb,
+                        ),
                         const SizedBox(height: 4),
                         ...aiInsights.map(
                           (insight) => _buildInsightCard(
@@ -1039,8 +1150,14 @@ class DashboardScreen extends HookWidget {
                               _isEmptyStats(previousStats.value!))) ...[
                         _buildSectionHeader(
                           comparisonMode.value == 'month'
-                              ? 'Bulan Ini vs Bulan Lalu'
-                              : 'Tahun Ini vs Tahun Lalu',
+                              ? tr(
+                                  'Bulan Ini vs Bulan Lalu',
+                                  'This Month vs Last Month',
+                                )
+                              : tr(
+                                  'Tahun Ini vs Tahun Lalu',
+                                  'This Year vs Last Year',
+                                ),
                           Icons.compare_arrows,
                         ),
                         const SizedBox(height: 12),
@@ -1051,7 +1168,6 @@ class DashboardScreen extends HookWidget {
                           income,
                           expense,
                           saving,
-                          nf,
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -1059,7 +1175,7 @@ class DashboardScreen extends HookWidget {
                       // Where the money went
                       if (topCategories.isNotEmpty) ...[
                         _buildSectionHeader(
-                          'Kategori pengeluaran',
+                          tr('Kategori pengeluaran', 'Expense breakdown'),
                           Icons.pie_chart,
                         ),
                         const SizedBox(height: 12),
@@ -1067,7 +1183,8 @@ class DashboardScreen extends HookWidget {
                           context,
                           topCategories,
                           expense,
-                          nf,
+                          touchedIndex: touchedPieIndex.value,
+                          onTouch: (idx) => touchedPieIndex.value = idx,
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -1149,7 +1266,10 @@ class DashboardScreen extends HookWidget {
                                       ).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            '${rule.title} dicatat',
+                                            tr(
+                                              '${rule.title} dicatat',
+                                              '${rule.title} recorded',
+                                            ),
                                           ),
                                         ),
                                       );
@@ -1178,8 +1298,7 @@ class DashboardScreen extends HookWidget {
                         ...goals.value
                             .take(3)
                             .map(
-                              (goal) =>
-                                  _buildGoalProgressCard(context, goal, nf),
+                              (goal) => _buildGoalProgressCard(context, goal),
                             ),
                         const SizedBox(height: 20),
                       ],
@@ -1187,7 +1306,10 @@ class DashboardScreen extends HookWidget {
                       // Gold
                       if (features.contains('gold') &&
                           goldHoldings.value.isNotEmpty) ...[
-                        _buildSectionHeader('Portfolio Emas', Icons.stars),
+                        _buildSectionHeader(
+                          tr('Portfolio Emas', 'Gold Portfolio'),
+                          Icons.stars,
+                        ),
                         const SizedBox(height: 12),
                         _buildGoldPortfolioCard(
                           context,
@@ -1195,7 +1317,6 @@ class DashboardScreen extends HookWidget {
                           goldTypes.value,
                           totalGoldValue,
                           totalGoldGrams,
-                          nf,
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -1245,10 +1366,12 @@ class DashboardScreen extends HookWidget {
     );
 
     final parts = <Widget>[
-      part('Kas', formatRupiah(cash)),
-      if (saved != 0) part('Tabungan', formatRupiah(saved)),
-      if (invested != 0) part('Investasi', formatRupiah(invested)),
-      if (goldGrams > 0) part('Emas', '${goldGrams.toStringAsFixed(2)} g'),
+      part(tr('Kas', 'Cash'), formatCurrency(cash)),
+      if (saved != 0) part(tr('Tabungan', 'Savings'), formatCurrency(saved)),
+      if (invested != 0)
+        part(tr('Investasi', 'Investments'), formatCurrency(invested)),
+      if (goldGrams > 0)
+        part(tr('Emas', 'Gold'), '${goldGrams.toStringAsFixed(2)} g'),
     ];
 
     return Container(
@@ -1262,7 +1385,7 @@ class DashboardScreen extends HookWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Total aset kamu sekarang',
+            tr('Total aset kamu sekarang', 'Total current assets'),
             style: tt.labelLarge?.copyWith(color: on.withValues(alpha: 0.8)),
           ),
           const SizedBox(height: 6),
@@ -1329,15 +1452,18 @@ class DashboardScreen extends HookWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              figure('Pemasukan', income, f.income),
-              figure('Pengeluaran', expense, f.expense),
-              figure('Sisa', left, left >= 0 ? f.income : f.expense),
+              figure(tr('Pemasukan', 'Income'), income, f.income),
+              figure(tr('Pengeluaran', 'Expense'), expense, f.expense),
+              figure(tr('Sisa', 'Net'), left, left >= 0 ? f.income : f.expense),
             ],
           ),
           if (kept > 0) ...[
             const SizedBox(height: 10),
             Text(
-              'Ditabung & diinvestasikan: ${formatRupiah(kept)}',
+              tr(
+                'Ditabung & diinvestasikan: ${formatCurrency(kept)}',
+                'Saved & invested: ${formatCurrency(kept)}',
+              ),
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
@@ -1416,7 +1542,6 @@ class DashboardScreen extends HookWidget {
     double currentIncome,
     double currentExpense,
     double currentSaving,
-    NumberFormat nf,
   ) {
     final prevIncome = (previousData['income'] as num?)?.toDouble() ?? 0;
     final prevExpense = (previousData['expense'] as num?)?.toDouble() ?? 0;
@@ -1444,39 +1569,36 @@ class DashboardScreen extends HookWidget {
           // Income Comparison
           _buildComparisonRow(
             context,
-            'Pendapatan',
+            tr('Pendapatan', 'Income'),
             Icons.arrow_downward,
             context.finance.income,
             currentIncome,
             prevIncome,
             incomeChange,
-            nf,
           ),
           const Divider(height: 24),
 
           // Expense Comparison
           _buildComparisonRow(
             context,
-            'Pengeluaran',
+            tr('Pengeluaran', 'Expense'),
             Icons.arrow_upward,
             context.finance.expense,
             currentExpense,
             prevExpense,
             expenseChange,
-            nf,
           ),
           const Divider(height: 24),
 
           // Saving Comparison
           _buildComparisonRow(
             context,
-            'Tabungan',
+            tr('Tabungan', 'Savings'),
             Icons.savings,
             context.finance.saving,
             currentSaving,
             prevSaving,
             savingChange,
-            nf,
           ),
         ],
       ),
@@ -1491,7 +1613,6 @@ class DashboardScreen extends HookWidget {
     double current,
     double previous,
     double changePercent,
-    NumberFormat nf,
   ) {
     final isPositive = changePercent > 0;
     final isNegative = changePercent < 0;
@@ -1518,7 +1639,7 @@ class DashboardScreen extends HookWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Rp ${nf.format(current)}',
+                formatCurrency(current),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -1566,7 +1687,6 @@ class DashboardScreen extends HookWidget {
     List<GoldType> types,
     double totalValue,
     double totalGrams,
-    NumberFormat nf,
   ) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1592,10 +1712,10 @@ class DashboardScreen extends HookWidget {
                 child: const Icon(Icons.stars, color: Colors.white, size: 24),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Portfolio Emas',
-                  style: TextStyle(
+                  tr('Portfolio Emas', 'Gold Portfolio'),
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -1614,7 +1734,7 @@ class DashboardScreen extends HookWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Total Gram',
+                    tr('Total Gram', 'Total Grams'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 13,
@@ -1635,7 +1755,7 @@ class DashboardScreen extends HookWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    'Nilai Sekarang',
+                    tr('Nilai Sekarang', 'Current Value'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 13,
@@ -1643,7 +1763,7 @@ class DashboardScreen extends HookWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Rp ${nf.format(totalValue)}',
+                    formatCurrency(totalValue),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 20,
@@ -1670,7 +1790,7 @@ class DashboardScreen extends HookWidget {
                   (t) => t.id == holding.typeId,
                   orElse: () => GoldType(
                     id: '',
-                    name: 'Unknown',
+                    name: tr('Lainnya', 'Other'),
                     pricePerGram: 0,
                     createdAt: DateTime.now(),
                   ),
@@ -1690,7 +1810,7 @@ class DashboardScreen extends HookWidget {
                         ),
                       ),
                       Text(
-                        'Rp ${nf.format(value)}',
+                        formatCurrency(value),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 13,
@@ -1709,11 +1829,7 @@ class DashboardScreen extends HookWidget {
   }
 
   // Helper: Build Goal Progress Card
-  Widget _buildGoalProgressCard(
-    BuildContext context,
-    Goal goal,
-    NumberFormat nf,
-  ) {
+  Widget _buildGoalProgressCard(BuildContext context, Goal goal) {
     final progress = goal.targetAmount > 0
         ? goal.currentAmount / goal.targetAmount
         : 0;
@@ -1760,8 +1876,11 @@ class DashboardScreen extends HookWidget {
                     if (goal.targetDate != null)
                       Text(
                         daysRemaining > 0
-                            ? '$daysRemaining hari lagi'
-                            : 'Target terlewat',
+                            ? tr(
+                                '$daysRemaining hari lagi',
+                                '$daysRemaining days left',
+                              )
+                            : tr('Target terlewat', 'Past target date'),
                         style: TextStyle(
                           fontSize: 12,
                           color: daysRemaining > 0
@@ -1810,14 +1929,14 @@ class DashboardScreen extends HookWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Terkumpul',
+                    tr('Terkumpul', 'Saved'),
                     style: TextStyle(
                       fontSize: 11,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                   Text(
-                    'Rp ${nf.format(goal.currentAmount)}',
+                    formatCurrency(goal.currentAmount),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -1829,14 +1948,18 @@ class DashboardScreen extends HookWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    remaining > 0 ? 'Kurang' : 'Target',
+                    remaining > 0
+                        ? tr('Kurang', 'Remaining')
+                        : tr('Target', 'Target'),
                     style: TextStyle(
                       fontSize: 11,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                   Text(
-                    'Rp ${nf.format(remaining > 0 ? remaining : goal.targetAmount)}',
+                    formatCurrency(
+                      remaining > 0 ? remaining : goal.targetAmount,
+                    ),
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -1858,16 +1981,19 @@ class DashboardScreen extends HookWidget {
   Widget _buildCategoryPieChart(
     BuildContext context,
     List<dynamic> topCategories,
-    double totalExpense,
-    NumberFormat nf,
-  ) {
+    double totalExpense, {
+    required int touchedIndex,
+    required ValueChanged<int> onTouch,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final f = context.finance;
     final colors = [
-      Colors.red,
-      Colors.orange,
-      Colors.blue,
-      Colors.green,
-      Colors.purple,
-      Colors.pink,
+      f.expense,
+      f.gold,
+      cs.primary,
+      f.income,
+      f.saving,
+      cs.tertiary,
     ];
 
     return Container(
@@ -1882,6 +2008,18 @@ class DashboardScreen extends HookWidget {
             height: 200,
             child: PieChart(
               PieChartData(
+                pieTouchData: PieTouchData(
+                  touchCallback: (event, pieTouchResponse) {
+                    if (!event.isInterestedForInteractions ||
+                        pieTouchResponse?.touchedSection == null) {
+                      onTouch(-1);
+                      return;
+                    }
+                    onTouch(
+                      pieTouchResponse!.touchedSection!.touchedSectionIndex,
+                    );
+                  },
+                ),
                 sectionsSpace: 2,
                 centerSpaceRadius: 50,
                 sections: topCategories.take(6).toList().asMap().entries.map((
@@ -1893,12 +2031,15 @@ class DashboardScreen extends HookWidget {
                   final percentage = totalExpense > 0
                       ? (amount / totalExpense * 100)
                       : 0;
+                  final isTouched = idx == touchedIndex;
 
                   return PieChartSectionData(
                     value: amount,
-                    title: '${percentage.toStringAsFixed(0)}%',
+                    title: (percentage >= 5 || isTouched)
+                        ? '${percentage.toStringAsFixed(0)}%'
+                        : '',
                     color: colors[idx % colors.length],
-                    radius: 50,
+                    radius: isTouched ? 58 : 50,
                     titleStyle: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -1921,7 +2062,8 @@ class DashboardScreen extends HookWidget {
             ) {
               final idx = entry.key;
               final cat = entry.value as Map;
-              final catName = cat['category'] ?? 'Tidak diketahui';
+              final catName =
+                  cat['category'] ?? tr('Tidak diketahui', 'Unknown');
               final amount = (cat['total'] as num?)?.toDouble() ?? 0;
 
               return Row(
@@ -1937,8 +2079,13 @@ class DashboardScreen extends HookWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '$catName (Rp ${nf.format(amount)})',
-                    style: const TextStyle(fontSize: 12),
+                    '$catName (${formatCurrency(amount)})',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: idx == touchedIndex
+                          ? FontWeight.w700
+                          : FontWeight.normal,
+                    ),
                   ),
                 ],
               );
@@ -2039,13 +2186,19 @@ class _EmptyPeriodCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Belum ada transaksi di periode ini',
+                      tr(
+                        'Belum ada transaksi di periode ini',
+                        'No transactions in this period',
+                      ),
                       style: tt.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
-                      'Catat pemasukan atau pengeluaran pertamamu.',
+                      tr(
+                        'Catat pemasukan atau pengeluaran pertamamu.',
+                        'Record your first income or expense.',
+                      ),
                       style: tt.bodySmall,
                     ),
                   ],
@@ -2063,7 +2216,7 @@ class _EmptyPeriodCard extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 44),
                     ),
-                    child: const Text('Catat transaksi'),
+                    child: Text(tr('Catat transaksi', 'Add transaction')),
                   ),
                 ),
               if (onAdd != null && onShowYear != null) const SizedBox(width: 8),
@@ -2075,7 +2228,7 @@ class _EmptyPeriodCard extends StatelessWidget {
                       minimumSize: const Size(0, 44),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
-                    child: const Text('Lihat tahun ini'),
+                    child: Text(tr('Lihat tahun ini', 'View this year')),
                   ),
                 ),
             ],
@@ -2110,10 +2263,10 @@ class _RecentTxRow extends StatelessWidget {
         (tx.isIncome ? Icons.south_west_rounded : Icons.north_east_rounded);
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
-        : (tx.category ?? 'Transaksi');
+        : (tx.category ?? tr('Transaksi', 'Transaction'));
     final subtitle = [
       if (tx.category != null && tx.category != title) tx.category!,
-      DateFormat('d MMM', 'id').format(tx.date),
+      formatLocalizedDate(tx.date, 'd MMM'),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -2165,7 +2318,7 @@ class _DashboardBudgetRow extends StatelessWidget {
     final f = context.finance;
     final color = switch (item.status) {
       BudgetStatus.exceeded => f.expense,
-      BudgetStatus.warning => const Color(0xFFD97706),
+      BudgetStatus.warning => f.gold,
       BudgetStatus.ok => f.income,
     };
 
@@ -2183,8 +2336,8 @@ class _DashboardBudgetRow extends StatelessWidget {
                     if (item.status != BudgetStatus.ok)
                       TextSpan(
                         text: item.status == BudgetStatus.exceeded
-                            ? '  Terlampaui'
-                            : '  Hampir habis',
+                            ? '  ${tr('Terlampaui', 'Exceeded')}'
+                            : '  ${tr('Hampir habis', 'Nearly reached')}',
                         style: TextStyle(
                           color: color,
                           fontSize: 12,

@@ -6,9 +6,12 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/category_ranking.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -59,7 +62,7 @@ class ManualTransactionScreen extends HookWidget {
     final accounts = useState<List<Account>>([]);
     final goals = useState<List<Goal>>([]);
     final groups = useState<List<Group>>([]);
-    final nf = NumberFormat('#,##0', 'id');
+    final activeCurrency = CurrencyService.instance.spec.value;
     final manualTourStarted = useState<bool>(false);
     final manualShowcaseContext = useState<BuildContext?>(null);
     final walletFilterShowcaseKey = useMemoized(() => GlobalKey(), const []);
@@ -308,23 +311,21 @@ class ManualTransactionScreen extends HookWidget {
 
     // Update formatted amount when text changes
     void updateFormattedAmount(String value) {
-      final raw = value.replaceAll(RegExp(r'[^0-9]'), '');
-      if (raw.isEmpty) {
+      final parsed = parseFlexibleAmount(value);
+      if (parsed == null || parsed <= 0) {
         formattedAmount.value = '0';
       } else {
-        final amount = double.tryParse(raw) ?? 0;
-        formattedAmount.value = nf.format(amount);
+        formattedAmount.value = formatNumber(parsed);
       }
     }
 
     double parseLooseAmount(String input) {
-      final text = input.toLowerCase().replaceAll('.', '').trim();
+      final text = input.toLowerCase().trim();
       final m = RegExp(
-        r'(\d+(?:[.,]\d+)?)\s*(rb|ribu|jt|juta|k|m)?',
+        r'(\d+(?:[.,]\d+)?)\s*(rb|ribu|jt|juta|k|m)?\b',
       ).firstMatch(text);
       if (m == null) return 0.0;
-      final base =
-          double.tryParse((m.group(1) ?? '0').replaceAll(',', '.')) ?? 0;
+      final base = parseFlexibleAmount(m.group(1) ?? '0') ?? 0;
       final unit = m.group(2);
       double multiplier = 1;
       if (unit == 'rb' || unit == 'ribu' || unit == 'k') multiplier = 1000;
@@ -369,7 +370,9 @@ class ManualTransactionScreen extends HookWidget {
             localId: const Uuid().v4(),
             categoryId: categoryId,
             description: desc,
-            amountText: amount.round().toString(),
+            amountText: amount % 1 == 0
+                ? amount.toStringAsFixed(0)
+                : amount.toStringAsFixed(2),
             accountId: null,
           ),
         );
@@ -394,9 +397,21 @@ class ManualTransactionScreen extends HookWidget {
       final isExpenseBatch =
           transactionType.value == 'expense' && isBatchMode.value;
 
-      double parseAmountText(String rawInput) {
-        final clean = rawInput.replaceAll(RegExp(r'[^0-9]'), '');
-        return double.tryParse(clean) ?? 0.0;
+      double parseAmountText(String rawInput) =>
+          parseFlexibleAmount(rawInput) ?? 0.0;
+
+      (String? accountId, String? goalId) resolveAccountTarget(
+        String? pickedId,
+        String? fallbackGoalId,
+      ) {
+        if (pickedId == null || pickedId.isEmpty) return (null, fallbackGoalId);
+        if (DBService.instance.isVirtualUnassignedAccountId(pickedId)) {
+          return (null, fallbackGoalId);
+        }
+        if (pickedId.startsWith('saving_')) {
+          return (null, pickedId.replaceFirst('saving_', ''));
+        }
+        return (pickedId, fallbackGoalId);
       }
 
       if (isExpenseBatch) {
@@ -409,14 +424,20 @@ class ManualTransactionScreen extends HookWidget {
             .toList();
         if (validItems.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Tambahkan minimal 1 item pengeluaran yang valid'),
-              backgroundColor: Colors.orange,
+            SnackBar(
+              content: Text(
+                tr(
+                  'Tambahkan minimal 1 item pengeluaran yang valid',
+                  'Add at least 1 valid expense item',
+                ),
+              ),
+              backgroundColor: cs.error,
               behavior: SnackBarBehavior.floating,
             ),
           );
           return;
         }
+        final skippedCount = batchItems.value.length - validItems.length;
 
         isLoading.value = true;
         try {
@@ -425,12 +446,10 @@ class ManualTransactionScreen extends HookWidget {
             final amount = parseAmountText(item.amountText);
             total += amount;
             final sourceAccountId = item.accountId ?? selectedAccount.value;
-            final isVirtual =
-                sourceAccountId != null &&
-                DBService.instance.isVirtualUnassignedAccountId(
-                  sourceAccountId,
-                );
-            final persistedAccountId = isVirtual ? null : sourceAccountId;
+            final (persistedAccountId, linkedGoalId) = resolveAccountTarget(
+              sourceAccountId,
+              null,
+            );
             final categoryName = categories.value
                 .firstWhere(
                   (c) => c.id == item.categoryId,
@@ -446,7 +465,7 @@ class ManualTransactionScreen extends HookWidget {
             final tx = TransactionModel(
               id: const Uuid().v4(),
               amount: amount,
-              currency: 'IDR',
+              currency: CurrencyService.instance.code,
               date: selectedDate.value,
               createdAt: DateTime.now(),
               isIncome: false,
@@ -458,6 +477,7 @@ class ManualTransactionScreen extends HookWidget {
                         : descriptionCtrl.text.trim())
                   : item.description.trim(),
               accountId: persistedAccountId,
+              goalId: linkedGoalId,
               scope: selectedGroupId.value == null ? 'personal' : 'group',
               groupId: selectedGroupId.value,
             );
@@ -466,18 +486,26 @@ class ManualTransactionScreen extends HookWidget {
           }
 
           if (!context.mounted) return;
+          final savedText = tr(
+            '${validItems.length} transaksi disimpan (${formatCurrency(total)})',
+            '${validItems.length} transactions saved (${formatCurrency(total)})',
+          );
+          final skippedNote = skippedCount > 0
+              ? tr(
+                  ' · $skippedCount item kosong dilewati',
+                  ' · $skippedCount incomplete skipped',
+                )
+              : '';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Row(
                 children: [
                   const Icon(Icons.check_circle, color: Colors.white),
                   const SizedBox(width: 12),
-                  Text(
-                    '${validItems.length} transaksi disimpan (Rp ${nf.format(total)})',
-                  ),
+                  Expanded(child: Text('$savedText$skippedNote')),
                 ],
               ),
-              backgroundColor: Colors.green,
+              backgroundColor: context.finance.income,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -496,8 +524,10 @@ class ManualTransactionScreen extends HookWidget {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Gagal menyimpan batch: $e'),
-                backgroundColor: Colors.red,
+                content: Text(
+                  '${tr('Gagal menyimpan batch', 'Failed to save batch')}: $e',
+                ),
+                backgroundColor: cs.error,
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -510,14 +540,15 @@ class ManualTransactionScreen extends HookWidget {
         return;
       }
 
-      final raw = amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-      final amount = double.tryParse(raw) ?? 0.0;
+      final amount = parseAmountText(amountCtrl.text);
 
       if (amount <= 0) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Masukkan jumlah yang valid'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: Text(
+              tr('Masukkan jumlah yang valid', 'Enter a valid amount'),
+            ),
+            backgroundColor: cs.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -527,9 +558,11 @@ class ManualTransactionScreen extends HookWidget {
       if (transactionType.value != 'transfer' &&
           selectedCategory.value == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pilih kategori terlebih dahulu'),
-            backgroundColor: Colors.orange,
+          SnackBar(
+            content: Text(
+              tr('Pilih kategori terlebih dahulu', 'Select a category first'),
+            ),
+            backgroundColor: cs.error,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -539,9 +572,11 @@ class ManualTransactionScreen extends HookWidget {
       if (transactionType.value == 'transfer') {
         if (selectedAccount.value == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Pilih akun sumber transfer'),
-              backgroundColor: Colors.orange,
+            SnackBar(
+              content: Text(
+                tr('Pilih akun sumber transfer', 'Select a source account'),
+              ),
+              backgroundColor: cs.error,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -549,9 +584,14 @@ class ManualTransactionScreen extends HookWidget {
         }
         if (selectedToAccount.value == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Pilih akun tujuan transfer'),
-              backgroundColor: Colors.orange,
+            SnackBar(
+              content: Text(
+                tr(
+                  'Pilih akun tujuan transfer',
+                  'Select a destination account',
+                ),
+              ),
+              backgroundColor: cs.error,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -559,9 +599,14 @@ class ManualTransactionScreen extends HookWidget {
         }
         if (selectedAccount.value == selectedToAccount.value) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Akun sumber dan tujuan tidak boleh sama'),
-              backgroundColor: Colors.orange,
+            SnackBar(
+              content: Text(
+                tr(
+                  'Akun sumber dan tujuan tidak boleh sama',
+                  'Source and destination accounts must differ',
+                ),
+              ),
+              backgroundColor: cs.error,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -577,34 +622,49 @@ class ManualTransactionScreen extends HookWidget {
 
       // Handle transfer type
       if (transactionType.value == 'transfer') {
-        final fromAcc = availableAccountsLocal.firstWhere(
-          (a) => a.id == selectedAccount.value,
-        );
-        final toAcc = availableAccountsLocal.firstWhere(
-          (a) => a.id == selectedToAccount.value,
-        );
-        final fromIsVirtual = DBService.instance.isVirtualUnassignedAccountId(
+        final fromAcc = availableAccountsLocal
+            .where((a) => a.id == selectedAccount.value)
+            .firstOrNull;
+        final toAcc = availableAccountsLocal
+            .where((a) => a.id == selectedToAccount.value)
+            .firstOrNull;
+        if (fromAcc == null || toAcc == null) {
+          if (context.mounted) {
+            isLoading.value = false;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Akun transfer tidak ditemukan',
+                    'Transfer account not found',
+                  ),
+                ),
+                backgroundColor: cs.error,
+              ),
+            );
+          }
+          return;
+        }
+        final (fromAccountId, fromGoalId) = resolveAccountTarget(
           fromAcc.id,
+          null,
         );
-        final toIsVirtual = DBService.instance.isVirtualUnassignedAccountId(
-          toAcc.id,
-        );
-        final fromAccountId = fromIsVirtual ? null : selectedAccount.value;
-        final toAccountId = toIsVirtual ? null : selectedToAccount.value;
+        final (toAccountId, toGoalId) = resolveAccountTarget(toAcc.id, null);
 
         // Create transfer out transaction (from account)
         final transferOut = TransactionModel(
           id: id,
           amount: amount,
-          currency: 'IDR',
+          currency: CurrencyService.instance.code,
           date: selectedDate.value,
           createdAt: DateTime.now(),
           isIncome: false,
           type: 'transfer_out',
           category: 'Transfer',
           description:
-              'Transfer ke ${toAcc.name}${descriptionCtrl.text.isNotEmpty ? ' - ${descriptionCtrl.text}' : ''}',
+              '${tr('Transfer ke', 'Transfer to')} ${toAcc.name}${descriptionCtrl.text.isNotEmpty ? ' - ${descriptionCtrl.text}' : ''}',
           accountId: fromAccountId,
+          goalId: fromGoalId,
           scope: selectedGroupId.value == null ? 'personal' : 'group',
           groupId: selectedGroupId.value,
         );
@@ -613,36 +673,35 @@ class ManualTransactionScreen extends HookWidget {
         final transferIn = TransactionModel(
           id: const Uuid().v4(),
           amount: amount,
-          currency: 'IDR',
+          currency: CurrencyService.instance.code,
           date: selectedDate.value,
           createdAt: DateTime.now(),
           isIncome: true,
           type: 'transfer_in',
           category: 'Transfer',
           description:
-              'Transfer dari ${fromAcc.name}${descriptionCtrl.text.isNotEmpty ? ' - ${descriptionCtrl.text}' : ''}',
+              '${tr('Transfer dari', 'Transfer from')} ${fromAcc.name}${descriptionCtrl.text.isNotEmpty ? ' - ${descriptionCtrl.text}' : ''}',
           accountId: toAccountId,
+          goalId: toGoalId,
           scope: selectedGroupId.value == null ? 'personal' : 'group',
           groupId: selectedGroupId.value,
         );
 
         try {
-          // Out leg is an expense and the in leg is income, so recording both
-          // moves the two account balances by itself.
           await TransactionRecorder.record(transferOut);
           await TransactionRecorder.record(transferIn);
 
           if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Row(
                 children: [
-                  Icon(Icons.check_circle, color: Colors.white),
-                  SizedBox(width: 12),
-                  Text('Transfer berhasil disimpan'),
+                  const Icon(Icons.check_circle, color: Colors.white),
+                  const SizedBox(width: 12),
+                  Text(tr('Transfer berhasil disimpan', 'Transfer saved')),
                 ],
               ),
-              backgroundColor: Colors.green,
+              backgroundColor: context.finance.income,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -677,19 +736,12 @@ class ManualTransactionScreen extends HookWidget {
       String? actualAccountId = selectedAccount.value;
       String? actualGoalId = selectedGoal.value;
 
-      // Virtual unassigned account is UI-only and must not be persisted as FK.
-      if (actualAccountId != null &&
-          DBService.instance.isVirtualUnassignedAccountId(actualAccountId)) {
-        actualAccountId = null;
-      }
-
-      if (selectedAccount.value != null &&
-          selectedAccount.value!.startsWith('saving_')) {
-        // Extract goal ID from virtual savings account
-        final goalId = selectedAccount.value!.replaceFirst('saving_', '');
-        actualAccountId = null; // No physical account
-        actualGoalId = goalId; // Link to the goal
-      }
+      final (finalAccountId, finalGoalId) = resolveAccountTarget(
+        selectedAccount.value,
+        selectedGoal.value,
+      );
+      actualAccountId = finalAccountId;
+      actualGoalId = finalGoalId;
 
       final categoryName = categories.value
           .firstWhere(
@@ -722,7 +774,7 @@ class ManualTransactionScreen extends HookWidget {
       final tx = TransactionModel(
         id: id,
         amount: amount,
-        currency: 'IDR',
+        currency: CurrencyService.instance.code,
         date: selectedDate.value,
         createdAt: DateTime.now(),
         isIncome: actualIsIncome,
@@ -745,15 +797,15 @@ class ManualTransactionScreen extends HookWidget {
           '🎉 [ManualTx] Transaction saved successfully, showing success message',
         );
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 12),
-                Text('Transaksi berhasil disimpan'),
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 12),
+                Text(tr('Transaksi berhasil disimpan', 'Transaction saved')),
               ],
             ),
-            backgroundColor: Colors.green,
+            backgroundColor: context.finance.income,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -772,8 +824,8 @@ class ManualTransactionScreen extends HookWidget {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Gagal menyimpan: $e'),
-              backgroundColor: Colors.red,
+              content: Text('${tr('Gagal menyimpan', 'Failed to save')}: $e'),
+              backgroundColor: cs.error,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -803,12 +855,11 @@ class ManualTransactionScreen extends HookWidget {
     }).toList();
 
     // Calculate amount for preview
-    final rawAmount = amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-    final previewAmount = double.tryParse(rawAmount) ?? 0.0;
-    final batchTotal = batchItems.value.fold<double>(0.0, (sum, item) {
-      final raw = item.amountText.replaceAll(RegExp(r'[^0-9]'), '');
-      return sum + (double.tryParse(raw) ?? 0.0);
-    });
+    final previewAmount = parseFlexibleAmount(amountCtrl.text) ?? 0.0;
+    final batchTotal = batchItems.value.fold<double>(
+      0.0,
+      (sum, item) => sum + (parseFlexibleAmount(item.amountText) ?? 0.0),
+    );
 
     final typeVisual = _transactionTypeVisual(transactionType.value);
     final canShowPreview = isExpenseBatch
@@ -875,10 +926,10 @@ class ManualTransactionScreen extends HookWidget {
         .where((a) => a.id == selectedAccount.value)
         .firstOrNull;
     final detailSummary = showAdvanced.value
-        ? 'Sembunyikan detail'
+        ? tr('Sembunyikan detail', 'Hide details')
         : pickedAccount == null
-        ? 'Detail: akun, catatan'
-        : 'Detail · ${pickedAccount.name}';
+        ? tr('Detail: akun, catatan', 'Details: account, note')
+        : '${tr('Detail', 'Details')} · ${pickedAccount.name}';
 
     return ShowCaseWidget(
       onFinish: () async {
@@ -890,15 +941,18 @@ class ManualTransactionScreen extends HookWidget {
           backgroundColor: cs.surfaceContainerLow,
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            title: const Text('Input Transaksi'),
+            title: Text(tr('Input Transaksi', 'Add Transaction')),
             elevation: 0,
             actions: [
               HintIcon(
-                title: 'Input Transaksi Manual',
-                message:
-                    'Pilih Pengeluaran atau Pemasukan, isi nominal, pilih kategori, '
-                    'lalu Simpan. Akun, catatan, dan mencatat banyak item sekaligus '
-                    'ada di "Detail".',
+                title: tr('Input Transaksi Manual', 'Manual Transaction Entry'),
+                message: tr(
+                  'Pilih Pengeluaran atau Pemasukan, isi nominal, pilih kategori, '
+                      'lalu Simpan. Akun, catatan, dan mencatat banyak item sekaligus '
+                      'ada di "Detail".',
+                  'Pick Expense or Income, enter an amount, select a category, '
+                      'then Save. Accounts, notes, and batch items live under "Details".',
+                ),
                 icon: Icons.help_outline,
               ),
             ],
@@ -931,8 +985,8 @@ class ManualTransactionScreen extends HookWidget {
                           )
                         : Text(
                             canShowPreview
-                                ? 'Simpan ${typeVisual.label.toLowerCase()} · ${formatRupiah(isExpenseBatch ? batchTotal : previewAmount)}'
-                                : 'Simpan transaksi',
+                                ? '${tr('Simpan', 'Save')} ${typeVisual.label.toLowerCase()} · ${formatRupiah(isExpenseBatch ? batchTotal : previewAmount)}'
+                                : tr('Simpan transaksi', 'Save transaction'),
                           ),
                   ),
                 ),
@@ -970,7 +1024,7 @@ class ManualTransactionScreen extends HookWidget {
                             children: [
                               Expanded(
                                 child: _TypeButton(
-                                  label: 'Pengeluaran',
+                                  label: tr('Pengeluaran', 'Expense'),
                                   icon: Icons.north_east_rounded,
                                   color: const Color(0xFFB42318),
                                   selected: transactionType.value == 'expense',
@@ -980,7 +1034,7 @@ class ManualTransactionScreen extends HookWidget {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: _TypeButton(
-                                  label: 'Pemasukan',
+                                  label: tr('Pemasukan', 'Income'),
                                   icon: Icons.south_west_rounded,
                                   color: const Color(0xFF16803A),
                                   selected: transactionType.value == 'income',
@@ -995,15 +1049,15 @@ class ManualTransactionScreen extends HookWidget {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                'Atau',
+                                tr('Atau', 'Or'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: cs.onSurfaceVariant,
                                 ),
                               ),
-                              for (final other in const [
-                                ('saving', 'Tabungan'),
-                                ('investment', 'Investasi'),
+                              for (final other in [
+                                ('saving', tr('Tabungan', 'Savings')),
+                                ('investment', tr('Investasi', 'Investment')),
                                 ('transfer', 'Transfer'),
                               ])
                                 ChoiceChip(
@@ -1028,13 +1082,15 @@ class ManualTransactionScreen extends HookWidget {
                             TextField(
                               controller: amountCtrl,
                               decoration: InputDecoration(
-                                hintText: '0',
+                                hintText: activeCurrency.decimalDigits > 0
+                                    ? '0.00'
+                                    : '0',
                                 hintStyle: TextStyle(
                                   color: cs.outline,
                                   fontSize: 34,
                                   fontWeight: FontWeight.w700,
                                 ),
-                                prefixText: 'Rp ',
+                                prefixText: activeCurrency.symbol,
                                 prefixStyle: TextStyle(
                                   color: cs.onSurface,
                                   fontSize: 28,
@@ -1043,9 +1099,14 @@ class ManualTransactionScreen extends HookWidget {
                                 border: InputBorder.none,
                                 contentPadding: EdgeInsets.zero,
                               ),
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                               inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.,]'),
+                                ),
                               ],
                               style: TextStyle(
                                 color: cs.onSurface,
@@ -1066,28 +1127,30 @@ class ManualTransactionScreen extends HookWidget {
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: [
-                                  for (final add in const [
-                                    10000,
-                                    50000,
-                                    100000,
-                                    500000,
-                                  ])
+                                  for (final add
+                                      in activeCurrency.code == 'IDR'
+                                          ? const [10000, 50000, 100000, 500000]
+                                          : activeCurrency.decimalDigits == 0
+                                          ? const [1000, 5000, 10000, 50000]
+                                          : const [5, 10, 25, 100])
                                     Padding(
                                       padding: const EdgeInsets.only(right: 8),
                                       child: ActionChip(
                                         label: Text(
-                                          '+${add >= 1000000 ? '${add ~/ 1000000}jt' : '${add ~/ 1000}rb'}',
+                                          activeCurrency.code == 'IDR'
+                                              ? '+${add >= 1000000 ? '${add ~/ 1000000}jt' : '${add ~/ 1000}rb'}'
+                                              : '+${activeCurrency.symbol.trim()}$add',
                                         ),
                                         onPressed: () {
                                           final cur =
-                                              int.tryParse(
-                                                amountCtrl.text.replaceAll(
-                                                  RegExp(r'[^0-9]'),
-                                                  '',
-                                                ),
+                                              parseFlexibleAmount(
+                                                amountCtrl.text,
                                               ) ??
-                                              0;
-                                          final next = (cur + add).toString();
+                                              0.0;
+                                          final sum = cur + add;
+                                          final next = (sum % 1 == 0)
+                                              ? sum.toStringAsFixed(0)
+                                              : sum.toStringAsFixed(2);
                                           amountCtrl.value = TextEditingValue(
                                             text: next,
                                             selection: TextSelection.collapsed(
@@ -1103,7 +1166,7 @@ class ManualTransactionScreen extends HookWidget {
                             ),
                           ] else ...[
                             Text(
-                              'Rp ${nf.format(batchTotal)}',
+                              formatCurrency(batchTotal),
                               style: TextStyle(
                                 color: cs.onSurface,
                                 fontSize: 34,
@@ -1111,7 +1174,10 @@ class ManualTransactionScreen extends HookWidget {
                               ),
                             ),
                             Text(
-                              'Total otomatis dari seluruh item pengeluaran',
+                              tr(
+                                'Total otomatis dari seluruh item pengeluaran',
+                                'Automatic total across all expense items',
+                              ),
                               style: TextStyle(
                                 color: cs.onSurfaceVariant,
                                 fontSize: 13,
@@ -1135,7 +1201,7 @@ class ManualTransactionScreen extends HookWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Kategori',
+                                tr('Kategori', 'Category'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
@@ -1145,7 +1211,10 @@ class ManualTransactionScreen extends HookWidget {
                               const SizedBox(height: 10),
                               if (filteredCategories.isEmpty)
                                 Text(
-                                  'Belum ada kategori untuk tipe ini.',
+                                  tr(
+                                    'Belum ada kategori untuk tipe ini.',
+                                    'No categories for this type yet.',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: cs.onSurfaceVariant,
@@ -1208,14 +1277,14 @@ class ManualTransactionScreen extends HookWidget {
                         child: Column(
                           children: [
                             accountDropdown(
-                              label: 'Dari akun',
+                              label: tr('Dari akun', 'From account'),
                               value: selectedAccount.value,
                               allowNone: false,
                               onChanged: (v) => selectedAccount.value = v,
                             ),
                             const SizedBox(height: 12),
                             accountDropdown(
-                              label: 'Ke akun',
+                              label: tr('Ke akun', 'To account'),
                               value: selectedToAccount.value,
                               allowNone: false,
                               exclude: selectedAccount.value,
@@ -1243,13 +1312,13 @@ class ManualTransactionScreen extends HookWidget {
                               child: Row(
                                 children: [
                                   ChoiceChip(
-                                    label: const Text('Hari ini'),
+                                    label: Text(tr('Hari ini', 'Today')),
                                     selected: isDay(0),
                                     onSelected: (_) => pickDay(0),
                                   ),
                                   const SizedBox(width: 8),
                                   ChoiceChip(
-                                    label: const Text('Kemarin'),
+                                    label: Text(tr('Kemarin', 'Yesterday')),
                                     selected: isDay(1),
                                     onSelected: (_) => pickDay(1),
                                   ),
@@ -1257,11 +1326,11 @@ class ManualTransactionScreen extends HookWidget {
                                   ChoiceChip(
                                     label: Text(
                                       isDay(0) || isDay(1)
-                                          ? 'Pilih tanggal'
-                                          : DateFormat(
+                                          ? tr('Pilih tanggal', 'Pick date')
+                                          : formatLocalizedDate(
+                                              selectedDate.value,
                                               'dd MMM yyyy',
-                                              'id',
-                                            ).format(selectedDate.value),
+                                            ),
                                     ),
                                     selected: !(isDay(0) || isDay(1)),
                                     onSelected: (_) async {
@@ -1272,7 +1341,9 @@ class ManualTransactionScreen extends HookWidget {
                                         lastDate: DateTime.now().add(
                                           const Duration(days: 365),
                                         ),
-                                        locale: const Locale('id'),
+                                        locale: Locale(
+                                          LocaleService.instance.languageCode,
+                                        ),
                                       );
                                       if (picked != null) {
                                         selectedDate.value = picked;
@@ -1378,13 +1449,7 @@ class ManualTransactionScreen extends HookWidget {
                                 final index = entry.key;
                                 final item = entry.value;
                                 final itemAmount =
-                                    double.tryParse(
-                                      item.amountText.replaceAll(
-                                        RegExp(r'[^0-9]'),
-                                        '',
-                                      ),
-                                    ) ??
-                                    0.0;
+                                    parseFlexibleAmount(item.amountText) ?? 0.0;
                                 return Padding(
                                   padding: EdgeInsets.only(
                                     bottom: index == batchItems.value.length - 1
@@ -1434,19 +1499,29 @@ class ManualTransactionScreen extends HookWidget {
                                         ),
                                         const SizedBox(height: 8),
                                         DropdownButtonFormField<String?>(
-                                          value: item.categoryId,
+                                          initialValue:
+                                              filteredCategories.any(
+                                                (c) => c.id == item.categoryId,
+                                              )
+                                              ? item.categoryId
+                                              : null,
                                           decoration: _fieldDecoration(
                                             context,
-                                            label: 'Kategori',
+                                            label: tr('Kategori', 'Category'),
                                             prefix: const Icon(
                                               Icons.category_outlined,
                                               size: 18,
                                             ),
                                           ),
                                           items: [
-                                            const DropdownMenuItem(
+                                            DropdownMenuItem(
                                               value: null,
-                                              child: Text('Pilih kategori'),
+                                              child: Text(
+                                                tr(
+                                                  'Pilih kategori',
+                                                  'Select category',
+                                                ),
+                                              ),
                                             ),
                                             ...filteredCategories.map(
                                               (c) => DropdownMenuItem(
@@ -1497,15 +1572,22 @@ class ManualTransactionScreen extends HookWidget {
                                             'batch_amount_${item.localId}',
                                           ),
                                           initialValue: item.amountText,
-                                          keyboardType: TextInputType.number,
+                                          keyboardType:
+                                              const TextInputType.numberWithOptions(
+                                                decimal: true,
+                                              ),
                                           inputFormatters: [
-                                            FilteringTextInputFormatter
-                                                .digitsOnly,
+                                            FilteringTextInputFormatter.allow(
+                                              RegExp(r'[0-9.,]'),
+                                            ),
                                           ],
                                           decoration: _fieldDecoration(
                                             context,
-                                            label: 'Nominal',
-                                            hint: 'Contoh: 5000',
+                                            label: tr('Nominal', 'Amount'),
+                                            hint:
+                                                activeCurrency.decimalDigits > 0
+                                                ? '12.50'
+                                                : '5000',
                                             prefix: const Icon(
                                               Icons.payments_outlined,
                                               size: 18,
@@ -1525,12 +1607,9 @@ class ManualTransactionScreen extends HookWidget {
                                             final isLast =
                                                 index ==
                                                 batchItems.value.length - 1;
-                                            final hasAmount = v
-                                                .replaceAll(
-                                                  RegExp(r'[^0-9]'),
-                                                  '',
-                                                )
-                                                .isNotEmpty;
+                                            final hasAmount =
+                                                (parseFlexibleAmount(v) ?? 0) >
+                                                0;
                                             if (isLast && hasAmount) {
                                               batchItems.value = [
                                                 ...batchItems.value,
@@ -1543,7 +1622,7 @@ class ManualTransactionScreen extends HookWidget {
                                         Align(
                                           alignment: Alignment.centerRight,
                                           child: Text(
-                                            'Subtotal item: Rp ${nf.format(itemAmount)}',
+                                            '${tr('Subtotal item', 'Item subtotal')}: ${formatCurrency(itemAmount)}',
                                             style: TextStyle(
                                               fontSize: 12,
                                               color: cs.onSurfaceVariant,
@@ -1553,10 +1632,18 @@ class ManualTransactionScreen extends HookWidget {
                                         ),
                                         const SizedBox(height: 8),
                                         DropdownButtonFormField<String?>(
-                                          value: item.accountId,
+                                          initialValue:
+                                              availableAccounts.any(
+                                                (a) => a.id == item.accountId,
+                                              )
+                                              ? item.accountId
+                                              : null,
                                           decoration: _fieldDecoration(
                                             context,
-                                            label: 'Akun item (opsional)',
+                                            label: tr(
+                                              'Akun item (opsional)',
+                                              'Item account (optional)',
+                                            ),
                                             prefix: const Icon(
                                               Icons
                                                   .account_balance_wallet_outlined,
@@ -1564,10 +1651,13 @@ class ManualTransactionScreen extends HookWidget {
                                             ),
                                           ),
                                           items: [
-                                            const DropdownMenuItem(
+                                            DropdownMenuItem(
                                               value: null,
                                               child: Text(
-                                                'Pakai sumber dana default',
+                                                tr(
+                                                  'Pakai sumber dana default',
+                                                  'Use default account',
+                                                ),
                                               ),
                                             ),
                                             ...availableAccounts.map(
@@ -1791,22 +1881,22 @@ class _TxTypeVisual {
 _TxTypeVisual _transactionTypeVisual(String value) {
   switch (value) {
     case 'income':
-      return const _TxTypeVisual(
-        'Pemasukan',
+      return _TxTypeVisual(
+        tr('Pemasukan', 'Income'),
         Icons.south_west_rounded,
-        Color(0xFF16803A),
+        const Color(0xFF16803A),
       );
     case 'saving':
-      return const _TxTypeVisual(
-        'Tabungan',
+      return _TxTypeVisual(
+        tr('Tabungan', 'Savings'),
         Icons.savings_outlined,
-        Color(0xFF155EEF),
+        const Color(0xFF155EEF),
       );
     case 'investment':
-      return const _TxTypeVisual(
-        'Investasi',
+      return _TxTypeVisual(
+        tr('Investasi', 'Investment'),
         Icons.trending_up_rounded,
-        Color(0xFF7A3E9D),
+        const Color(0xFF7A3E9D),
       );
     case 'transfer':
       return const _TxTypeVisual(
@@ -1815,10 +1905,10 @@ _TxTypeVisual _transactionTypeVisual(String value) {
         Color(0xFF0F766E),
       );
     default:
-      return const _TxTypeVisual(
-        'Pengeluaran',
+      return _TxTypeVisual(
+        tr('Pengeluaran', 'Expense'),
         Icons.north_east_rounded,
-        Color(0xFFB42318),
+        const Color(0xFFB42318),
       );
   }
 }

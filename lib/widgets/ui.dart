@@ -2,6 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 
+/// Disposes modal/dialog controllers only after [route]'s exit transition
+/// finishes, avoiding "TextEditingController was used after being disposed".
+void disposeAfterRoute(
+  ModalRoute<dynamic>? route,
+  List<ChangeNotifier> disposables,
+) {
+  void run() {
+    for (final d in disposables) {
+      d.dispose();
+    }
+  }
+
+  if (route != null) {
+    route.completed.whenComplete(run);
+  } else {
+    run();
+  }
+}
+
 /// Shared building blocks for a consistent, theme-aware look.
 /// Prefer these over hand-built Containers with white fills and shadows.
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 
 class PendingChangesScreen extends StatefulWidget {
@@ -15,14 +16,20 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
   Map<String, int> _counts = {};
   bool _loading = true;
 
-  final List<String> _tables = [
+  static const List<String> _tables = [
     'groups',
     'group_members',
+    'group_invites',
     'accounts',
     'categories',
     'goals',
+    'budgets',
+    'recurring_rules',
     'transactions',
+    'gold_types',
+    'gold_holdings',
     'gold_transactions',
+    'messages',
   ];
 
   @override
@@ -32,19 +39,17 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
   }
 
   Future<void> _loadCounts() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loading = true);
     try {
       final prefs = await SharedPreferences.getInstance();
       final lastSync = prefs.getInt('sync_last_at') ?? 0;
-      const bufferMs = 2 * 60 * 60 * 1000;
-      final lastSyncWithBuffer = lastSync > 0 ? lastSync - bufferMs : 0;
       final db = await DBService.instance.database;
       final Map<String, int> out = {};
       for (final t in _tables) {
         try {
           final res = await db.rawQuery(
-            'SELECT COUNT(1) as c FROM $t WHERE (updatedAt IS NULL OR updatedAt >= ?) AND (deletedAt IS NULL OR deletedAt = 0)',
-            [lastSyncWithBuffer],
+            'SELECT COUNT(1) as c FROM $t WHERE updatedAt IS NULL OR updatedAt > ?',
+            [lastSync],
           );
           if (res.isNotEmpty) {
             final val = res.first.values.first;
@@ -57,16 +62,19 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
           out[t] = 0;
         }
       }
-      setState(() {
-        _counts = out;
-      });
+      if (mounted) {
+        setState(() {
+          _counts = out;
+        });
+      }
     } catch (e) {
-      // fallback: mark unknown
-      setState(() {
-        _counts = {for (final t in _tables) t: -1};
-      });
+      if (mounted) {
+        setState(() {
+          _counts = {for (final t in _tables) t: -1};
+        });
+      }
     }
-    setState(() => _loading = false);
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _syncNow() async {
@@ -75,31 +83,35 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
       await SyncService.instance.syncAll();
       await _loadCounts();
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Sinkron selesai')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('Sinkron selesai', 'Sync complete'))),
+        );
       }
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Sinkron gagal: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr('Sinkron gagal: $e', 'Sync failed: $e'))),
+        );
+      }
     }
-    setState(() => _loading = false);
+    if (mounted) setState(() => _loading = false);
   }
 
-  static const _labels = {
-    'transactions': 'Transaksi',
-    'accounts': 'Akun',
-    'categories': 'Kategori',
-    'goals': 'Target',
-    'groups': 'Grup',
-    'group_members': 'Anggota grup',
-    'group_invites': 'Undangan grup',
-    'gold_types': 'Tipe emas',
-    'gold_holdings': 'Kepemilikan emas',
-    'gold_transactions': 'Transaksi emas',
-    'messages': 'Pesan',
+  String _labelFor(String table) => switch (table) {
+    'transactions' => tr('Transaksi', 'Transactions'),
+    'accounts' => tr('Akun', 'Accounts'),
+    'categories' => tr('Kategori', 'Categories'),
+    'goals' => tr('Target', 'Goals'),
+    'budgets' => tr('Anggaran', 'Budgets'),
+    'recurring_rules' => tr('Tagihan rutin', 'Recurring bills'),
+    'groups' => tr('Grup', 'Groups'),
+    'group_members' => tr('Anggota grup', 'Group members'),
+    'group_invites' => tr('Undangan grup', 'Group invites'),
+    'gold_types' => tr('Tipe emas', 'Gold types'),
+    'gold_holdings' => tr('Kepemilikan emas', 'Gold holdings'),
+    'gold_transactions' => tr('Transaksi emas', 'Gold transactions'),
+    'messages' => tr('Pesan', 'Messages'),
+    _ => table,
   };
 
   @override
@@ -110,7 +122,7 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
     final total = pending.fold<int>(0, (sum, e) => sum + e.value);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Belum terkirim')),
+      appBar: AppBar(title: Text(tr('Belum terkirim', 'Pending Changes'))),
       body: _loading
           ? ListView(
               padding: const EdgeInsets.all(16),
@@ -127,13 +139,18 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
               onRefresh: _loadCounts,
               child: pending.isEmpty
                   ? ListView(
-                      children: const [
-                        SizedBox(height: 60),
+                      children: [
+                        const SizedBox(height: 60),
                         EmptyState(
                           icon: Icons.cloud_done_outlined,
-                          title: 'Semua data sudah tersinkron',
-                          message:
-                              'Tidak ada perubahan lokal yang menunggu dikirim.',
+                          title: tr(
+                            'Semua data sudah tersinkron',
+                            'All data is in sync',
+                          ),
+                          message: tr(
+                            'Tidak ada perubahan lokal yang menunggu dikirim.',
+                            'No local changes are waiting to upload.',
+                          ),
                         ),
                       ],
                     )
@@ -154,13 +171,19 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '$total perubahan menunggu',
+                                      tr(
+                                        '$total perubahan menunggu',
+                                        '$total pending changes',
+                                      ),
                                       style: tt.titleMedium?.copyWith(
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                     Text(
-                                      'Sejak sinkron terakhir (dengan toleransi 2 jam)',
+                                      tr(
+                                        'Sejak sinkronisasi terakhir',
+                                        'Since the last sync',
+                                      ),
                                       style: tt.bodySmall?.copyWith(
                                         color: cs.onSurfaceVariant,
                                       ),
@@ -178,7 +201,7 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
                             children: [
                               for (final e in pending)
                                 ListTile(
-                                  title: Text(_labels[e.key] ?? e.key),
+                                  title: Text(_labelFor(e.key)),
                                   trailing: Text(
                                     '${e.value}',
                                     style: tt.titleMedium?.copyWith(
@@ -193,7 +216,7 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
                         FilledButton.icon(
                           onPressed: _syncNow,
                           icon: const Icon(Icons.sync),
-                          label: const Text('Sinkronkan sekarang'),
+                          label: Text(tr('Sinkronkan sekarang', 'Sync now')),
                         ),
                       ],
                     ),

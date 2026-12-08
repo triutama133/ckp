@@ -6,7 +6,9 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -21,7 +23,6 @@ class GoalsScreen extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final uuid = const Uuid();
-    final nf = NumberFormat('#,##0', 'id');
     final goals = useState<List<Goal>>([]);
     final groups = useState<List<Group>>([]);
     final accounts = useState<List<Account>>([]);
@@ -39,74 +40,86 @@ class GoalsScreen extends HookWidget {
     Future<void> loadGoals() async {
       isLoading.value = true;
       try {
+        final scopeStr = selectedGroupId.value == null ? 'personal' : 'group';
         final data = await DBService.instance.getGoals(
           activeOnly: !showCompleted.value,
           groupId: selectedGroupId.value,
-          scope: selectedGroupId.value == null ? 'personal' : 'group',
+          scope: scopeStr,
         );
 
-        // Auto-create Dana Darurat goal if not exists
-        if (selectedGroupId.value == null || selectedGroupId.value is String) {
-          final targetGroupId =
-              selectedGroupId.value; // null = personal, String = group
-          final danaDaruratExists = data.any(
-            (g) => g.name.toLowerCase().contains('dana darurat'),
-          );
-          if (!danaDaruratExists) {
-            final now = DateTime.now();
-            double totalIncome = 0;
-            int count = 0;
-            for (int i = 1; i <= 3; i++) {
-              try {
-                final mStart = DateTime(now.year, now.month - i, 1);
-                final mEnd = DateTime(
-                  now.year,
-                  now.month - i + 1,
-                  1,
-                ).subtract(const Duration(milliseconds: 1));
-                final totals = await DBService.instance.getTotalsBetween(
-                  mStart,
-                  mEnd,
-                  groupId: targetGroupId,
-                );
-                totalIncome += (totals['income'] as num).toDouble();
-                count++;
-              } catch (_) {}
-            }
-            final avgMonthly = count > 0 ? totalIncome / count : 0.0;
-            // Default 18jt jika belum ada data pemasukan
-            final target = avgMonthly * 6 > 0 ? avgMonthly * 6 : 18000000.0;
-            await DBService.instance.insertGoalIfNameMissing(
-              Goal(
-                id: uuid.v4(),
-                name: 'Dana Darurat',
-                description: 'Target 6x rata-rata pendapatan bulanan',
-                targetAmount: target,
-                icon: '🛡️',
-                color: '#F44336',
-                createdAt: DateTime.now(),
-                scope: targetGroupId == null ? 'personal' : 'group',
+        // Auto-create emergency fund goal if none exists (check completed goals too).
+        final targetGroupId = selectedGroupId.value;
+        final allGoalsForSpace = showCompleted.value
+            ? data
+            : await DBService.instance.getGoals(
+                activeOnly: false,
                 groupId: targetGroupId,
-              ),
-            );
-            // Reload setelah membuat goal
-            final updated = await DBService.instance.getGoals(
-              activeOnly: !showCompleted.value,
-              groupId: targetGroupId,
-              scope: targetGroupId == null ? 'personal' : 'group',
-            );
-            goals.value = updated;
-            isLoading.value = false;
-            return;
+                scope: scopeStr,
+              );
+        final emergencyExists = allGoalsForSpace.any(
+          (g) =>
+              g.name.toLowerCase().contains('dana darurat') ||
+              g.name.toLowerCase().contains('emergency fund'),
+        );
+        if (!emergencyExists) {
+          final now = DateTime.now();
+          double totalIncome = 0;
+          int count = 0;
+          for (int i = 1; i <= 3; i++) {
+            try {
+              final mStart = DateTime(now.year, now.month - i, 1);
+              final mEnd = DateTime(
+                now.year,
+                now.month - i + 1,
+                1,
+              ).subtract(const Duration(milliseconds: 1));
+              final totals = await DBService.instance.getTotalsBetween(
+                mStart,
+                mEnd,
+                groupId: targetGroupId,
+              );
+              totalIncome += (totals['income'] as num).toDouble();
+              count++;
+            } catch (_) {}
           }
+          final avgMonthly = count > 0 ? totalIncome / count : 0.0;
+          final target = avgMonthly * 6 > 0 ? avgMonthly * 6 : 18000000.0;
+          await DBService.instance.insertGoalIfNameMissing(
+            Goal(
+              id: uuid.v4(),
+              name: tr('Dana Darurat', 'Emergency Fund'),
+              description: tr(
+                'Target 6x rata-rata pendapatan bulanan',
+                'Target 6x average monthly income',
+              ),
+              targetAmount: target,
+              icon: '🛡️',
+              color: '#F44336',
+              createdAt: DateTime.now(),
+              scope: scopeStr,
+              groupId: targetGroupId,
+            ),
+          );
+          final updated = await DBService.instance.getGoals(
+            activeOnly: !showCompleted.value,
+            groupId: targetGroupId,
+            scope: scopeStr,
+          );
+          goals.value = updated;
+          isLoading.value = false;
+          return;
         }
 
         goals.value = data;
       } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Gagal memuat target: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr('Gagal memuat target: $e', 'Failed to load goals: $e'),
+              ),
+            ),
+          );
         }
       }
       isLoading.value = false;
@@ -198,10 +211,18 @@ class GoalsScreen extends HookWidget {
     }, [isLoading.value, goalsShowcaseContext.value]);
 
     Future<void> _showGoalEditor({Goal? goal}) async {
+      final hasFraction =
+          goal != null &&
+          (goal.targetAmount - goal.targetAmount.truncateToDouble()).abs() >
+              0.005;
       final nameCtrl = TextEditingController(text: goal?.name ?? '');
       final descCtrl = TextEditingController(text: goal?.description ?? '');
       final targetCtrl = TextEditingController(
-        text: goal != null ? goal.targetAmount.toStringAsFixed(0) : '',
+        text: goal != null
+            ? (hasFraction
+                  ? goal.targetAmount.toStringAsFixed(2)
+                  : goal.targetAmount.toStringAsFixed(0))
+            : '',
       );
 
       String selectedIcon = goal?.icon ?? '🎯';
@@ -209,6 +230,8 @@ class GoalsScreen extends HookWidget {
       DateTime? targetDate = goal?.targetDate;
       String? goalGroupId = goal?.groupId ?? selectedGroupId.value;
       String? selectedAccountId = goal?.accountId;
+      final currencyCode = CurrencyService.instance.code;
+      final currencyPrefix = CurrencyService.instance.spec.value.symbol;
 
       final icons = [
         '🎯',
@@ -233,123 +256,74 @@ class GoalsScreen extends HookWidget {
         '#E91E63',
       ];
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: Text(goal == null ? 'Buat Target Baru' : 'Edit Target'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama Target',
-                      hintText: 'mis: Haji, Rumah, Mobil',
-                      border: OutlineInputBorder(),
-                    ),
+      ModalRoute<dynamic>? route;
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (context) {
+            route ??= ModalRoute.of(context);
+            return StatefulBuilder(
+              builder: (context, setState) {
+                final cs = Theme.of(context).colorScheme;
+                final validGoalGroupId =
+                    goalGroupId == null ||
+                        groups.value.any((g) => g.id == goalGroupId)
+                    ? goalGroupId
+                    : null;
+                return AlertDialog(
+                  title: Text(
+                    goal == null
+                        ? tr('Buat Target Baru', 'Create New Goal')
+                        : tr('Edit Target', 'Edit Goal'),
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Deskripsi (opsional)',
-                      border: OutlineInputBorder(),
-                    ),
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: targetCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Target Jumlah (Rp)',
-                      border: OutlineInputBorder(),
-                      prefixText: 'Rp ',
-                    ),
-                    keyboardType: TextInputType.number,
-                  ),
-                  if (groups.value.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Target Untuk',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String?>(
-                          value: goalGroupId,
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Pribadi'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: nameCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Nama Target', 'Goal Name'),
+                            hintText: tr(
+                              'mis: Haji, Rumah, Mobil',
+                              'e.g. Vacation, Home, Car',
                             ),
-                            ...groups.value.map(
-                              (g) => DropdownMenuItem(
-                                value: g.id,
-                                child: Text('Grup: ${g.name}'),
-                              ),
-                            ),
-                          ],
-                          onChanged: (value) => setState(() {
-                            goalGroupId = value;
-                            // Reset selectedAccountId jika tidak sesuai scope baru
-                            if (selectedAccountId != null) {
-                              final selectedAccount = accounts.value.firstWhere(
-                                (a) => a.id == selectedAccountId,
-                                orElse: () => accounts.value.first,
-                              );
-                              if (value == null &&
-                                  selectedAccount.scope != 'personal') {
-                                selectedAccountId = null;
-                              } else if (value != null &&
-                                  selectedAccount.groupId != value) {
-                                selectedAccountId = null;
-                              }
-                            }
-                          }),
+                            border: const OutlineInputBorder(),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                  Builder(
-                    builder: (context) {
-                      // Filter accounts based on goal scope
-                      final filteredAccounts = accounts.value.where((acct) {
-                        if (goalGroupId == null) {
-                          // Personal goal → only personal accounts
-                          return acct.scope == 'personal' ||
-                              acct.groupId == null;
-                        } else {
-                          // Group goal → only accounts from that group
-                          return acct.scope == 'group' &&
-                              acct.groupId == goalGroupId;
-                        }
-                      }).toList();
-
-                      if (filteredAccounts.isEmpty)
-                        return const SizedBox.shrink();
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: descCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Deskripsi (opsional)',
+                              'Description (optional)',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                          maxLines: 2,
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: targetCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Target Jumlah ($currencyCode)',
+                              'Target Amount ($currencyCode)',
+                            ),
+                            border: const OutlineInputBorder(),
+                            prefixText: currencyPrefix,
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                        ),
+                        if (groups.value.isNotEmpty) ...[
                           const SizedBox(height: 16),
-                          const Text(
-                            'Hubungkan ke Akun (Opsional)',
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                          Text(
+                            tr('Target Untuk', 'Goal Space'),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 8),
                           Container(
@@ -359,341 +333,490 @@ class GoalsScreen extends HookWidget {
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.outlineVariant,
-                              ),
+                              border: Border.all(color: cs.outlineVariant),
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String?>(
-                                value: selectedAccountId,
+                                value: validGoalGroupId,
                                 isExpanded: true,
-                                hint: const Text('Pilih akun untuk ditautkan'),
                                 items: [
-                                  const DropdownMenuItem(
+                                  DropdownMenuItem(
                                     value: null,
-                                    child: Text('Tidak ada (Hanya catat saja)'),
+                                    child: Text(tr('Pribadi', 'Personal')),
                                   ),
-                                  ...filteredAccounts.map(
-                                    (acct) => DropdownMenuItem(
-                                      value: acct.id,
-                                      child: Row(
-                                        children: [
-                                          Text(acct.icon ?? '💰'),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  acct.name,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                Text(
-                                                  '(Rp ${nf.format(acct.balance)})',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
+                                  ...groups.value.map(
+                                    (g) => DropdownMenuItem(
+                                      value: g.id,
+                                      child: Text(
+                                        '${tr('Grup', 'Group')}: ${g.name}',
                                       ),
                                     ),
                                   ),
                                 ],
-                                onChanged: (value) =>
-                                    setState(() => selectedAccountId = value),
+                                onChanged: (value) => setState(() {
+                                  goalGroupId = value;
+                                  if (selectedAccountId != null) {
+                                    final selectedAccount = accounts.value
+                                        .where((a) => a.id == selectedAccountId)
+                                        .firstOrNull;
+                                    if (selectedAccount == null ||
+                                        (value == null &&
+                                            selectedAccount.scope !=
+                                                'personal') ||
+                                        (value != null &&
+                                            selectedAccount.groupId != value)) {
+                                      selectedAccountId = null;
+                                    }
+                                  }
+                                }),
                               ),
                             ),
                           ),
                         ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Pilih Icon:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: icons.map((icon) {
-                      final isSelected = icon == selectedIcon;
-                      return GestureDetector(
-                        onTap: () => setState(() => selectedIcon = icon),
-                        child: Container(
-                          width: 50,
-                          height: 50,
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? Colors.blue.withValues(alpha: 0.14)
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(8),
-                            border: isSelected
-                                ? Border.all(color: Colors.blue, width: 2)
-                                : null,
-                          ),
-                          child: Center(
-                            child: Text(
-                              icon,
-                              style: const TextStyle(fontSize: 24),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Pilih Warna:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: colors.map((colorHex) {
-                      final color = Color(
-                        int.parse(colorHex.substring(1), radix: 16) +
-                            0xFF000000,
-                      );
-                      final isSelected = colorHex == selectedColor;
-                      return GestureDetector(
-                        onTap: () => setState(() => selectedColor = colorHex),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                            border: isSelected
-                                ? Border.all(color: Colors.black, width: 3)
-                                : null,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Target Tanggal (opsional)'),
-                    subtitle: Text(
-                      targetDate != null
-                          ? DateFormat('dd MMM yyyy').format(targetDate!)
-                          : 'Belum diset',
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.calendar_today),
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate:
-                              targetDate ??
-                              DateTime.now().add(const Duration(days: 365)),
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 3650),
-                          ),
-                          locale: const Locale('id'),
-                          builder: (ctx, child) {
-                            return Theme(
-                              data: Theme.of(ctx).copyWith(
-                                datePickerTheme: const DatePickerThemeData(
-                                  headerHelpStyle: TextStyle(fontSize: 12),
+                        Builder(
+                          builder: (context) {
+                            final filteredAccounts = accounts.value.where((
+                              acct,
+                            ) {
+                              if (goalGroupId == null) {
+                                return acct.scope == 'personal' ||
+                                    acct.groupId == null;
+                              } else {
+                                return acct.scope == 'group' &&
+                                    acct.groupId == goalGroupId;
+                              }
+                            }).toList();
+
+                            if (filteredAccounts.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+
+                            final validAccountId =
+                                selectedAccountId != null &&
+                                    filteredAccounts.any(
+                                      (a) => a.id == selectedAccountId,
+                                    )
+                                ? selectedAccountId
+                                : null;
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 16),
+                                Text(
+                                  tr(
+                                    'Hubungkan ke Akun (Opsional)',
+                                    'Link to Account (Optional)',
+                                  ),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              ),
-                              child: child!,
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: cs.outlineVariant,
+                                    ),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String?>(
+                                      value: validAccountId,
+                                      isExpanded: true,
+                                      hint: Text(
+                                        tr(
+                                          'Pilih akun untuk ditautkan',
+                                          'Select account to link',
+                                        ),
+                                      ),
+                                      items: [
+                                        DropdownMenuItem(
+                                          value: null,
+                                          child: Text(
+                                            tr(
+                                              'Tidak ada (Hanya catat saja)',
+                                              'None (Track progress only)',
+                                            ),
+                                          ),
+                                        ),
+                                        ...filteredAccounts.map(
+                                          (acct) => DropdownMenuItem(
+                                            value: acct.id,
+                                            child: Row(
+                                              children: [
+                                                Text(acct.icon ?? '💰'),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        acct.name,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                      Text(
+                                                        '(${formatCurrency(acct.balance)})',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          color: cs
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: (value) => setState(
+                                        () => selectedAccountId = value,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             );
                           },
-                        );
-                        if (picked != null) {
-                          setState(() => targetDate = picked);
-                        }
-                      },
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          tr('Pilih Icon:', 'Choose Icon:'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: icons.map((icon) {
+                            final isSelected = icon == selectedIcon;
+                            return GestureDetector(
+                              onTap: () => setState(() => selectedIcon = icon),
+                              child: Container(
+                                width: 50,
+                                height: 50,
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? cs.primary.withValues(alpha: 0.14)
+                                      : cs.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: isSelected
+                                      ? Border.all(color: cs.primary, width: 2)
+                                      : null,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    icon,
+                                    style: const TextStyle(fontSize: 24),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          tr('Pilih Warna:', 'Choose Color:'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: colors.map((colorHex) {
+                            final color = Color(
+                              int.parse(colorHex.substring(1), radix: 16) +
+                                  0xFF000000,
+                            );
+                            final isSelected = colorHex == selectedColor;
+                            return GestureDetector(
+                              onTap: () =>
+                                  setState(() => selectedColor = colorHex),
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: isSelected
+                                      ? Border.all(
+                                          color: cs.onSurface,
+                                          width: 3,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            tr(
+                              'Target Tanggal (opsional)',
+                              'Target Date (optional)',
+                            ),
+                          ),
+                          subtitle: Text(
+                            targetDate != null
+                                ? formatLocalizedDate(
+                                    targetDate!,
+                                    'dd MMM yyyy',
+                                  )
+                                : tr('Belum diset', 'Not set'),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.calendar_today),
+                            onPressed: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate:
+                                    targetDate ??
+                                    DateTime.now().add(
+                                      const Duration(days: 365),
+                                    ),
+                                firstDate: DateTime.now(),
+                                lastDate: DateTime.now().add(
+                                  const Duration(days: 3650),
+                                ),
+                                locale: LocaleService.instance.isIndonesian
+                                    ? const Locale('id')
+                                    : const Locale('en'),
+                                builder: (ctx, child) {
+                                  return Theme(
+                                    data: Theme.of(ctx).copyWith(
+                                      datePickerTheme:
+                                          const DatePickerThemeData(
+                                            headerHelpStyle: TextStyle(
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                    ),
+                                    child: child!,
+                                  );
+                                },
+                              );
+                              if (picked != null) {
+                                setState(() => targetDate = picked);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Simpan'),
-              ),
-            ],
-          ),
-        ),
-      );
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(tr('Batal', 'Cancel')),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(tr('Simpan', 'Save')),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        );
 
-      if (result == true) {
-        final name = nameCtrl.text.trim();
-        final target =
-            double.tryParse(targetCtrl.text.replaceAll(',', '')) ?? 0;
+        if (result == true && context.mounted) {
+          final name = nameCtrl.text.trim();
+          final target = parseFlexibleAmount(targetCtrl.text) ?? 0;
 
-        if (name.isEmpty || target <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Nama dan target harus diisi!')),
+          if (name.isEmpty || target <= 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Nama dan target harus diisi!',
+                    'Name and target amount are required!',
+                  ),
+                ),
+              ),
+            );
+            return;
+          }
+
+          final newGoal = Goal(
+            id: goal?.id ?? uuid.v4(),
+            name: name,
+            description: descCtrl.text.trim().isEmpty
+                ? null
+                : descCtrl.text.trim(),
+            targetAmount: target,
+            currentAmount: goal?.currentAmount ?? 0,
+            targetDate: targetDate,
+            icon: selectedIcon,
+            color: selectedColor,
+            createdAt: goal?.createdAt ?? DateTime.now(),
+            isActive: goal?.isActive ?? true,
+            scope: goalGroupId == null ? 'personal' : 'group',
+            groupId: goalGroupId,
+            accountId: selectedAccountId,
           );
-          return;
-        }
 
-        final newGoal = Goal(
-          id: goal?.id ?? uuid.v4(),
-          name: name,
-          description: descCtrl.text.trim().isEmpty
-              ? null
-              : descCtrl.text.trim(),
-          targetAmount: target,
-          currentAmount: goal?.currentAmount ?? 0,
-          targetDate: targetDate,
-          icon: selectedIcon,
-          color: selectedColor,
-          createdAt: goal?.createdAt ?? DateTime.now(),
-          isActive: goal?.isActive ?? true,
-          scope: goalGroupId == null ? 'personal' : 'group',
-          groupId: goalGroupId,
-          accountId: selectedAccountId,
-        );
+          if (goal == null) {
+            await DBService.instance.insertGoal(newGoal);
+          } else {
+            await DBService.instance.updateGoal(newGoal);
+          }
 
-        if (goal == null) {
-          await DBService.instance.insertGoal(newGoal);
-        } else {
-          await DBService.instance.updateGoal(newGoal);
-        }
-
-        // Show the goal where it was saved, so it never seems to vanish.
-        if (goalGroupId != selectedGroupId.value) {
-          selectedGroupId.value = goalGroupId;
-          await ActiveSpace.instance.select(goalGroupId);
-        }
-        await loadGoals();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              goal == null
-                  ? 'Target berhasil dibuat!'
-                  : 'Target berhasil diupdate!',
+          if (goalGroupId != selectedGroupId.value) {
+            selectedGroupId.value = goalGroupId;
+            await ActiveSpace.instance.select(goalGroupId);
+          }
+          await loadGoals();
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                goal == null
+                    ? tr('Target berhasil dibuat!', 'Goal created!')
+                    : tr('Target berhasil diupdate!', 'Goal updated!'),
+              ),
             ),
-          ),
-        );
+          );
+        }
+      } finally {
+        disposeAfterRoute(route, [nameCtrl, descCtrl, targetCtrl]);
       }
     }
 
     Future<void> _contributeToGoal(Goal goal) async {
       final amountCtrl = TextEditingController();
+      final currencyPrefix = CurrencyService.instance.spec.value.symbol;
+      ModalRoute<dynamic>? route;
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Setor ke ${goal.name}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Sisa: Rp ${nf.format(goal.targetAmount - goal.currentAmount)}',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (context) {
+            route ??= ModalRoute.of(context);
+            return AlertDialog(
+              title: Text(
+                tr('Setor ke ${goal.name}', 'Contribute to ${goal.name}'),
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amountCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Jumlah Setor',
-                  border: OutlineInputBorder(),
-                  prefixText: 'Rp ',
-                ),
-                keyboardType: TextInputType.number,
-                autofocus: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${tr('Sisa', 'Remaining')}: ${formatCurrency(goal.targetAmount - goal.currentAmount)}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: amountCtrl,
+                    decoration: InputDecoration(
+                      labelText: tr('Jumlah Setor', 'Contribution Amount'),
+                      border: const OutlineInputBorder(),
+                      prefixText: currencyPrefix,
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    autofocus: true,
+                  ),
+                ],
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Setor'),
-            ),
-          ],
-        ),
-      );
-
-      if (result == true) {
-        final amount =
-            double.tryParse(amountCtrl.text.replaceAll(',', '')) ?? 0;
-        if (amount <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Jumlah harus lebih dari 0!')),
-          );
-          return;
-        }
-
-        // Create transaction record for dashboard
-        final tx = TransactionModel(
-          id: 'tx_${uuid.v4()}',
-          amount: amount,
-          currency: 'IDR',
-          date: DateTime.now(),
-          createdAt: DateTime.now(),
-          isIncome: true, // Deposit to goal
-          type: 'income',
-          category: 'Tabungan',
-          description: 'Setor ke ${goal.name}',
-          accountId:
-              null, // Don't set accountId - updateGoalProgress will handle sync
-          goalId: goal.id,
-          scope: goal.scope ?? 'personal',
-          groupId: goal.groupId,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(tr('Batal', 'Cancel')),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(tr('Setor', 'Contribute')),
+                ),
+              ],
+            );
+          },
         );
-        await DBService.instance.insertTransaction(tx);
 
-        // Note: AutoSync might fail if account/goal not yet synced, wrap in try-catch
-        try {
-          await AutoSyncService.instance.syncTransaction(tx);
-        } catch (_) {
-          // Ignore sync errors for goal deposits
-        }
-
-        await DBService.instance.updateGoalProgress(goal.id, amount);
-        await loadGoals();
-
-        final newAmount = goal.currentAmount + amount;
-        if (newAmount >= goal.targetAmount) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '🎉 Selamat! Target "${goal.name}" telah tercapai!',
+        if (result == true && context.mounted) {
+          final amount = parseFlexibleAmount(amountCtrl.text) ?? 0;
+          if (amount <= 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Jumlah harus lebih dari 0!',
+                    'Amount must be greater than 0!',
+                  ),
+                ),
               ),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 3),
-            ),
+            );
+            return;
+          }
+
+          final tx = TransactionModel(
+            id: 'tx_${uuid.v4()}',
+            amount: amount,
+            currency: CurrencyService.instance.code,
+            date: DateTime.now(),
+            createdAt: DateTime.now(),
+            isIncome: true,
+            type: 'income',
+            category: tr('Tabungan', 'Savings'),
+            description: tr('Setor ke ${goal.name}', 'Deposit to ${goal.name}'),
+            accountId: null,
+            goalId: goal.id,
+            scope: goal.scope ?? 'personal',
+            groupId: goal.groupId,
           );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Setoran berhasil dicatat!')),
-          );
+          await DBService.instance.insertTransaction(tx);
+
+          try {
+            await AutoSyncService.instance.syncTransaction(tx);
+          } catch (_) {
+            // Ignore sync errors for goal deposits
+          }
+
+          await DBService.instance.updateGoalProgress(goal.id, amount);
+          await loadGoals();
+          if (!context.mounted) return;
+
+          final newAmount = goal.currentAmount + amount;
+          if (newAmount >= goal.targetAmount) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    '🎉 Selamat! Target "${goal.name}" telah tercapai!',
+                    '🎉 Congrats! Goal "${goal.name}" reached!',
+                  ),
+                ),
+                backgroundColor: context.finance.income,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Setoran berhasil dicatat!', 'Contribution recorded!'),
+                ),
+              ),
+            );
+          }
         }
+      } finally {
+        disposeAfterRoute(route, [amountCtrl]);
       }
     }
 
@@ -707,14 +830,17 @@ class GoalsScreen extends HookWidget {
           final confirm = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              title: const Text('Hapus target?'),
+              title: Text(tr('Hapus target?', 'Delete goal?')),
               content: Text(
-                'Hapus target "${goal.name}"? Data transaksi tidak akan dihapus.',
+                tr(
+                  'Hapus target "${goal.name}"? Data transaksi tidak akan dihapus.',
+                  'Delete "${goal.name}"? Existing transactions will not be deleted.',
+                ),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Batal'),
+                  child: Text(tr('Batal', 'Cancel')),
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
@@ -722,7 +848,7 @@ class GoalsScreen extends HookWidget {
                     backgroundColor: Theme.of(ctx).colorScheme.error,
                     foregroundColor: Theme.of(ctx).colorScheme.onError,
                   ),
-                  child: const Text('Hapus'),
+                  child: Text(tr('Hapus', 'Delete')),
                 ),
               ],
             ),
@@ -732,7 +858,9 @@ class GoalsScreen extends HookWidget {
             await loadGoals();
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Target berhasil dihapus')),
+                SnackBar(
+                  content: Text(tr('Target berhasil dihapus', 'Goal deleted')),
+                ),
               );
             }
           }
@@ -748,7 +876,7 @@ class GoalsScreen extends HookWidget {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.edit_outlined),
-                    title: const Text('Edit'),
+                    title: Text(tr('Edit', 'Edit')),
                     onTap: () => Navigator.pop(sheetContext, 'edit'),
                   ),
                   ListTile(
@@ -757,7 +885,7 @@ class GoalsScreen extends HookWidget {
                       color: Theme.of(sheetContext).colorScheme.error,
                     ),
                     title: Text(
-                      'Hapus',
+                      tr('Hapus', 'Delete'),
                       style: TextStyle(
                         color: Theme.of(sheetContext).colorScheme.error,
                       ),
@@ -778,14 +906,17 @@ class GoalsScreen extends HookWidget {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Target Keuangan'),
+            title: Text(tr('Target Keuangan', 'Financial Goals')),
             actions: [
               HintIcon(
-                title: 'Tentang Target Keuangan',
-                message:
-                    'Buat target tabungan untuk tujuan tertentu seperti Haji, Umroh, Rumah, '
-                    'Kendaraan, Pendidikan, atau investasi lainnya. Track progress dengan grafik visual. '
-                    'Set jumlah target dan tanggal target, lalu setor secara berkala untuk mencapai goal Anda.',
+                title: tr('Tentang Target Keuangan', 'About Financial Goals'),
+                message: tr(
+                  'Buat target tabungan untuk tujuan tertentu seperti Haji, Umroh, Rumah, '
+                      'Kendaraan, Pendidikan, atau investasi lainnya. Track progress dengan grafik visual. '
+                      'Set jumlah target dan tanggal target, lalu setor secara berkala untuk mencapai goal Anda.',
+                  'Create savings goals for milestones like travel, housing, vehicle, education, '
+                      'or an emergency fund. Track your progress and make deposits regularly.',
+                ),
               ),
             ],
           ),
@@ -805,22 +936,24 @@ class GoalsScreen extends HookWidget {
                   children: [
                     Showcase(
                       key: filterShowcaseKey,
-                      title: 'Filter Target',
-                      description:
-                          'Pilih target Pribadi atau grup, dan tampilkan/ sembunyikan target yang sudah selesai.',
+                      title: tr('Filter Target', 'Filter Goals'),
+                      description: tr(
+                        'Pilih target Pribadi atau grup, dan tampilkan/ sembunyikan target yang sudah selesai.',
+                        'Choose Personal or group goals, and toggle completed goals.',
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                         child: Row(
                           children: [
                             Expanded(
                               child: SpaceSwitcher(
-                                label: 'Target untuk',
+                                label: tr('Target untuk', 'Goals for'),
                                 showWhenAlone: true,
                               ),
                             ),
                             const SizedBox(width: 8),
                             FilterChip(
-                              label: const Text('Selesai'),
+                              label: Text(tr('Selesai', 'Completed')),
                               selected: showCompleted.value,
                               onSelected: (v) => showCompleted.value = v,
                             ),
@@ -831,16 +964,20 @@ class GoalsScreen extends HookWidget {
                     Expanded(
                       child: Showcase(
                         key: listShowcaseKey,
-                        title: 'Daftar Target',
-                        description:
-                            'Pantau progres target, setor dana, edit detail target, atau hapus target yang tidak dipakai.',
+                        title: tr('Daftar Target', 'Goal List'),
+                        description: tr(
+                          'Pantau progres target, setor dana, edit detail target, atau hapus target yang tidak dipakai.',
+                          'Track goal progress, contribute funds, edit details, or remove old goals.',
+                        ),
                         child: goals.value.isEmpty
                             ? EmptyState(
                                 icon: Icons.flag_outlined,
-                                title: 'Belum ada target',
-                                message:
-                                    'Buat target seperti dana darurat, liburan, atau Haji, lalu setor sedikit demi sedikit.',
-                                actionLabel: 'Buat target',
+                                title: tr('Belum ada target', 'No goals yet'),
+                                message: tr(
+                                  'Buat target seperti dana darurat, liburan, atau Haji, lalu setor sedikit demi sedikit.',
+                                  'Create a savings goal for an emergency fund or trip, and contribute over time.',
+                                ),
+                                actionLabel: tr('Buat target', 'Create goal'),
                                 onAction: () => _showGoalEditor(),
                               )
                             : RefreshIndicator(
@@ -857,9 +994,9 @@ class GoalsScreen extends HookWidget {
                                       const SizedBox(height: 10),
                                   itemBuilder: (context, index) {
                                     final goal = goals.value[index];
-                                    String scope = 'Pribadi';
+                                    String scope = tr('Pribadi', 'Personal');
                                     if (goal.groupId != null) {
-                                      scope = 'Grup';
+                                      scope = tr('Grup', 'Group');
                                       for (final g in groups.value) {
                                         if (g.id == goal.groupId) {
                                           scope = g.name;
@@ -884,13 +1021,15 @@ class GoalsScreen extends HookWidget {
                 ),
           floatingActionButton: Showcase(
             key: addShowcaseKey,
-            title: 'Buat Target Baru',
-            description:
-                'Tambahkan target dengan nominal, tanggal, icon, warna, dan relasi akun bila diperlukan.',
+            title: tr('Buat Target Baru', 'Create New Goal'),
+            description: tr(
+              'Tambahkan target dengan nominal, tanggal, icon, warna, dan relasi akun bila diperlukan.',
+              'Add a goal with amount, target date, icon, color, and optional account link.',
+            ),
             child: FloatingActionButton.extended(
               onPressed: () => _showGoalEditor(),
               icon: const Icon(Icons.add),
-              label: const Text('Buat Target'),
+              label: Text(tr('Buat Target', 'Create Goal')),
             ),
           ),
         );
@@ -925,7 +1064,7 @@ class _GoalCard extends StatelessWidget {
     final meta = [
       scopeLabel,
       if (goal.targetDate != null)
-        DateFormat('d MMM yyyy', 'id').format(goal.targetDate!),
+        formatLocalizedDate(goal.targetDate!, 'd MMM yyyy'),
     ].join(' · ');
 
     return AppCard(
@@ -990,7 +1129,7 @@ class _GoalCard extends StatelessWidget {
               ),
               IconButton(
                 visualDensity: VisualDensity.compact,
-                tooltip: 'Opsi',
+                tooltip: tr('Opsi', 'Options'),
                 icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
                 onPressed: onMore,
               ),
@@ -1021,7 +1160,8 @@ class _GoalCard extends StatelessWidget {
                         ),
                       ),
                       TextSpan(
-                        text: '  dari ${formatRupiah(goal.targetAmount)}',
+                        text:
+                            '  ${tr('dari', 'of')} ${formatRupiah(goal.targetAmount)}',
                         style: TextStyle(color: cs.onSurfaceVariant),
                       ),
                     ],
@@ -1035,7 +1175,7 @@ class _GoalCard extends StatelessWidget {
                 FilledButton.tonalIcon(
                   onPressed: onContribute,
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Setor'),
+                  label: Text(tr('Setor', 'Contribute')),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 14),

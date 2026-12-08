@@ -82,17 +82,20 @@ void main() {
     expect(MenuFavorites.instance.ids.value, isNot(contains('gold')));
   });
 
-  test('the menu hides switched-off features but search can still find them', () async {
-    await fv.load(isExistingInstall: () async => false);
+  test(
+    'the menu hides switched-off features but search can still find them',
+    () async {
+      await fv.load(isExistingInstall: () async => false);
 
-    final shown = filterMenuItems().map((m) => m.id);
-    expect(shown, isNot(contains('budgets')));
-    expect(shown, contains('history'));
+      final shown = filterMenuItems().map((m) => m.id);
+      expect(shown, isNot(contains('budgets')));
+      expect(shown, contains('history'));
 
-    final found = filterMenuItems(query: 'anggaran', includeHidden: true);
-    expect(found.map((m) => m.id), contains('budgets'));
-    expect(filterMenuItems(query: 'anggaran'), isEmpty);
-  });
+      final found = filterMenuItems(query: 'anggaran', includeHidden: true);
+      expect(found.map((m) => m.id), contains('budgets'));
+      expect(filterMenuItems(query: 'anggaran'), isEmpty);
+    },
+  );
 
   testWidgets('Beranda tiles skip a hidden feature and return when on', (
     tester,

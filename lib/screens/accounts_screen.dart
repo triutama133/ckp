@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
-import 'package:intl/intl.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 class AccountsScreen extends HookWidget {
@@ -21,7 +23,6 @@ class AccountsScreen extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final uuid = const Uuid();
-    final nf = NumberFormat('#,##0', 'id');
     final accounts = useState<List<Account>>([]);
     final groups = useState<List<Group>>([]);
     final isLoading = useState(true);
@@ -55,9 +56,13 @@ class AccountsScreen extends HookWidget {
         }
       } catch (e) {
         if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Gagal memuat akun: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr('Gagal memuat akun: $e', 'Failed to load accounts: $e'),
+              ),
+            ),
+          );
         }
       }
       isLoading.value = false;
@@ -121,9 +126,16 @@ class AccountsScreen extends HookWidget {
     }, [isLoading.value, accountsShowcaseContext.value]);
 
     Future<void> _showAccountEditor({Account? account}) async {
+      final hasFraction =
+          account != null &&
+          (account.balance - account.balance.truncateToDouble()).abs() > 0.005;
       final nameCtrl = TextEditingController(text: account?.name ?? '');
       final balanceCtrl = TextEditingController(
-        text: account != null ? account.balance.toStringAsFixed(0) : '0',
+        text: account != null
+            ? (hasFraction
+                  ? account.balance.toStringAsFixed(2)
+                  : account.balance.toStringAsFixed(0))
+            : '0',
       );
 
       String selectedType = account?.type ?? 'cash';
@@ -133,12 +145,13 @@ class AccountsScreen extends HookWidget {
           account?.scope ??
           (filterScope.value == 'group' ? 'group' : 'personal');
       String? selectedGroupId = account?.groupId ?? selectedFilterGroupId.value;
+      final currencyPrefix = CurrencyService.instance.spec.value.symbol;
 
       final typeOptions = {
-        'cash': 'Tunai',
+        'cash': tr('Tunai', 'Cash'),
         'bank': 'Bank',
-        'ewallet': 'Dompet Digital',
-        'credit_card': 'Kartu Kredit',
+        'ewallet': tr('Dompet Digital', 'E-Wallet'),
+        'credit_card': tr('Kartu Kredit', 'Credit Card'),
       };
 
       final iconsByType = {
@@ -163,533 +176,590 @@ class AccountsScreen extends HookWidget {
         '#795548',
       ];
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: Text(account == null ? 'Tambah Akun Baru' : 'Edit Akun'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // SCOPE SELECTION - MOVED TO TOP FOR VISIBILITY
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.blue.withValues(alpha: 0.14),
-                          Colors.blue.withValues(alpha: 0.14),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.blue.shade300, width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.blue.withValues(alpha: 0.2),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
+      ModalRoute<dynamic>? route;
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (context) {
+            route ??= ModalRoute.of(context);
+            return StatefulBuilder(
+              builder: (context, setState) {
+                final cs = Theme.of(context).colorScheme;
+                final f = context.finance;
+                final validGroupId =
+                    selectedGroupId != null &&
+                        groups.value.any((g) => g.id == selectedGroupId)
+                    ? selectedGroupId
+                    : null;
+                final typeIcons =
+                    iconsByType[selectedType] ?? iconsByType['cash']!;
+                return AlertDialog(
+                  title: Text(
+                    account == null
+                        ? tr('Tambah Akun Baru', 'Add New Account')
+                        : tr('Edit Akun', 'Edit Account'),
+                  ),
+                  content: SingleChildScrollView(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.blue.shade700,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(
-                                Icons.info_outline,
-                                color: Colors.white,
-                                size: 20,
-                              ),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: cs.primary.withValues(alpha: 0.4),
+                              width: 1.5,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Kategori Akun',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Pilih apakah akun ini untuk Pribadi atau Grup',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ChoiceChip(
-                                showCheckmark: false,
-                                label: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    if (selectedScope == 'personal')
-                                      const Padding(
-                                        padding: EdgeInsets.only(right: 4),
-                                        child: Icon(
-                                          Icons.check,
-                                          size: 14,
-                                          color: Colors.green,
-                                        ),
-                                      ),
-                                    const Text('👤 '),
-                                    const Text(
-                                      'Pribadi',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                selected: selectedScope == 'personal',
-                                selectedColor: Colors.green.withValues(
-                                  alpha: 0.14,
-                                ),
-                                backgroundColor: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerLow,
-                                side: BorderSide(
-                                  color: selectedScope == 'personal'
-                                      ? Colors.green
-                                      : Theme.of(
-                                          context,
-                                        ).colorScheme.outlineVariant,
-                                  width: 2,
-                                ),
-                                onSelected: (selected) {
-                                  if (selected) {
-                                    setState(() {
-                                      selectedScope = 'personal';
-                                      selectedGroupId = null;
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ChoiceChip(
-                                showCheckmark: false,
-                                label: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    if (selectedScope == 'group')
-                                      const Padding(
-                                        padding: EdgeInsets.only(right: 4),
-                                        child: Icon(
-                                          Icons.check,
-                                          size: 14,
-                                          color: Colors.purple,
-                                        ),
-                                      ),
-                                    const Text('👥 '),
-                                    const Text(
-                                      'Grup',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                selected: selectedScope == 'group',
-                                selectedColor: Colors.purple.withValues(
-                                  alpha: 0.14,
-                                ),
-                                backgroundColor: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerLow,
-                                side: BorderSide(
-                                  color: selectedScope == 'group'
-                                      ? Colors.purple
-                                      : Theme.of(
-                                          context,
-                                        ).colorScheme.outlineVariant,
-                                  width: 2,
-                                ),
-                                onSelected: (selected) {
-                                  if (selected) {
-                                    setState(() {
-                                      selectedScope = 'group';
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (selectedScope == 'group') ...[
-                          const SizedBox(height: 16),
-                          if (groups.value.isEmpty)
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.orange.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: Colors.orange.shade300,
-                                ),
-                              ),
-                              child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Icon(
-                                    Icons.warning_amber,
-                                    color: Colors.orange.shade700,
-                                    size: 20,
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: cs.primary,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(
+                                      Icons.info_outline,
+                                      color: cs.onPrimary,
+                                      size: 20,
+                                    ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 12),
                                   Expanded(
                                     child: Text(
-                                      'Belum ada grup. Buat grup terlebih dahulu.',
+                                      tr('Kategori Akun', 'Account Space'),
                                       style: TextStyle(
-                                        color: Colors.orange.shade700,
-                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16,
+                                        color: cs.onSurface,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                            )
-                          else
-                            DropdownButtonFormField<String>(
-                              value: selectedGroupId,
-                              decoration: InputDecoration(
-                                labelText: 'Pilih Grup',
-                                border: const OutlineInputBorder(),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 12,
+                              const SizedBox(height: 12),
+                              Text(
+                                tr(
+                                  'Pilih apakah akun ini untuk Pribadi atau Grup',
+                                  'Choose whether this account is Personal or Group',
                                 ),
-                                filled: true,
-                                fillColor: Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerHigh,
-                                prefixIcon: const Icon(Icons.groups),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                              items: groups.value
-                                  .map(
-                                    (g) => DropdownMenuItem(
-                                      value: g.id,
-                                      child: Text(g.name),
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ChoiceChip(
+                                      showCheckmark: false,
+                                      label: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (selectedScope == 'personal')
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: 4,
+                                              ),
+                                              child: Icon(
+                                                Icons.check,
+                                                size: 14,
+                                                color: f.income,
+                                              ),
+                                            ),
+                                          const Text('👤 '),
+                                          Text(
+                                            tr('Pribadi', 'Personal'),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      selected: selectedScope == 'personal',
+                                      selectedColor: f.income.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      backgroundColor: cs.surfaceContainerLow,
+                                      side: BorderSide(
+                                        color: selectedScope == 'personal'
+                                            ? f.income
+                                            : cs.outlineVariant,
+                                        width: 2,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) {
+                                          setState(() {
+                                            selectedScope = 'personal';
+                                            selectedGroupId = null;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: ChoiceChip(
+                                      showCheckmark: false,
+                                      label: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (selectedScope == 'group')
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: 4,
+                                              ),
+                                              child: Icon(
+                                                Icons.check,
+                                                size: 14,
+                                                color: f.saving,
+                                              ),
+                                            ),
+                                          const Text('👥 '),
+                                          Text(
+                                            tr('Grup', 'Group'),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      selected: selectedScope == 'group',
+                                      selectedColor: f.saving.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      backgroundColor: cs.surfaceContainerLow,
+                                      side: BorderSide(
+                                        color: selectedScope == 'group'
+                                            ? f.saving
+                                            : cs.outlineVariant,
+                                        width: 2,
+                                      ),
+                                      onSelected: (selected) {
+                                        if (selected) {
+                                          setState(() {
+                                            selectedScope = 'group';
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (selectedScope == 'group') ...[
+                                const SizedBox(height: 16),
+                                if (groups.value.isEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: f.gold.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: f.gold),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.warning_amber,
+                                          color: f.gold,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            tr(
+                                              'Belum ada grup. Buat grup terlebih dahulu.',
+                                              'No groups yet. Create a group first.',
+                                            ),
+                                            style: TextStyle(
+                                              color: f.gold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   )
-                                  .toList(),
-                              onChanged: (v) =>
-                                  setState(() => selectedGroupId = v),
-                            ),
-                        ],
+                                else
+                                  DropdownButtonFormField<String>(
+                                    initialValue: validGroupId,
+                                    decoration: InputDecoration(
+                                      labelText: tr(
+                                        'Pilih Grup',
+                                        'Select Group',
+                                      ),
+                                      border: const OutlineInputBorder(),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 12,
+                                          ),
+                                      filled: true,
+                                      fillColor: cs.surfaceContainerHigh,
+                                      prefixIcon: const Icon(Icons.groups),
+                                    ),
+                                    items: groups.value
+                                        .map(
+                                          (g) => DropdownMenuItem(
+                                            value: g.id,
+                                            child: Text(g.name),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) =>
+                                        setState(() => selectedGroupId = v),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          tr('Tipe Akun:', 'Account Type:'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: typeOptions.entries.map((entry) {
+                            final isSelected = entry.key == selectedType;
+                            return ChoiceChip(
+                              label: Text(entry.value),
+                              selected: isSelected,
+                              onSelected: (selected) {
+                                if (selected) {
+                                  setState(() {
+                                    selectedType = entry.key;
+                                    if (account == null) {
+                                      selectedIcon =
+                                          iconsByType[entry.key]!.first;
+                                    }
+                                  });
+                                }
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: nameCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Nama Akun', 'Account Name'),
+                            hintText: selectedType == 'bank'
+                                ? tr('mis: BCA, Mandiri', 'e.g. Chase, BCA')
+                                : selectedType == 'ewallet'
+                                ? tr('mis: GoPay, OVO', 'e.g. PayPal, GoPay')
+                                : tr('mis: Kas Kecil', 'e.g. Petty Cash'),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: balanceCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Saldo Awal', 'Initial Balance'),
+                            border: const OutlineInputBorder(),
+                            prefixText: currencyPrefix,
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          tr('Pilih Icon:', 'Choose Icon:'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: typeIcons.map((icon) {
+                            final isSelected = icon == selectedIcon;
+                            return GestureDetector(
+                              onTap: () => setState(() => selectedIcon = icon),
+                              child: Container(
+                                width: 50,
+                                height: 50,
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? cs.primary.withValues(alpha: 0.14)
+                                      : cs.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: isSelected
+                                      ? Border.all(color: cs.primary, width: 2)
+                                      : null,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    icon,
+                                    style: const TextStyle(fontSize: 24),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          tr('Pilih Warna:', 'Choose Color:'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: colors.map((colorHex) {
+                            final color = Color(
+                              int.parse(colorHex.substring(1), radix: 16) +
+                                  0xFF000000,
+                            );
+                            final isSelected = colorHex == selectedColor;
+                            return GestureDetector(
+                              onTap: () =>
+                                  setState(() => selectedColor = colorHex),
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: isSelected
+                                      ? Border.all(
+                                          color: cs.onSurface,
+                                          width: 3,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Tipe Akun:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: typeOptions.entries.map((entry) {
-                      final isSelected = entry.key == selectedType;
-                      return ChoiceChip(
-                        label: Text(entry.value),
-                        selected: isSelected,
-                        onSelected: (selected) {
-                          if (selected) {
-                            setState(() {
-                              selectedType = entry.key;
-                              selectedIcon = iconsByType[entry.key]!.first;
-                            });
-                          }
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Nama Akun',
-                      hintText: selectedType == 'bank'
-                          ? 'mis: BCA, Mandiri'
-                          : selectedType == 'ewallet'
-                          ? 'mis: GoPay, OVO'
-                          : 'mis: Kas Kecil',
-                      border: const OutlineInputBorder(),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(tr('Batal', 'Cancel')),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: balanceCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Saldo Awal',
-                      border: OutlineInputBorder(),
-                      prefixText: 'Rp ',
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(tr('Simpan', 'Save')),
                     ),
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Pilih Icon:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: iconsByType[selectedType]!.map((icon) {
-                      final isSelected = icon == selectedIcon;
-                      return GestureDetector(
-                        onTap: () => setState(() => selectedIcon = icon),
-                        child: Container(
-                          width: 50,
-                          height: 50,
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? Colors.blue.withValues(alpha: 0.14)
-                                : Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(8),
-                            border: isSelected
-                                ? Border.all(color: Colors.blue, width: 2)
-                                : null,
-                          ),
-                          child: Center(
-                            child: Text(
-                              icon,
-                              style: const TextStyle(fontSize: 24),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Pilih Warna:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: colors.map((colorHex) {
-                      final color = Color(
-                        int.parse(colorHex.substring(1), radix: 16) +
-                            0xFF000000,
-                      );
-                      final isSelected = colorHex == selectedColor;
-                      return GestureDetector(
-                        onTap: () => setState(() => selectedColor = colorHex),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                            border: isSelected
-                                ? Border.all(color: Colors.black, width: 3)
-                                : null,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Simpan'),
-              ),
-            ],
-          ),
-        ),
-      );
+                  ],
+                );
+              },
+            );
+          },
+        );
 
-      if (result == true) {
-        final name = nameCtrl.text.trim();
-        final balance =
-            double.tryParse(balanceCtrl.text.replaceAll(',', '')) ?? 0;
+        if (result == true && context.mounted) {
+          final name = nameCtrl.text.trim();
+          final balance = parseFlexibleAmount(balanceCtrl.text) ?? 0;
 
-        if (name.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Nama akun harus diisi!')),
+          if (name.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Nama akun harus diisi!', 'Account name is required!'),
+                ),
+              ),
+            );
+            return;
+          }
+          if (selectedScope == 'group' && selectedGroupId == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Pilih grup untuk akun kategori grup!',
+                    'Choose a group for group accounts!',
+                  ),
+                ),
+              ),
+            );
+            return;
+          }
+
+          final newAccount = Account(
+            id: account?.id ?? uuid.v4(),
+            name: name,
+            type: selectedType,
+            icon: selectedIcon,
+            balance: balance,
+            openingBalance: account == null
+                ? balance
+                : account.openingBalance + (balance - account.balance),
+            color: selectedColor,
+            createdAt: account?.createdAt ?? DateTime.now(),
+            scope: selectedScope == 'group' ? 'group' : 'personal',
+            groupId: selectedScope == 'group' ? selectedGroupId : null,
           );
-          return;
-        }
-        if (selectedScope == 'group' && selectedGroupId == null) {
+
+          if (account == null) {
+            await DBService.instance.insertAccount(newAccount);
+          } else {
+            await DBService.instance.updateAccount(newAccount);
+          }
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'accounts',
+            id: newAccount.id,
+          );
+
+          await loadAccounts();
+          if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Pilih grup untuk akun kategori grup!'),
+            SnackBar(
+              content: Text(
+                account == null
+                    ? tr('Akun berhasil dibuat!', 'Account created!')
+                    : tr('Akun berhasil diupdate!', 'Account updated!'),
+              ),
             ),
           );
-          return;
         }
-
-        final newAccount = Account(
-          id: account?.id ?? uuid.v4(),
-          name: name,
-          type: selectedType,
-          icon: selectedIcon,
-          balance: balance,
-          // New account: what you type is its starting balance. Editing: the
-          // change moves the starting balance too, so it survives recalculation.
-          openingBalance: account == null
-              ? balance
-              : account.openingBalance + (balance - account.balance),
-          color: selectedColor,
-          createdAt: account?.createdAt ?? DateTime.now(),
-          scope: selectedScope == 'group' ? 'group' : 'personal',
-          groupId: selectedScope == 'group' ? selectedGroupId : null,
-        );
-
-        if (account == null) {
-          await DBService.instance.insertAccount(newAccount);
-        } else {
-          await DBService.instance.updateAccount(newAccount);
-        }
-        RealtimeSyncService.instance.notifyLocalChange(
-          table: 'accounts',
-          id: newAccount.id,
-        );
-
-        await loadAccounts();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              account == null
-                  ? 'Akun berhasil dibuat!'
-                  : 'Akun berhasil diupdate!',
-            ),
-          ),
-        );
+      } finally {
+        disposeAfterRoute(route, [nameCtrl, balanceCtrl]);
       }
     }
 
     Future<void> _adjustBalance(Account account) async {
       final amountCtrl = TextEditingController();
       String adjustType = 'add';
+      final currencyPrefix = CurrencyService.instance.spec.value.symbol;
+      ModalRoute<dynamic>? route;
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: Text('Sesuaikan Saldo ${account.name}'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Saldo saat ini: Rp ${nf.format(account.balance)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (context) {
+            route ??= ModalRoute.of(context);
+            return StatefulBuilder(
+              builder: (context, setState) => AlertDialog(
+                title: Text(
+                  tr(
+                    'Sesuaikan Saldo ${account.name}',
+                    'Adjust Balance: ${account.name}',
+                  ),
                 ),
-                const SizedBox(height: 16),
-                Row(
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('Tambah'),
-                        selected: adjustType == 'add',
-                        onSelected: (selected) {
-                          if (selected) setState(() => adjustType = 'add');
-                        },
+                    Text(
+                      tr(
+                        'Saldo saat ini: ${formatCurrency(account.balance)}',
+                        'Current balance: ${formatCurrency(account.balance)}',
                       ),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Text('Kurangi'),
-                        selected: adjustType == 'subtract',
-                        onSelected: (selected) {
-                          if (selected) setState(() => adjustType = 'subtract');
-                        },
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Text(tr('Tambah', 'Add')),
+                            selected: adjustType == 'add',
+                            onSelected: (selected) {
+                              if (selected) setState(() => adjustType = 'add');
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Text(tr('Kurangi', 'Subtract')),
+                            selected: adjustType == 'subtract',
+                            onSelected: (selected) {
+                              if (selected) {
+                                setState(() => adjustType = 'subtract');
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: amountCtrl,
+                      decoration: InputDecoration(
+                        labelText: tr('Jumlah', 'Amount'),
+                        border: const OutlineInputBorder(),
+                        prefixText: currencyPrefix,
                       ),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      autofocus: true,
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: amountCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Jumlah',
-                    border: OutlineInputBorder(),
-                    prefixText: 'Rp ',
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(tr('Batal', 'Cancel')),
                   ),
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(tr('Simpan', 'Save')),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+
+        if (result == true && context.mounted) {
+          final amount = parseFlexibleAmount(amountCtrl.text) ?? 0;
+          if (amount <= 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Jumlah harus lebih dari 0!',
+                    'Amount must be greater than 0!',
+                  ),
                 ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Batal'),
               ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Simpan'),
-              ),
-            ],
-          ),
-        ),
-      );
+            );
+            return;
+          }
 
-      if (result == true) {
-        final amount =
-            double.tryParse(amountCtrl.text.replaceAll(',', '')) ?? 0;
-        if (amount <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Jumlah harus lebih dari 0!')),
+          final newBalance = adjustType == 'add'
+              ? account.balance + amount
+              : account.balance - amount;
+
+          await DBService.instance.adjustAccountBalance(
+            account.id,
+            newBalance - account.balance,
           );
-          return;
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'accounts',
+            id: account.id,
+          );
+          await loadAccounts();
+
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr('Saldo berhasil disesuaikan!', 'Balance adjusted!'),
+              ),
+            ),
+          );
         }
-
-        final newBalance = adjustType == 'add'
-            ? account.balance + amount
-            : account.balance - amount;
-
-        await DBService.instance.adjustAccountBalance(
-          account.id,
-          newBalance - account.balance,
-        );
-        RealtimeSyncService.instance.notifyLocalChange(
-          table: 'accounts',
-          id: account.id,
-        );
-        await loadAccounts();
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Saldo berhasil disesuaikan!')),
-        );
+      } finally {
+        disposeAfterRoute(route, [amountCtrl]);
       }
     }
 
@@ -697,24 +767,29 @@ class AccountsScreen extends HookWidget {
       final confirm = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Hapus Akun'),
+          title: Text(tr('Hapus Akun', 'Delete Account')),
           content: Text(
-            'Yakin ingin menghapus akun "${account.name}"?\n\n'
-            'Transaksi yang terkait dengan akun ini tidak akan dihapus, '
-            'tetapi sumber dananya akan dikosongkan.',
+            tr(
+              'Yakin ingin menghapus akun "${account.name}"?\n\n'
+                  'Transaksi yang terkait dengan akun ini tidak akan dihapus, '
+                  'tetapi sumber dananya akan dikosongkan.',
+              'Are you sure you want to delete "${account.name}"?\n\n'
+                  'Transactions linked to this account will not be deleted, '
+                  'but their account link will be cleared.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
+              child: Text(tr('Batal', 'Cancel')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Hapus'),
+              child: Text(tr('Hapus', 'Delete')),
             ),
           ],
         ),
@@ -729,7 +804,14 @@ class AccountsScreen extends HookWidget {
         await loadAccounts();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Akun "${account.name}" berhasil dihapus')),
+            SnackBar(
+              content: Text(
+                tr(
+                  'Akun "${account.name}" berhasil dihapus',
+                  'Account "${account.name}" deleted',
+                ),
+              ),
+            ),
           );
         }
       }
@@ -738,12 +820,18 @@ class AccountsScreen extends HookWidget {
     Future<void> _resetCurrentWallet() async {
       final isPersonal = filterScope.value == 'personal';
       final activeGroupId = selectedFilterGroupId.value;
-      final walletLabel = isPersonal ? 'Pribadi' : 'Grup ini';
+      final walletLabel = isPersonal
+          ? tr('Pribadi', 'Personal')
+          : tr('Grup ini', 'This group');
 
       if (!isPersonal && (activeGroupId == null || activeGroupId.isEmpty)) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pilih grup terlebih dahulu')),
+          SnackBar(
+            content: Text(
+              tr('Pilih grup terlebih dahulu', 'Please select a group first'),
+            ),
+          ),
         );
         return;
       }
@@ -765,22 +853,27 @@ class AccountsScreen extends HookWidget {
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Reset Dompet $walletLabel'),
+          title: Text(
+            tr('Reset Dompet $walletLabel', 'Reset $walletLabel Wallet'),
+          ),
           content: Text(
-            'Ini akan mereset saldo akun menjadi 0 dan menandai transaksi lama sebagai terhapus untuk dompet $walletLabel.\n\nLanjutkan?',
+            tr(
+              'Ini akan mereset saldo akun menjadi 0 dan menandai transaksi lama sebagai terhapus untuk dompet $walletLabel.\n\nLanjutkan?',
+              'This resets account balances to 0 and marks past transactions as deleted for $walletLabel.\n\nContinue?',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Batal'),
+              child: Text(tr('Batal', 'Cancel')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Reset'),
+              child: Text(tr('Reset', 'Reset')),
             ),
           ],
         ),
@@ -821,7 +914,14 @@ class AccountsScreen extends HookWidget {
 
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reset dompet $walletLabel berhasil')),
+          SnackBar(
+            content: Text(
+              tr(
+                'Reset dompet $walletLabel berhasil',
+                '$walletLabel wallet reset successfully',
+              ),
+            ),
+          ),
         );
       } on GroupResetForbidden catch (e) {
         if (!context.mounted) return;
@@ -830,13 +930,19 @@ class AccountsScreen extends HookWidget {
         ).showSnackBar(SnackBar(content: Text(e.toString())));
       } catch (e) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal reset dompet: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr('Gagal reset dompet: $e', 'Failed to reset wallet: $e'),
+            ),
+          ),
+        );
       }
     }
 
     void _showAccountOptions(Account account) {
+      final cs = Theme.of(context).colorScheme;
+      final f = context.finance;
       showModalBottomSheet(
         context: context,
         shape: const RoundedRectangleBorder(
@@ -851,7 +957,7 @@ class AccountsScreen extends HookWidget {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+                  color: cs.outlineVariant,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -866,28 +972,30 @@ class AccountsScreen extends HookWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.edit, color: Colors.blue),
-                title: const Text('Edit Akun'),
+                leading: Icon(Icons.edit, color: cs.primary),
+                title: Text(tr('Edit Akun', 'Edit Account')),
                 onTap: () {
                   Navigator.pop(context);
                   _showAccountEditor(account: account);
                 },
               ),
               ListTile(
-                leading: const Icon(
-                  Icons.account_balance_wallet,
-                  color: Colors.orange,
-                ),
-                title: const Text('Sesuaikan Saldo'),
+                leading: Icon(Icons.account_balance_wallet, color: f.gold),
+                title: Text(tr('Sesuaikan Saldo', 'Adjust Balance')),
                 onTap: () {
                   Navigator.pop(context);
                   _adjustBalance(account);
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text('Hapus Akun'),
-                subtitle: const Text('Akun akan dihapus permanen'),
+                leading: Icon(Icons.delete, color: cs.error),
+                title: Text(tr('Hapus Akun', 'Delete Account')),
+                subtitle: Text(
+                  tr(
+                    'Akun akan dihapus permanen',
+                    'Account will be permanently deleted',
+                  ),
+                ),
                 onTap: () {
                   Navigator.pop(context);
                   _deleteAccount(account);
@@ -925,17 +1033,24 @@ class AccountsScreen extends HookWidget {
         accountsShowcaseContext.value = showcaseContext;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Akun & Sumber Dana'),
+            title: Text(tr('Akun & Sumber Dana', 'Accounts & Wallets')),
             actions: [
               HintIcon(
-                title: 'Tentang Akun & Sumber Dana',
-                message:
-                    'Kelola berbagai akun keuangan Anda seperti rekening bank, kas tunai, '
-                    'dompet digital, dan kartu kredit. Setiap akun memiliki saldo yang ter-track otomatis. '
-                    'Anda bisa customize icon dan warna untuk setiap akun agar mudah dikenali.',
+                title: tr(
+                  'Tentang Akun & Sumber Dana',
+                  'About Accounts & Wallets',
+                ),
+                message: tr(
+                  'Kelola berbagai akun keuangan Anda seperti rekening bank, kas tunai, '
+                      'dompet digital, dan kartu kredit. Setiap akun memiliki saldo yang ter-track otomatis. '
+                      'Anda bisa customize icon dan warna untuk setiap akun agar mudah dikenali.',
+                  'Manage your bank accounts, cash, e-wallets, and credit cards. '
+                      'Each account tracks its balance automatically. '
+                      'Customize icons and colors so they are easy to spot.',
+                ),
               ),
               IconButton(
-                tooltip: 'Reset dompet aktif',
+                tooltip: tr('Reset dompet aktif', 'Reset active wallet'),
                 icon: const Icon(Icons.delete_sweep_outlined),
                 onPressed: _resetCurrentWallet,
               ),
@@ -961,22 +1076,26 @@ class AccountsScreen extends HookWidget {
                   children: [
                     Showcase(
                       key: filterShowcaseKey,
-                      title: 'Filter Dompet Akun',
-                      description:
-                          'Pilih Pribadi atau grup untuk melihat akun sesuai konteks dompet aktif.',
+                      title: tr('Filter Dompet Akun', 'Account Space Filter'),
+                      description: tr(
+                        'Pilih Pribadi atau grup untuk melihat akun sesuai konteks dompet aktif.',
+                        'Choose Personal or a group to view matching accounts.',
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                        child: const SpaceSwitcher(
-                          label: 'Akun di',
+                        child: SpaceSwitcher(
+                          label: tr('Akun di', 'Accounts in'),
                           showWhenAlone: true,
                         ),
                       ),
                     ),
                     Showcase(
                       key: totalShowcaseKey,
-                      title: 'Total Saldo',
-                      description:
-                          'Ringkasan total saldo semua akun pada filter yang sedang dipilih.',
+                      title: tr('Total Saldo', 'Total Balance'),
+                      description: tr(
+                        'Ringkasan total saldo semua akun pada filter yang sedang dipilih.',
+                        'Summary balance of all accounts in the active space.',
+                      ),
                       child: _TotalBalanceCard(
                         total: totalBalance,
                         count: filteredAccounts.length,
@@ -985,18 +1104,28 @@ class AccountsScreen extends HookWidget {
                     Expanded(
                       child: Showcase(
                         key: listShowcaseKey,
-                        title: 'Daftar Akun',
-                        description:
-                            'Ketuk akun untuk edit cepat. Tekan lama untuk opsi lanjutan seperti sesuaikan saldo atau hapus akun.',
+                        title: tr('Daftar Akun', 'Account List'),
+                        description: tr(
+                          'Ketuk akun untuk edit cepat. Tekan lama untuk opsi lanjutan seperti sesuaikan saldo atau hapus akun.',
+                          'Tap an account to edit, or long press to adjust balance or delete.',
+                        ),
                         child: filteredAccounts.isEmpty
                             ? EmptyState(
                                 icon: Icons.account_balance_wallet_outlined,
                                 title: filterScope.value == 'personal'
-                                    ? 'Belum ada akun personal'
-                                    : 'Belum ada akun untuk grup ini',
-                                message:
-                                    'Tambahkan rekening, e-wallet, atau kas agar saldo tercatat per sumber dana.',
-                                actionLabel: 'Tambah akun',
+                                    ? tr(
+                                        'Belum ada akun personal',
+                                        'No personal accounts yet',
+                                      )
+                                    : tr(
+                                        'Belum ada akun untuk grup ini',
+                                        'No accounts in this group yet',
+                                      ),
+                                message: tr(
+                                  'Tambahkan rekening, e-wallet, atau kas agar saldo tercatat per sumber dana.',
+                                  'Add a bank account, e-wallet, or cash wallet to track balances per source.',
+                                ),
+                                actionLabel: tr('Tambah akun', 'Add account'),
                                 onAction: () => _showAccountEditor(),
                               )
                             : RefreshIndicator(
@@ -1028,8 +1157,8 @@ class AccountsScreen extends HookWidget {
                                                     )
                                                     .firstOrNull
                                                     ?.name ??
-                                                'Grup')
-                                          : 'Pribadi',
+                                                tr('Grup', 'Group'))
+                                          : tr('Pribadi', 'Personal'),
                                       isVirtual: isVirtual,
                                       onTap: isVirtual
                                           ? null
@@ -1049,13 +1178,15 @@ class AccountsScreen extends HookWidget {
                 ),
           floatingActionButton: Showcase(
             key: addShowcaseKey,
-            title: 'Tambah Akun',
-            description:
-                'Buat akun baru, atur scope personal/grup, tipe akun, icon, dan saldo awal.',
+            title: tr('Tambah Akun', 'Add Account'),
+            description: tr(
+              'Buat akun baru, atur scope personal/grup, tipe akun, icon, dan saldo awal.',
+              'Create a new account with space, type, icon, and starting balance.',
+            ),
             child: FloatingActionButton.extended(
               onPressed: () => _showAccountEditor(),
               icon: const Icon(Icons.add),
-              label: const Text('Tambah Akun'),
+              label: Text(tr('Tambah Akun', 'Add Account')),
             ),
           ),
         );
@@ -1074,15 +1205,15 @@ Color _parseAccountColor(String? hex, Color fallback) {
 String _accountTypeLabel(String? type) {
   switch (type) {
     case 'virtual':
-      return 'Akun virtual';
+      return tr('Akun virtual', 'Virtual account');
     case 'bank':
       return 'Bank';
     case 'ewallet':
       return 'E-Wallet';
     case 'credit_card':
-      return 'Kartu kredit';
+      return tr('Kartu kredit', 'Credit card');
     default:
-      return 'Tunai';
+      return tr('Tunai', 'Cash');
   }
 }
 
@@ -1111,7 +1242,7 @@ class _TotalBalanceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Total saldo',
+            tr('Total saldo', 'Total balance'),
             style: tt.labelLarge?.copyWith(color: on.withValues(alpha: 0.8)),
           ),
           const SizedBox(height: 4),
@@ -1128,7 +1259,7 @@ class _TotalBalanceCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            '$count akun',
+            tr('$count akun', '$count accounts'),
             style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.75)),
           ),
         ],
@@ -1189,7 +1320,10 @@ class _AccountRow extends StatelessWidget {
                 ),
                 Text(
                   isVirtual
-                      ? 'Saldo dari transaksi tanpa sumber dana'
+                      ? tr(
+                          'Saldo dari transaksi tanpa sumber dana',
+                          'Balance from transactions without an account',
+                        )
                       : '${_accountTypeLabel(account.type)} · $groupName',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

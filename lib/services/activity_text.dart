@@ -1,4 +1,5 @@
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 /// Notification text for group activity. Rows are in Supabase (snake_case)
 /// shape. Each function returns null when nothing should be shown.
@@ -16,15 +17,21 @@ String? transactionActivityBody(String who, Map<String, dynamic> row) {
 
   final isIncome = row['is_income'] == true;
   final label = switch (type) {
-    'saving' => 'tabungan',
-    'saving_out' => 'tarik tabungan',
-    'investment' => 'investasi',
-    'investment_out' => 'jual investasi',
-    _ => isIncome ? 'pemasukan' : 'pengeluaran',
+    'saving' => tr('tabungan', 'savings'),
+    'saving_out' => tr('tarik tabungan', 'savings withdrawal'),
+    'investment' => tr('investasi', 'investment'),
+    'investment_out' => tr('jual investasi', 'investment sale'),
+    _ => isIncome ? tr('pemasukan', 'income') : tr('pengeluaran', 'expense'),
   };
   final category = row['category']?.toString().trim() ?? '';
-  return '$who mencatat $label ${formatRupiah(amount)}'
-      '${category.isEmpty ? '' : ' · $category'}';
+  final amountStr = formatCurrency(
+    amount,
+    currencyCode: row['currency']?.toString(),
+  );
+  return tr(
+    '$who mencatat $label $amountStr${category.isEmpty ? '' : ' · $category'}',
+    '$who recorded $label $amountStr${category.isEmpty ? '' : ' · $category'}',
+  );
 }
 
 /// "Budi: makan di warung enak banget" (system/bot replies are skipped).
@@ -42,13 +49,21 @@ String? goldActivityBody(String who, Map<String, dynamic> row) {
   final grams = (row['grams'] as num?)?.toDouble();
   if (grams == null || grams <= 0) return null;
 
-  final action = row['tx_type'] == 'sell' ? 'menjual' : 'membeli';
-  final g = grams
+  final isSell = row['tx_type'] == 'sell';
+  final action = isSell ? tr('menjual', 'sold') : tr('membeli', 'bought');
+  final rawG = grams
       .toStringAsFixed(3)
       .replaceFirst(RegExp(r'0+$'), '')
-      .replaceFirst(RegExp(r'\.$'), '')
-      .replaceFirst('.', ',');
+      .replaceFirst(RegExp(r'\.$'), '');
+  final g = LocaleService.instance.isIndonesian
+      ? rawG.replaceFirst('.', ',')
+      : rawG;
   final total = (row['total_value'] as num?)?.toDouble();
-  return '$who $action emas $g gram'
-      '${total == null || total <= 0 ? '' : ' · ${formatRupiah(total)}'}';
+  final totalPart = total == null || total <= 0
+      ? ''
+      : ' · ${formatRupiah(total)}';
+  return tr(
+    '$who $action emas $g gram$totalPart',
+    '$who $action ${g}g of gold$totalPart',
+  );
 }

@@ -4,10 +4,13 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/invite_link.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 
@@ -37,6 +40,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   Future<void> _loadGroup() async {
     final groups = await DBService.instance.getGroups();
+    if (!mounted) return;
     final group = groups.where((g) => g.id == widget.groupId).toList();
     if (group.isNotEmpty) {
       setState(() {
@@ -46,13 +50,21 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   Future<void> _loadMembers() async {
-    setState(() => _loading = true);
+    if (mounted) setState(() => _loading = true);
     final members = await GroupService.instance.getMembers(widget.groupId);
+    if (!mounted) return;
     setState(() {
       _members = members;
       _loading = false;
     });
   }
+
+  GroupMember? get _currentMember =>
+      _members.where((m) => m.userId == widget.currentUserId).firstOrNull;
+
+  bool get _isOwner => _currentMember?.role == 'owner';
+  bool get _isOwnerOrAdmin =>
+      _currentMember?.role == 'owner' || _currentMember?.role == 'admin';
 
   String _displayName(GroupMember m) {
     final fullName = m.fullName?.trim();
@@ -87,16 +99,21 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Hapus member'),
-        content: Text('Hapus ${_displayName(m)} dari grup?'),
+        title: Text(tr('Hapus member', 'Remove member')),
+        content: Text(
+          tr(
+            'Hapus ${_displayName(m)} dari grup?',
+            'Remove ${_displayName(m)} from this group?',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Hapus'),
+            child: Text(tr('Hapus', 'Remove')),
           ),
         ],
       ),
@@ -116,7 +133,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       await Clipboard.setData(ClipboardData(text: invite.token));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Undangan dibuat. Pilih cara mengirim.')),
+        SnackBar(
+          content: Text(
+            tr(
+              'Undangan dibuat. Pilih cara mengirim.',
+              'Invite created. Choose how to share.',
+            ),
+          ),
+        ),
       );
       await _shareInvite(invite.token);
     } catch (e) {
@@ -124,7 +148,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Undangan belum bisa dibuat. Cek internet lalu coba lagi.\n$e',
+            tr(
+              'Undangan belum bisa dibuat. Cek internet lalu coba lagi.\n$e',
+              'Could not create invite. Check your connection and try again.\n$e',
+            ),
           ),
         ),
       );
@@ -135,65 +162,107 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   Future<void> _shareInvite(String token) async {
     try {
       await SharePlus.instance.share(
-        ShareParams(text: inviteMessage(token), subject: 'Undangan grup'),
+        ShareParams(
+          text: inviteMessage(token, groupName: _groupName),
+          subject: tr('Undangan grup', 'Group invite'),
+        ),
       );
     } catch (_) {
-      await Clipboard.setData(ClipboardData(text: inviteMessage(token)));
+      await Clipboard.setData(
+        ClipboardData(text: inviteMessage(token, groupName: _groupName)),
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pesan undangan disalin ke clipboard')),
+        SnackBar(
+          content: Text(
+            tr(
+              'Pesan undangan disalin ke clipboard',
+              'Invite message copied to clipboard',
+            ),
+          ),
+        ),
       );
     }
   }
 
   Future<void> _inviteByEmail() async {
     final emailCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Undang Pengguna dengan Email'),
-        content: TextField(
-          controller: emailCtrl,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            labelText: 'Email pengguna',
-            hintText: 'nama@email.com',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Kirim'),
-          ),
-        ],
-      ),
-    );
-
-    if (ok == true) {
-      final email = emailCtrl.text.trim();
-      try {
-        await GroupService.instance.inviteByEmail(
-          widget.groupId,
-          widget.currentUserId,
-          email,
-          groupName: _groupName,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Undangan berhasil dikirim')),
+    ModalRoute<dynamic>? route;
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          route ??= ModalRoute.of(ctx);
+          return AlertDialog(
+            title: Text(
+              tr('Undang Pengguna dengan Email', 'Invite User by Email'),
+            ),
+            content: TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: tr('Email pengguna', 'User email'),
+                hintText: 'name@email.com',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('Batal', 'Cancel')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('Kirim', 'Send')),
+              ),
+            ],
           );
+        },
+      );
+
+      if (ok == true) {
+        final email = emailCtrl.text.trim();
+        if (!isValidEmail(email)) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Format email tidak valid', 'Invalid email address'),
+                ),
+              ),
+            );
+          }
+          return;
         }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('Gagal mengundang: $e')));
+        try {
+          await GroupService.instance.inviteByEmail(
+            widget.groupId,
+            widget.currentUserId,
+            email,
+            groupName: _groupName,
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Undangan berhasil dikirim', 'Invitation sent'),
+                ),
+              ),
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Gagal mengundang: $e', 'Failed to send invite: $e'),
+                ),
+              ),
+            );
+          }
         }
       }
+    } finally {
+      disposeAfterRoute(route, [emailCtrl]);
     }
   }
 
@@ -202,7 +271,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('QR Code Invite'),
+        title: Text(tr('QR Code Undangan', 'Invite QR Code')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -218,7 +287,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             Text('Token: $token', style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
             Text(
-              'Scan QR code ini untuk bergabung',
+              tr(
+                'Scan QR code ini untuk bergabung',
+                'Scan this QR code to join',
+              ),
               style: TextStyle(
                 fontSize: 10,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -230,15 +302,23 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           TextButton(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: deep));
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Link disalin ke clipboard')),
+                SnackBar(
+                  content: Text(
+                    tr(
+                      'Link disalin ke clipboard',
+                      'Invite link copied to clipboard',
+                    ),
+                  ),
+                ),
               );
             },
-            child: const Text('Copy Link'),
+            child: Text(tr('Salin Link', 'Copy Link')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
+            child: Text(tr('Tutup', 'Close')),
           ),
         ],
       ),
@@ -247,18 +327,28 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   Future<void> _showInvites() async {
     final invites = await DBService.instance.getInvitesForGroup(widget.groupId);
+    if (!mounted) return;
     await showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(title: Text('Invites untuk grup')),
+            ListTile(
+              title: Text(tr('Undangan untuk grup', 'Group invitations')),
+            ),
+            if (invites.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  tr('Belum ada undangan aktif', 'No active invites'),
+                ),
+              ),
             ...invites.map(
               (i) => ListTile(
                 title: Text(i.token),
                 subtitle: Text(
-                  'Dibuat oleh: ${i.createdBy} • Exp: ${i.expiresAt ?? '-'}',
+                  '${tr('Dibuat oleh', 'Created by')}: ${i.createdBy} • Exp: ${i.expiresAt ?? '-'}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -273,8 +363,13 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       icon: const Icon(Icons.copy),
                       onPressed: () async {
                         await Clipboard.setData(ClipboardData(text: i.token));
+                        if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Token disalin')),
+                          SnackBar(
+                            content: Text(
+                              tr('Token disalin', 'Invite code copied'),
+                            ),
+                          ),
                         );
                       },
                     ),
@@ -285,33 +380,45 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       },
                     ),
                     IconButton(
-                      icon: Icon(Icons.delete_forever),
+                      icon: const Icon(Icons.delete_forever),
                       onPressed: () async {
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (d) => AlertDialog(
-                            title: const Text('Revoke Invite'),
-                            content: const Text('Batalkan invite ini?'),
+                            title: Text(
+                              tr('Batalkan Undangan', 'Revoke Invite'),
+                            ),
+                            content: Text(
+                              tr(
+                                'Batalkan undangan ini?',
+                                'Revoke this invite?',
+                              ),
+                            ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(d, false),
-                                child: const Text('Batal'),
+                                child: Text(tr('Batal', 'Cancel')),
                               ),
                               TextButton(
                                 onPressed: () => Navigator.pop(d, true),
-                                child: const Text('Revoke'),
+                                child: Text(tr('Batalkan', 'Revoke')),
                               ),
                             ],
                           ),
                         );
                         if (ok == true) {
                           await GroupService.instance.revokeInvite(i.id);
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Invite dicabut')),
+                            SnackBar(
+                              content: Text(
+                                tr('Undangan dicabut', 'Invite revoked'),
+                              ),
+                            ),
                           );
                           await _loadMembers();
-                          Navigator.of(ctx).pop();
-                          await _showInvites();
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) await _showInvites();
                         }
                       },
                     ),
@@ -327,24 +434,17 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   Future<void> _deleteGroup() async {
-    print('🔍 Delete group check:');
-    print('   Current user ID: ${widget.currentUserId}');
-    print('   Members loaded: ${_members.length}');
-    for (final m in _members) {
-      print(
-        '   - Member: userId=${m.userId}, role=${m.role}, email=${m.email}',
-      );
-    }
-
-    final isOwner = _members.any(
-      (m) => m.userId == widget.currentUserId && m.role == 'owner',
-    );
-    print('   Is owner? $isOwner');
-
-    if (!isOwner) {
+    if (!_isOwner) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Hanya owner yang bisa menghapus grup')),
+          SnackBar(
+            content: Text(
+              tr(
+                'Hanya owner yang bisa menghapus grup',
+                'Only the group owner can delete the group',
+              ),
+            ),
+          ),
         );
       }
       return;
@@ -353,16 +453,21 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Grup'),
-        content: const Text('Semua data grup akan dihapus. Lanjutkan?'),
+        title: Text(tr('Hapus Grup', 'Delete Group')),
+        content: Text(
+          tr(
+            'Semua data grup akan dihapus. Lanjutkan?',
+            'All group data will be deleted. Continue?',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
+            child: Text(tr('Hapus', 'Delete')),
           ),
         ],
       ),
@@ -370,6 +475,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
     if (ok == true) {
       await DBService.instance.deleteGroup(widget.groupId);
+      if (ActiveSpace.instance.groupId.value == widget.groupId) {
+        await ActiveSpace.instance.select(null);
+      }
       RealtimeSyncService.instance.notifyLocalChange(
         table: 'groups',
         id: widget.groupId,
@@ -386,78 +494,93 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final f = context.finance;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Pengaturan Grup'),
+        title: Text(tr('Pengaturan Grup', 'Group Settings')),
         elevation: 0,
         actions: [
           HintIcon(
-            title: 'Panduan Pengaturan Grup',
-            message:
-                'Di sini Anda bisa:\n\n'
-                '• Melihat daftar anggota grup dan perannya\n'
-                '• Mengundang anggota baru via email atau token\n'
-                '• Promosikan anggota menjadi admin\n'
-                '• Transfer ownership ke anggota lain\n'
-                '• Keluar dari grup atau hapus grup\n\n'
-                'Catatan: Hanya owner yang bisa menghapus grup.',
+            title: tr('Panduan Pengaturan Grup', 'Group Settings Guide'),
+            message: tr(
+              'Di sini Anda bisa:\n\n'
+                  '• Melihat daftar anggota grup dan perannya\n'
+                  '• Mengundang anggota baru via email atau token\n'
+                  '• Promosikan anggota menjadi admin\n'
+                  '• Transfer ownership ke anggota lain\n'
+                  '• Keluar dari grup atau hapus grup\n\n'
+                  'Catatan: Hanya owner yang bisa menghapus grup.',
+              'Here you can:\n\n'
+                  '• View group members and their roles\n'
+                  '• Invite new members by email or code\n'
+                  '• Promote members to admin\n'
+                  '• Transfer ownership to another member\n'
+                  '• Leave or delete the group\n\n'
+                  'Note: Only the owner can delete a group.',
+            ),
             icon: Icons.help_outline,
           ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'invite') _createInvite();
-              if (value == 'invite_email') _inviteByEmail();
-              if (value == 'list') _showInvites();
-              if (value == 'delete') _deleteGroup();
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'invite',
-                child: Row(
-                  children: [
-                    Icon(Icons.person_add, size: 20),
-                    SizedBox(width: 12),
-                    Text('Buat Invite'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'invite_email',
-                child: Row(
-                  children: [
-                    Icon(Icons.email, size: 20),
-                    SizedBox(width: 12),
-                    Text('Undang via Email'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'list',
-                child: Row(
-                  children: [
-                    Icon(Icons.list, size: 20),
-                    SizedBox(width: 12),
-                    Text('Daftar Invite'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    Icon(Icons.delete_forever, size: 20, color: Colors.red),
-                    SizedBox(width: 12),
-                    Text('Hapus Grup'),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          if (_isOwnerOrAdmin || _isOwner)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert),
+              onSelected: (value) {
+                if (value == 'invite') _createInvite();
+                if (value == 'invite_email') _inviteByEmail();
+                if (value == 'list') _showInvites();
+                if (value == 'delete') _deleteGroup();
+              },
+              itemBuilder: (context) => [
+                if (_isOwnerOrAdmin)
+                  PopupMenuItem(
+                    value: 'invite',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.person_add, size: 20),
+                        const SizedBox(width: 12),
+                        Text(tr('Buat Invite', 'Create Invite')),
+                      ],
+                    ),
+                  ),
+                if (_isOwnerOrAdmin)
+                  PopupMenuItem(
+                    value: 'invite_email',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.email, size: 20),
+                        const SizedBox(width: 12),
+                        Text(tr('Undang via Email', 'Invite via Email')),
+                      ],
+                    ),
+                  ),
+                if (_isOwnerOrAdmin)
+                  PopupMenuItem(
+                    value: 'list',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.list, size: 20),
+                        const SizedBox(width: 12),
+                        Text(tr('Daftar Invite', 'Invite List')),
+                      ],
+                    ),
+                  ),
+                if (_isOwner)
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_forever, size: 20, color: cs.error),
+                        const SizedBox(width: 12),
+                        Text(tr('Hapus Grup', 'Delete Group')),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
       body: Column(
@@ -468,44 +591,44 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              color: cs.surfaceContainerLow,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               children: [
-                IconBadge(
-                  Icons.groups_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 48,
-                ),
+                IconBadge(Icons.groups_outlined, color: cs.primary, size: 48),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Anggota grup',
+                        tr('Anggota grup', 'Group members'),
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        '${_members.length} anggota',
+                        tr(
+                          '${_members.length} anggota',
+                          '${_members.length} members',
+                        ),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _createInvite,
-                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('Undang'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                if (_isOwnerOrAdmin)
+                  FilledButton.tonalIcon(
+                    onPressed: _createInvite,
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: Text(tr('Undang', 'Invite')),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -528,12 +651,18 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                     onRefresh: _loadMembers,
                     child: _members.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 40),
+                            children: [
+                              const SizedBox(height: 40),
                               EmptyState(
                                 icon: Icons.people_outline,
-                                title: 'Belum ada anggota',
-                                message: 'Undang anggota untuk bergabung.',
+                                title: tr(
+                                  'Belum ada anggota',
+                                  'No members yet',
+                                ),
+                                message: tr(
+                                  'Undang anggota untuk bergabung.',
+                                  'Invite members to join.',
+                                ),
                               ),
                             ],
                           )
@@ -544,12 +673,17 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                 const SizedBox(height: 8),
                             itemBuilder: (ctx, i) {
                               final m = _members[i];
+                              final canManage =
+                                  _isOwnerOrAdmin &&
+                                  m.userId != widget.currentUserId &&
+                                  m.role != 'owner';
                               return _MemberCard(
                                 name: _displayName(m),
                                 initial: _displayInitial(m),
                                 subtitle: _displaySubtitle(m),
                                 role: m.role,
                                 status: m.status,
+                                canManage: canManage,
                                 onPromote: () => _promote(m, 'admin'),
                                 onDemote: () => _promote(m, 'member'),
                                 onRemove: () => _remove(m),
@@ -562,127 +696,149 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           // Actions Section
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainer,
-            ),
+            decoration: BoxDecoration(color: cs.surfaceContainer),
             child: SafeArea(
               child: Column(
                 children: [
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final members = await GroupService.instance.getMembers(
-                          widget.groupId,
-                        );
-                        final choices = members
-                            .where((mm) => mm.userId != widget.currentUserId)
-                            .toList();
+                  if (_isOwner) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final members = await GroupService.instance
+                              .getMembers(widget.groupId);
+                          if (!context.mounted) return;
+                          final choices = members
+                              .where((mm) => mm.userId != widget.currentUserId)
+                              .toList();
 
-                        if (choices.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Tidak ada anggota lain untuk ditransfer ownership',
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                          return;
-                        }
-
-                        final pick = await showDialog<GroupMember?>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Transfer Ownership'),
-                            content: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('Pilih anggota sebagai owner baru:'),
-                                const SizedBox(height: 12),
-                                ...choices.map(
-                                  (c) => ListTile(
-                                    leading: CircleAvatar(
-                                      child: Text(_displayInitial(c)),
-                                    ),
-                                    title: Text(_displayName(c)),
-                                    subtitle: Text(
-                                      _displaySubtitle(c) ?? c.role,
-                                    ),
-                                    onTap: () => Navigator.of(ctx).pop(c),
+                          if (choices.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  tr(
+                                    'Tidak ada anggota lain untuk ditransfer ownership',
+                                    'No other members available for ownership transfer',
                                   ),
                                 ),
-                              ],
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                child: const Text('Batal'),
+                                behavior: SnackBarBehavior.floating,
                               ),
-                            ],
-                          ),
-                        );
+                            );
+                            return;
+                          }
 
-                        if (pick != null && context.mounted) {
-                          final confirm = await showDialog<bool>(
+                          final pick = await showDialog<GroupMember?>(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              title: const Text('Konfirmasi'),
-                              content: Text(
-                                'Transfer ownership ke ${_displayName(pick)}? Anda akan menjadi admin.',
+                              title: Text(
+                                tr('Transfer Ownership', 'Transfer Ownership'),
+                              ),
+                              content: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tr(
+                                        'Pilih anggota sebagai owner baru:',
+                                        'Select a member to become the new owner:',
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    ...choices.map(
+                                      (c) => ListTile(
+                                        leading: CircleAvatar(
+                                          child: Text(_displayInitial(c)),
+                                        ),
+                                        title: Text(_displayName(c)),
+                                        subtitle: Text(
+                                          _displaySubtitle(c) ?? c.role,
+                                        ),
+                                        onTap: () => Navigator.of(ctx).pop(c),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                               actions: [
                                 TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('Batal'),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Transfer'),
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: Text(tr('Batal', 'Cancel')),
                                 ),
                               ],
                             ),
                           );
 
-                          if (confirm == true) {
-                            await DBService.instance.transferOwnership(
-                              widget.groupId,
-                              pick.id,
-                            );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle,
-                                        color: Colors.white,
-                                      ),
-                                      SizedBox(width: 12),
-                                      Text('Ownership berhasil dipindahkan'),
-                                    ],
+                          if (pick != null && context.mounted) {
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text(tr('Konfirmasi', 'Confirm')),
+                                content: Text(
+                                  tr(
+                                    'Transfer ownership ke ${_displayName(pick)}? Anda akan menjadi admin.',
+                                    'Transfer ownership to ${_displayName(pick)}? You will become an admin.',
                                   ),
-                                  backgroundColor: Colors.green,
-                                  behavior: SnackBarBehavior.floating,
                                 ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: Text(tr('Batal', 'Cancel')),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: Text(tr('Transfer', 'Transfer')),
+                                  ),
+                                ],
+                              ),
+                            );
+
+                            if (confirm == true) {
+                              await DBService.instance.transferOwnership(
+                                widget.groupId,
+                                pick.id,
                               );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.check_circle,
+                                          color: Colors.white,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Text(
+                                          tr(
+                                            'Ownership berhasil dipindahkan',
+                                            'Ownership transferred',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    backgroundColor: f.income,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                              await _loadMembers();
                             }
-                            await _loadMembers();
                           }
-                        }
-                      },
-                      icon: const Icon(Icons.swap_horiz),
-                      label: const Text('Transfer Ownership'),
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                        },
+                        icon: const Icon(Icons.swap_horiz),
+                        label: Text(
+                          tr('Transfer Ownership', 'Transfer Ownership'),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 12),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     height: 50,
@@ -691,14 +847,17 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                         final confirm = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            title: const Text('Keluar dari Grup'),
-                            content: const Text(
-                              'Anda yakin ingin keluar dari grup ini?',
+                            title: Text(tr('Keluar dari Grup', 'Leave Group')),
+                            content: Text(
+                              tr(
+                                'Anda yakin ingin keluar dari grup ini?',
+                                'Are you sure you want to leave this group?',
+                              ),
                             ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(ctx, false),
-                                child: const Text('Batal'),
+                                child: Text(tr('Batal', 'Cancel')),
                               ),
                               FilledButton(
                                 onPressed: () => Navigator.pop(ctx, true),
@@ -710,7 +869,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                     ctx,
                                   ).colorScheme.onError,
                                 ),
-                                child: const Text('Keluar'),
+                                child: Text(tr('Keluar', 'Leave')),
                               ),
                             ],
                           ),
@@ -722,6 +881,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                               widget.groupId,
                               widget.currentUserId,
                             );
+                            if (ActiveSpace.instance.groupId.value ==
+                                widget.groupId) {
+                              await ActiveSpace.instance.select(null);
+                            }
                             RealtimeSyncService.instance.notifyLocalChange(
                               table: 'group_members',
                               id: widget.groupId,
@@ -732,9 +895,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                             );
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Anda telah keluar dari grup'),
-                                  backgroundColor: Colors.green,
+                                SnackBar(
+                                  content: Text(
+                                    tr(
+                                      'Anda telah keluar dari grup',
+                                      'You have left the group',
+                                    ),
+                                  ),
+                                  backgroundColor: f.income,
                                   behavior: SnackBarBehavior.floating,
                                 ),
                               );
@@ -744,19 +912,27 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                             if (context.mounted) {
                               if (e.toString().contains('owner_cannot_leave')) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                  SnackBar(
                                     content: Text(
-                                      'Anda adalah owner. Transfer ownership terlebih dahulu.',
+                                      tr(
+                                        'Anda adalah owner. Transfer ownership terlebih dahulu.',
+                                        'You are the owner. Transfer ownership first.',
+                                      ),
                                     ),
-                                    backgroundColor: Colors.orange,
+                                    backgroundColor: f.gold,
                                     behavior: SnackBarBehavior.floating,
                                   ),
                                 );
                               } else {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Gagal keluar: $e'),
-                                    backgroundColor: Colors.red,
+                                    content: Text(
+                                      tr(
+                                        'Gagal keluar: $e',
+                                        'Failed to leave: $e',
+                                      ),
+                                    ),
+                                    backgroundColor: cs.error,
                                     behavior: SnackBarBehavior.floating,
                                   ),
                                 );
@@ -766,12 +942,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                         }
                       },
                       icon: const Icon(Icons.exit_to_app),
-                      label: const Text('Keluar dari Grup'),
+                      label: Text(tr('Keluar dari Grup', 'Leave Group')),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Theme.of(context).colorScheme.error,
-                        side: BorderSide(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                        foregroundColor: cs.error,
+                        side: BorderSide(color: cs.error),
                       ),
                     ),
                   ),
@@ -791,6 +965,7 @@ class _MemberCard extends StatelessWidget {
   final String? subtitle;
   final String role;
   final String status;
+  final bool canManage;
   final VoidCallback onPromote;
   final VoidCallback onDemote;
   final VoidCallback onRemove;
@@ -801,6 +976,7 @@ class _MemberCard extends StatelessWidget {
     required this.subtitle,
     required this.role,
     required this.status,
+    required this.canManage,
     required this.onPromote,
     required this.onDemote,
     required this.onRemove,
@@ -824,13 +1000,13 @@ class _MemberCard extends StatelessWidget {
     final Color statusColor;
     switch (status) {
       case 'accepted':
-        statusLabel = 'Aktif';
+        statusLabel = tr('Aktif', 'Active');
         statusColor = f.income;
       case 'invited':
-        statusLabel = 'Menunggu konfirmasi';
+        statusLabel = tr('Menunggu konfirmasi', 'Pending invite');
         statusColor = f.gold;
       default:
-        statusLabel = 'Keluar';
+        statusLabel = tr('Keluar', 'Left');
         statusColor = cs.onSurfaceVariant;
     }
 
@@ -905,7 +1081,7 @@ class _MemberCard extends StatelessWidget {
               ],
             ),
           ),
-          if (!isOwner)
+          if (!isOwner && canManage)
             PopupMenuButton<String>(
               icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
               onSelected: (v) {
@@ -915,19 +1091,19 @@ class _MemberCard extends StatelessWidget {
               },
               itemBuilder: (c) => [
                 if (!isAdmin)
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'promote',
-                    child: Text('Jadikan admin'),
+                    child: Text(tr('Jadikan admin', 'Make admin')),
                   ),
                 if (isAdmin)
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'demote',
-                    child: Text('Turunkan ke anggota'),
+                    child: Text(tr('Turunkan ke anggota', 'Demote to member')),
                   ),
                 PopupMenuItem(
                   value: 'remove',
                   child: Text(
-                    'Keluarkan dari grup',
+                    tr('Keluarkan dari grup', 'Remove from group'),
                     style: TextStyle(color: cs.error),
                   ),
                 ),

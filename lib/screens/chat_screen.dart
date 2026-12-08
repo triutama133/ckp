@@ -25,6 +25,8 @@ import 'package:catatan_keuangan_pintar/services/ocr_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
 import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
@@ -38,7 +40,16 @@ class ChatScreen extends HookWidget {
   Widget build(BuildContext context) {
     final uuid = const Uuid();
     final controller = useTextEditingController();
-    final nf = NumberFormat('#,##0', 'id');
+    final syncStream = useMemoized(
+      () => Stream<(bool, int)>.periodic(
+        const Duration(seconds: 3),
+        (_) => (
+          AutoSyncService.instance.isOnline,
+          AutoSyncService.instance.pendingSyncCount,
+        ),
+      ).distinct(),
+      const [],
+    );
 
     // State
     final messagesState = useState<List<Message>>(<Message>[]);
@@ -80,11 +91,11 @@ class ChatScreen extends HookWidget {
       final yesterday = now.subtract(const Duration(days: 1));
 
       if (_isSameDay(date, now)) {
-        return 'Hari Ini';
+        return tr('Hari Ini', 'Today');
       } else if (_isSameDay(date, yesterday)) {
-        return 'Kemarin';
+        return tr('Kemarin', 'Yesterday');
       } else {
-        return DateFormat('EEEE, dd MMMM yyyy', 'id').format(date);
+        return formatLocalizedDate(date, 'EEEE, dd MMMM yyyy');
       }
     }
 
@@ -277,6 +288,7 @@ class ChatScreen extends HookWidget {
         for (final r in rows) {
           final id = r['id']?.toString();
           if (id == null || known.contains(id)) continue;
+          final senderId = r['user_id']?.toString();
           await DBService.instance.insertMessage(
             Message(
               id: id,
@@ -288,7 +300,8 @@ class ChatScreen extends HookWidget {
                   DateTime.now(),
               isSystem: r['is_system'] == true,
               groupId: gid,
-              userId: r['user_id']?.toString(),
+              userId: senderId,
+              senderName: await senderNameFor(senderId),
               card: r['card']?.toString(),
             ),
           );
@@ -329,15 +342,16 @@ class ChatScreen extends HookWidget {
           parsedPart.type == 'saving' || parsedPart.type == 'investment';
       final withdrawalPhrases = [
         'ambil',
-        'dari',
         'tarik',
-        'pakai',
-        'gunakan',
+        'cairkan',
+        'withdraw',
         'ambil dari',
+        'tarik dari',
       ];
       final isWithdrawal =
           isAssetType && withdrawalPhrases.any((p) => descLower.contains(p));
       final scope = _currentScope();
+      final txCurrency = parsedPart.currency ?? CurrencyService.instance.code;
 
       if (isWithdrawal) {
         final assetOutType = '${parsedPart.type}_out';
@@ -345,15 +359,19 @@ class ChatScreen extends HookWidget {
           id: uuid.v4(),
           messageId: messageId,
           amount: parsedPart.amount,
-          currency: parsedPart.currency ?? 'IDR',
+          currency: txCurrency,
           category:
               parsedPart.category ??
-              (parsedPart.type == 'saving' ? 'Tabungan' : 'Investasi'),
+              (parsedPart.type == 'saving'
+                  ? tr('Tabungan', 'Savings')
+                  : tr('Investasi', 'Investment')),
           description: parsedPart.description,
           date: parsedPart.date ?? timestamp,
           createdAt: timestamp,
           isIncome: false,
           type: assetOutType,
+          accountId: parsedPart.accountId,
+          goalId: parsedPart.goalId,
           scope: scope,
           groupId: selectedGroupId.value,
         );
@@ -363,13 +381,18 @@ class ChatScreen extends HookWidget {
           id: uuid.v4(),
           messageId: messageId,
           amount: parsedPart.amount,
-          currency: parsedPart.currency ?? 'IDR',
-          category: 'Transfer dari ${parsedPart.type}',
-          description:
-              'Transfer dari ${parsedPart.type}: ${parsedPart.description}',
+          currency: txCurrency,
+          category: tr(
+            'Transfer dari ${parsedPart.type}',
+            'Transfer from ${parsedPart.type}',
+          ),
+          description: tr(
+            'Transfer dari ${parsedPart.type}: ${parsedPart.description}',
+            'Transfer from ${parsedPart.type}: ${parsedPart.description}',
+          ),
           date: parsedPart.date ?? timestamp,
           createdAt: timestamp,
-          isIncome: false,
+          isIncome: true,
           type: 'transfer_in',
           scope: scope,
           groupId: selectedGroupId.value,
@@ -381,7 +404,7 @@ class ChatScreen extends HookWidget {
           id: uuid.v4(),
           messageId: messageId,
           amount: parsedPart.amount,
-          currency: parsedPart.currency ?? 'IDR',
+          currency: txCurrency,
           category: parsedPart.category,
           description: parsedPart.description,
           date: parsedPart.date ?? timestamp,
@@ -406,6 +429,7 @@ class ChatScreen extends HookWidget {
       ParsedTransaction, {
       required String source,
       bool autoSave,
+      String? messageId,
     })
     promptConfirmRef;
     late Future<ParsedTransaction?> Function(ParsedTransaction)
@@ -499,7 +523,7 @@ class ChatScreen extends HookWidget {
       if (changed) refreshMessages();
     }
 
-    // Shows the tapped option as the user's own message (local only).
+    // Shows the tapped option as the user's own message.
     Future<void> echoUser(String text) async {
       final msg = Message(
         id: uuid.v4(),
@@ -508,8 +532,12 @@ class ChatScreen extends HookWidget {
         parsedTransaction: null,
         isSystem: false,
         groupId: selectedGroupId.value,
+        userId: AuthService.instance.userId,
       );
       await DBService.instance.insertMessage(msg);
+      if (selectedGroupId.value != null) {
+        AutoSyncService.instance.syncMessage(msg);
+      }
       messagesState.value = [msg, ...messagesState.value];
       listKey.value.currentState?.insertItem(
         0,
@@ -540,19 +568,24 @@ class ChatScreen extends HookWidget {
     }
 
     String typeLabelOf(ParsedTransaction p) => p.type == 'saving'
-        ? 'Tabungan'
+        ? tr('Tabungan', 'Savings')
         : p.type == 'investment'
-        ? 'Investasi'
-        : (p.isIncome ? 'Pemasukan' : 'Pengeluaran');
+        ? tr('Investasi', 'Investment')
+        : (p.isIncome
+              ? tr('Pemasukan', 'Income')
+              : tr('Pengeluaran', 'Expense'));
 
     String savedLine(ParsedTransaction p) {
       final cat = (p.category?.trim().isNotEmpty ?? false)
           ? ' · ${p.category}'
           : '';
       final date = (p.date != null && !_isSameDay(p.date!, DateTime.now()))
-          ? ' · ${DateFormat('d MMM', 'id').format(p.date!)}'
+          ? ' · ${formatLocalizedDate(p.date!, 'd MMM')}'
           : '';
-      return '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date';
+      return tr(
+        '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
+        '✓ Saved: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
+      );
     }
 
     Future<String> monthLine(DateTime ts) async {
@@ -569,25 +602,37 @@ class ChatScreen extends HookWidget {
       final expense = (totals['expense'] as num).toDouble();
       final balance = (totals['balance'] as num).toDouble();
       final parts = <String>[
-        if (income > 0) 'masuk ${formatRupiah(income)}',
-        if (expense > 0 || income == 0) 'keluar ${formatRupiah(expense)}',
-        'saldo ${formatRupiah(balance)}',
+        if (income > 0) '${tr('masuk', 'in')} ${formatRupiah(income)}',
+        if (expense > 0 || income == 0)
+          '${tr('keluar', 'out')} ${formatRupiah(expense)}',
+        '${tr('saldo', 'balance')} ${formatRupiah(balance)}',
       ];
-      return 'Bulan ini · ${parts.join(' · ')}';
+      return '${tr('Bulan ini', 'This month')} · ${parts.join(' · ')}';
     }
 
     Future<void> sendHelp() async {
-      const help =
-          '❓ Aku belum mengerti pesan itu.\n\n'
-          '📝 Coba tulis seperti:\n'
-          '  • "makan siang 35rb"\n'
-          '  • "gaji bulan ini 7jt"\n'
-          '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n'
-          '  • "tabung dana darurat 500rb"\n\n'
-          '📊 Atau tanya:\n'
-          '  • "ringkasan bulan ini"\n'
-          '  • "daftar transaksi hari ini"\n'
-          '  • "hapus transaksi terakhir"';
+      final help = tr(
+        '❓ Aku belum mengerti pesan itu.\n\n'
+            '📝 Coba tulis seperti:\n'
+            '  • "makan siang 35rb"\n'
+            '  • "gaji bulan ini 7jt"\n'
+            '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n'
+            '  • "tabung dana darurat 500rb"\n\n'
+            '📊 Atau tanya:\n'
+            '  • "ringkasan bulan ini"\n'
+            '  • "daftar transaksi hari ini"\n'
+            '  • "hapus transaksi terakhir"',
+        '❓ I didn\'t understand that message.\n\n'
+            '📝 Try writing like:\n'
+            '  • "lunch 15"\n'
+            '  • "salary this month 3500"\n'
+            '  • "coffee 5, sandwich 12" (multiple at once)\n'
+            '  • "save emergency fund 200"\n\n'
+            '📊 Or ask:\n'
+            '  • "summary this month"\n'
+            '  • "list transactions today"\n'
+            '  • "delete last transaction"',
+      );
       await sendSystemReply(help, groupId: selectedGroupId.value);
     }
 
@@ -598,7 +643,10 @@ class ChatScreen extends HookWidget {
         await refreshTx(id);
       }
       await sendSystemReply(
-        '↩️ Dibatalkan. Transaksi dihapus.',
+        tr(
+          '↩️ Dibatalkan. Transaksi dihapus.',
+          '↩️ Undone. Transaction removed.',
+        ),
         groupId: selectedGroupId.value,
       );
     }
@@ -612,7 +660,10 @@ class ChatScreen extends HookWidget {
       await refreshTx(tx.id);
       await learn(text, name);
       await sendSystemReply(
-        '✓ Kategori diubah ke $name. Lain kali aku ingat.',
+        tr(
+          '✓ Kategori diubah ke $name. Lain kali aku ingat.',
+          '✓ Category changed to $name. I\'ll remember next time.',
+        ),
         groupId: selectedGroupId.value,
       );
     }
@@ -675,14 +726,14 @@ class ChatScreen extends HookWidget {
     Future<void> askChangeCategory(TransactionModel tx, String text) async {
       final names = await categoryChoices(isIncome: tx.isIncome, text: text);
       await sendSystemReply(
-        'Pindahkan ke kategori apa?',
+        tr('Pindahkan ke kategori apa?', 'Which category should I move it to?'),
         groupId: selectedGroupId.value,
       );
       setReplies([
         for (final n in names) quick(n, () => changeCategoryTo(tx, text, n)),
-        quick('Tidak jadi', () async {
+        quick(tr('Tidak jadi', 'Cancel'), () async {
           await sendSystemReply(
-            'Oke, tidak diubah.',
+            tr('Oke, tidak diubah.', 'Okay, unchanged.'),
             groupId: selectedGroupId.value,
           );
         }),
@@ -697,10 +748,10 @@ class ChatScreen extends HookWidget {
       final canRecategorize =
           txs.length == 1 && (p.type == 'expense' || p.type == 'income');
       return [
-        quick('Urungkan', () => undoSaved(ids), icon: Icons.undo),
+        quick(tr('Urungkan', 'Undo'), () => undoSaved(ids), icon: Icons.undo),
         if (canRecategorize)
           quick(
-            'Ganti kategori',
+            tr('Ganti kategori', 'Change category'),
             () => askChangeCategory(txs.first, p.description ?? ''),
             icon: Icons.sell_outlined,
           ),
@@ -745,7 +796,7 @@ class ChatScreen extends HookWidget {
     Future<void> cancelCategory() async {
       pendingCategory.value = null;
       await sendSystemReply(
-        'Oke, tidak disimpan.',
+        tr('Oke, tidak disimpan.', 'Okay, not saved.'),
         groupId: selectedGroupId.value,
       );
     }
@@ -770,12 +821,15 @@ class ChatScreen extends HookWidget {
         text: p.description ?? '',
       );
       await sendSystemReply(
-        '${formatRupiah(p.amount)} ${p.isIncome ? 'dari' : 'untuk'} apa? Pilih kategori atau ketik sendiri.',
+        tr(
+          '${formatRupiah(p.amount)} ${p.isIncome ? 'dari' : 'untuk'} apa? Pilih kategori atau ketik sendiri.',
+          '${formatRupiah(p.amount)} ${p.isIncome ? 'from' : 'for'} what? Pick a category or type one.',
+        ),
         groupId: selectedGroupId.value,
       );
       setReplies([
         for (final n in names) quick(n, () => pickCategory(n)),
-        quick('Batal', cancelCategory, destructive: true),
+        quick(tr('Batal', 'Cancel'), cancelCategory, destructive: true),
       ]);
     }
 
@@ -783,7 +837,10 @@ class ChatScreen extends HookWidget {
     Future<void> notTransaction() async {
       pendingAmount.value = null;
       await sendSystemReply(
-        'Oke 👍 Kalau mau mencatat, tulis seperti "makan siang 35rb".',
+        tr(
+          'Oke 👍 Kalau mau mencatat, tulis seperti "makan siang 35rb".',
+          'Okay 👍 To record one, write like "lunch 15".',
+        ),
         groupId: selectedGroupId.value,
       );
     }
@@ -806,13 +863,19 @@ class ChatScreen extends HookWidget {
       }
       pendingAmount.value = {'text': text, 'id': id, 'ts': ts};
       await sendSystemReply(
-        'Aku belum menangkap nominalnya. Berapa jumlahnya?\nKetik angka (mis. 35rb) atau pilih:',
+        tr(
+          'Aku belum menangkap nominalnya. Berapa jumlahnya?\nKetik angka (mis. 35rb) atau pilih:',
+          'I didn\'t catch the amount. How much was it?\nType an amount (e.g. 15) or choose:',
+        ),
         groupId: selectedGroupId.value,
       );
       setReplies([
-        for (final a in const ['10rb', '25rb', '50rb', '100rb'])
+        for (final a
+            in LocaleService.instance.isIndonesian
+                ? const ['10rb', '25rb', '50rb', '100rb']
+                : const ['10', '25', '50', '100'])
           quick(a, () => fillAmount(a)),
-        quick('Bukan transaksi', notTransaction),
+        quick(tr('Bukan transaksi', 'Not a transaction'), notTransaction),
       ]);
     }
 
@@ -822,11 +885,12 @@ class ChatScreen extends HookWidget {
       if (pc == null) return;
       autoConfirmTimer.value?.cancel();
       final p = pc['parsed'] as ParsedTransaction;
+      final messageId = (pc['messageId'] as String?) ?? uuid.v4();
       pendingConfirm.value = null;
       final now = DateTime.now();
-      final txs = await saveParsed(p, uuid.v4(), now);
+      final txs = await saveParsed(p, messageId, now);
       await sendSystemReply(
-        '${savedLine(p)}\n${auto ? 'Disimpan otomatis · ' : ''}${await monthLine(now)}',
+        '${savedLine(p)}\n${auto ? tr('Disimpan otomatis · ', 'Auto-saved · ') : ''}${await monthLine(now)}',
         tx: txs.length == 1 ? txs.first : null,
         groupId: selectedGroupId.value,
       );
@@ -839,6 +903,7 @@ class ChatScreen extends HookWidget {
       autoConfirmTimer.value?.cancel();
       final p = pc['parsed'] as ParsedTransaction;
       final source = pc['source'] as String;
+      final messageId = pc['messageId'] as String?;
       final edited = await showEditDialogRef(p);
       if (edited == null) {
         setReplies(confirmRepliesRef());
@@ -847,22 +912,27 @@ class ChatScreen extends HookWidget {
       if (edited.category != null && edited.category != p.category) {
         await learn(p.description ?? '', edited.category!);
       }
-      await promptConfirmRef(edited, source: source, autoSave: false);
+      await promptConfirmRef(
+        edited,
+        source: source,
+        autoSave: false,
+        messageId: messageId,
+      );
     }
 
     Future<void> confirmCancel() async {
       autoConfirmTimer.value?.cancel();
       pendingConfirm.value = null;
       await sendSystemReply(
-        'Oke, tidak disimpan.',
+        tr('Oke, tidak disimpan.', 'Okay, not saved.'),
         groupId: selectedGroupId.value,
       );
     }
 
     List<QuickReply> confirmReplies() => [
-      quick('Ya, simpan', confirmYes, primary: true),
-      quick('Ubah', confirmEdit, icon: Icons.edit_outlined),
-      quick('Batal', confirmCancel, destructive: true),
+      quick(tr('Ya, simpan', 'Yes, save'), confirmYes, primary: true),
+      quick(tr('Ubah', 'Edit'), confirmEdit, icon: Icons.edit_outlined),
+      quick(tr('Batal', 'Cancel'), confirmCancel, destructive: true),
     ];
     confirmRepliesRef = confirmReplies;
 
@@ -871,33 +941,40 @@ class ChatScreen extends HookWidget {
       final pb = pendingBatch.value;
       if (pb == null) return;
       final batch = pb['batch'] as List<ParsedTransaction>;
+      final messageId = (pb['messageId'] as String?) ?? uuid.v4();
       pendingBatch.value = null;
+      batchCard.value = null;
       final now = DateTime.now();
       final ids = <String>[];
       for (final p in batch) {
-        final txs = await saveParsed(p, uuid.v4(), now);
+        final txs = await saveParsed(p, messageId, now);
         ids.addAll(txs.map((t) => t.id));
       }
       await sendSystemReply(
-        '✓ ${batch.length} transaksi tersimpan.\n${await monthLine(now)}',
+        '✓ ${tr('${batch.length} transaksi tersimpan.', '${batch.length} transactions saved.')}\n${await monthLine(now)}',
         groupId: selectedGroupId.value,
       );
       setReplies([
-        quick('Urungkan semua', () => undoSaved(ids), icon: Icons.undo),
+        quick(
+          tr('Urungkan semua', 'Undo all'),
+          () => undoSaved(ids),
+          icon: Icons.undo,
+        ),
       ]);
     }
 
     Future<void> batchCancel() async {
       pendingBatch.value = null;
+      batchCard.value = null;
       await sendSystemReply(
-        'Oke, batch tidak disimpan.',
+        tr('Oke, batch tidak disimpan.', 'Okay, batch not saved.'),
         groupId: selectedGroupId.value,
       );
     }
 
     List<QuickReply> batchReplies() => [
-      quick('Simpan semua', batchSave, primary: true),
-      quick('Batal', batchCancel, destructive: true),
+      quick(tr('Simpan semua', 'Save all'), batchSave, primary: true),
+      quick(tr('Batal', 'Cancel'), batchCancel, destructive: true),
     ];
 
     Future<void> batchRemove(int index) async {
@@ -908,14 +985,21 @@ class ChatScreen extends HookWidget {
       batch.removeAt(index);
       if (batch.isEmpty) {
         pendingBatch.value = null;
+        batchCard.value = null;
         clearReplies();
         await sendSystemReply(
-          'Semua item dihapus, tidak ada yang disimpan.',
+          tr(
+            'Semua item dihapus, tidak ada yang disimpan.',
+            'All items removed, nothing saved.',
+          ),
           groupId: selectedGroupId.value,
         );
         return;
       }
-      pendingBatch.value = {'batch': batch};
+      pendingBatch.value = {
+        'batch': batch,
+        if (pb['messageId'] != null) 'messageId': pb['messageId'],
+      };
       batchCard.value?.items = batch;
       refreshMessages();
       setReplies(batchReplies());
@@ -927,7 +1011,10 @@ class ChatScreen extends HookWidget {
       final batch = pb['batch'] as List<ParsedTransaction>;
       if (n < 1 || n > batch.length) {
         await sendSystemReply(
-          'Nomor $n tidak ada. Pilih 1-${batch.length}.',
+          tr(
+            'Nomor $n tidak ada. Pilih 1-${batch.length}.',
+            'Item #$n does not exist. Pick 1-${batch.length}.',
+          ),
           groupId: selectedGroupId.value,
         );
         setReplies(batchReplies());
@@ -937,7 +1024,10 @@ class ChatScreen extends HookWidget {
       if (edited != null) {
         final newBatch = [...batch];
         newBatch[n - 1] = edited;
-        pendingBatch.value = {'batch': newBatch};
+        pendingBatch.value = {
+          'batch': newBatch,
+          if (pb['messageId'] != null) 'messageId': pb['messageId'],
+        };
         if (batchCard.value != null) {
           batchCard.value!.items = newBatch;
           refreshMessages();
@@ -961,7 +1051,10 @@ class ChatScreen extends HookWidget {
       pendingDelete.value = null;
       if (ids.isEmpty) {
         await sendSystemReply(
-          'Tidak ada transaksi untuk dihapus.',
+          tr(
+            'Tidak ada transaksi untuk dihapus.',
+            'No transactions to delete.',
+          ),
           groupId: selectedGroupId.value,
         );
         return;
@@ -971,7 +1064,7 @@ class ChatScreen extends HookWidget {
         await refreshTx(id);
       }
       await sendSystemReply(
-        '✓ ${ids.length} transaksi dihapus.\n${await monthLine(DateTime.now())}',
+        '✓ ${tr('${ids.length} transaksi dihapus.', '${ids.length} transactions deleted.')}\n${await monthLine(DateTime.now())}',
         groupId: selectedGroupId.value,
       );
     }
@@ -979,14 +1072,14 @@ class ChatScreen extends HookWidget {
     Future<void> deleteCancel() async {
       pendingDelete.value = null;
       await sendSystemReply(
-        'Oke, tidak ada yang dihapus.',
+        tr('Oke, tidak ada yang dihapus.', 'Okay, nothing deleted.'),
         groupId: selectedGroupId.value,
       );
     }
 
     List<QuickReply> deleteReplies() => [
-      quick('Ya, hapus', deleteYes, destructive: true),
-      quick('Batal', deleteCancel),
+      quick(tr('Ya, hapus', 'Yes, delete'), deleteYes, destructive: true),
+      quick(tr('Batal', 'Cancel'), deleteCancel),
     ];
 
     // ---- Edit a saved transaction from a list card ----
@@ -995,7 +1088,10 @@ class ChatScreen extends HookWidget {
       await DBService.instance.updateTransactionAmount(id, amount);
       await refreshTx(id);
       await sendSystemReply(
-        '✓ Nominal diubah menjadi ${formatRupiah(amount)}.',
+        tr(
+          '✓ Nominal diubah menjadi ${formatRupiah(amount)}.',
+          '✓ Amount updated to ${formatRupiah(amount)}.',
+        ),
         groupId: selectedGroupId.value,
       );
     }
@@ -1003,14 +1099,17 @@ class ChatScreen extends HookWidget {
     Future<void> askNewAmount(TransactionModel tx) async {
       pendingEditAmount.value = {'id': tx.id};
       await sendSystemReply(
-        'Nominal baru untuk ${transactionTitle(tx)}? Ketik angka (mis. 40rb).',
+        tr(
+          'Nominal baru untuk ${transactionTitle(tx)}? Ketik angka (mis. 40rb).',
+          'New amount for ${transactionTitle(tx)}? Type a number (e.g. 40).',
+        ),
         groupId: selectedGroupId.value,
       );
       setReplies([
-        quick('Batal', () async {
+        quick(tr('Batal', 'Cancel'), () async {
           pendingEditAmount.value = null;
           await sendSystemReply(
-            'Oke, tidak diubah.',
+            tr('Oke, tidak diubah.', 'Okay, unchanged.'),
             groupId: selectedGroupId.value,
           );
         }, destructive: true),
@@ -1023,7 +1122,7 @@ class ChatScreen extends HookWidget {
         'txs': [tx],
       };
       await sendSystemReply(
-        'Hapus transaksi ini?',
+        tr('Hapus transaksi ini?', 'Delete this transaction?'),
         card: DeleteCardData(txs: [tx]),
         groupId: selectedGroupId.value,
       );
@@ -1034,28 +1133,28 @@ class ChatScreen extends HookWidget {
       final canRecategorize =
           tx.type == null || tx.type == 'expense' || tx.type == 'income';
       await sendSystemReply(
-        '${transactionTitle(tx)} · ${formatRupiah(tx.amount)}. Mau diapakan?',
+        '${transactionTitle(tx)} · ${formatRupiah(tx.amount)}. ${tr('Mau diapakan?', 'What would you like to do?')}',
         groupId: selectedGroupId.value,
       );
       setReplies([
         if (canRecategorize)
           quick(
-            'Ganti kategori',
+            tr('Ganti kategori', 'Change category'),
             () => askChangeCategory(tx, tx.description ?? ''),
             icon: Icons.sell_outlined,
           ),
         quick(
-          'Ubah nominal',
+          tr('Ubah nominal', 'Edit amount'),
           () => askNewAmount(tx),
           icon: Icons.edit_outlined,
         ),
         quick(
-          'Hapus',
+          tr('Hapus', 'Delete'),
           () => confirmDeleteOne(tx),
           icon: Icons.delete_outline,
           destructive: true,
         ),
-        QuickReply('Tutup', onTap: clearReplies),
+        QuickReply(tr('Tutup', 'Close'), onTap: clearReplies),
       ]);
     }
 
@@ -1064,7 +1163,7 @@ class ChatScreen extends HookWidget {
     // a new message: the unfinished one is dropped (and the user is told).
     Future<bool> handlePendingReply(String text) async {
       Future<void> dropped(String what) => sendSystemReply(
-        '$what tidak disimpan.',
+        tr('$what tidak disimpan.', '$what was discarded.'),
         groupId: selectedGroupId.value,
       );
 
@@ -1082,7 +1181,7 @@ class ChatScreen extends HookWidget {
           case ReplyKind.other:
             autoConfirmTimer.value?.cancel();
             pendingConfirm.value = null;
-            await dropped('Transaksi sebelumnya');
+            await dropped(tr('Transaksi sebelumnya', 'Previous transaction'));
         }
       }
 
@@ -1104,21 +1203,26 @@ class ChatScreen extends HookWidget {
             return true;
           case ReplyKind.edit:
             await sendSystemReply(
-              'Pakai tombol "Ubah #N", atau ketik "edit 1" untuk item pertama.',
+              tr(
+                'Pakai tombol "Ubah #N", atau ketik "edit 1" untuk item pertama.',
+                'Use the "Edit #N" button, or type "edit 1" for the first item.',
+              ),
               groupId: selectedGroupId.value,
             );
             setReplies(batchReplies());
             return true;
           case ReplyKind.other:
             pendingBatch.value = null;
-            await dropped('Batch sebelumnya');
+            batchCard.value = null;
+            await dropped(tr('Batch sebelumnya', 'Previous batch'));
         }
       }
 
       if (pendingDelete.value != null) {
-        // "hapus" alone confirms; "hapus transaksi terakhir" is a new command.
-        final exactHapus = text.trim().toLowerCase() == 'hapus';
-        final kind = exactHapus
+        // "hapus"/"delete" alone confirms; longer commands start a new action.
+        final lowered = text.trim().toLowerCase();
+        final exactDelete = lowered == 'hapus' || lowered == 'delete';
+        final kind = exactDelete
             ? ReplyKind.yes
             : classifyReply(text, extraYes: const {'konfirmasi', 'confirm'});
         switch (kind) {
@@ -1132,7 +1236,10 @@ class ChatScreen extends HookWidget {
           case ReplyKind.other:
             pendingDelete.value = null;
             await sendSystemReply(
-              'Penghapusan sebelumnya dibatalkan.',
+              tr(
+                'Penghapusan sebelumnya dibatalkan.',
+                'Previous deletion cancelled.',
+              ),
               groupId: selectedGroupId.value,
             );
         }
@@ -1153,14 +1260,14 @@ class ChatScreen extends HookWidget {
           return true;
         }
         pendingCategory.value = null;
-        await dropped('Transaksi sebelumnya');
+        await dropped(tr('Transaksi sebelumnya', 'Previous transaction'));
       }
 
       if (pendingEditAmount.value != null) {
         if (classifyReply(text) == ReplyKind.cancel) {
           pendingEditAmount.value = null;
           await sendSystemReply(
-            'Oke, tidak diubah.',
+            tr('Oke, tidak diubah.', 'Okay, unchanged.'),
             groupId: selectedGroupId.value,
           );
           return true;
@@ -1195,32 +1302,35 @@ class ChatScreen extends HookWidget {
       ParsedTransaction parsedPart, {
       required String source,
       bool autoSave = false,
+      String? messageId,
     }) async {
       if (!context.mounted) return;
 
-      final label = parsedPart.type == 'saving'
-          ? 'Tabungan'
-          : parsedPart.type == 'investment'
-          ? 'Investasi'
-          : (parsedPart.isIncome ? 'Pendapatan' : 'Pengeluaran');
+      final label = typeLabelOf(parsedPart);
       final dateLabel = parsedPart.date != null
-          ? DateFormat('dd MMM yyyy', 'id').format(parsedPart.date!)
-          : 'hari ini';
+          ? formatLocalizedDate(parsedPart.date!, 'dd MMM yyyy')
+          : tr('hari ini', 'today');
       final catLabel = parsedPart.category ?? '-';
 
       final accountLabel =
           parsedPart.accountName ??
-          (parsedPart.accountId != null ? 'akun dipilih' : null);
+          (parsedPart.accountId != null
+              ? tr('akun dipilih', 'selected account')
+              : null);
 
-      pendingConfirm.value = {'parsed': parsedPart, 'source': source};
+      pendingConfirm.value = {
+        'parsed': parsedPart,
+        'source': source,
+        if (messageId != null) 'messageId': messageId,
+      };
       autoConfirmTimer.value?.cancel();
 
       await sendSystemReply(
-        'Saya tangkap:\n'
-        '$label Rp ${nf.format(parsedPart.amount)} · $catLabel · $dateLabel'
+        '${tr('Saya tangkap', 'I got')}:\n'
+        '$label ${formatCurrency(parsedPart.amount, currencyCode: parsedPart.currency)} · $catLabel · $dateLabel'
         '${accountLabel == null ? '' : ' · $accountLabel'}\n'
-        'Simpan?'
-        '${autoSave ? ' (disimpan otomatis dalam 5 detik)' : ''}',
+        '${tr('Simpan?', 'Save?')}'
+        '${autoSave ? tr(' (disimpan otomatis dalam 5 detik)', ' (auto-saving in 5 seconds)') : ''}',
         groupId: selectedGroupId.value,
       );
       setReplies(confirmReplies());
@@ -1242,23 +1352,27 @@ class ChatScreen extends HookWidget {
     // Helper: batch summary
     String batchSummary(List<ParsedTransaction> list) {
       final sb = StringBuffer();
-      sb.writeln('Saya tangkap ${list.length} transaksi:');
+      sb.writeln(
+        tr(
+          'Saya tangkap ${list.length} transaksi:',
+          'I detected ${list.length} transactions:',
+        ),
+      );
       var i = 1;
       for (final p in list) {
-        final label = p.type == 'saving'
-            ? 'Tabungan'
-            : p.type == 'investment'
-            ? 'Investasi'
-            : (p.isIncome ? 'Pendapatan' : 'Pengeluaran');
+        final label = typeLabelOf(p);
         final dateLabel = p.date != null
-            ? DateFormat('dd MMM yyyy', 'id').format(p.date!)
-            : 'hari ini';
+            ? formatLocalizedDate(p.date!, 'dd MMM yyyy')
+            : tr('hari ini', 'today');
         sb.writeln(
-          '  ${i++}. $label - Rp ${nf.format(p.amount)} - ${p.category ?? '-'} - $dateLabel',
+          '  ${i++}. $label - ${formatCurrency(p.amount, currencyCode: p.currency)} - ${p.category ?? '-'} - $dateLabel',
         );
       }
       sb.writeln(
-        'Simpan semuanya? Pakai tombol di bawah, atau ketik "edit N" untuk ubah item ke-N.',
+        tr(
+          'Simpan semuanya? Pakai tombol di bawah, atau ketik "edit N" untuk ubah item ke-N.',
+          'Save all? Use the buttons below, or type "edit N" to modify item #N.',
+        ),
       );
       return sb.toString();
     }
@@ -1271,8 +1385,13 @@ class ChatScreen extends HookWidget {
     ) async {
       if (!context.mounted) return null;
 
+      final isWhole =
+          (parsedPart.amount - parsedPart.amount.truncateToDouble()).abs() <
+          0.005;
       final amountCtrl = TextEditingController(
-        text: parsedPart.amount.toStringAsFixed(0),
+        text: isWhole
+            ? parsedPart.amount.toStringAsFixed(0)
+            : parsedPart.amount.toStringAsFixed(2),
       );
       final categoryCtrl = TextEditingController(
         text: parsedPart.category ?? '',
@@ -1284,101 +1403,116 @@ class ChatScreen extends HookWidget {
       );
       String txTypeValue = parsedPart.type;
 
-      final result = await showDialog<ParsedTransaction?>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setStateDialog) => AlertDialog(
-            title: const Text('Edit Transaksi'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: txTypeValue,
-                    decoration: const InputDecoration(labelText: 'Tipe'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'expense',
-                        child: Text('Pengeluaran'),
+      ModalRoute<dynamic>? route;
+      try {
+        final result = await showDialog<ParsedTransaction?>(
+          context: context,
+          builder: (ctx) {
+            route ??= ModalRoute.of(ctx);
+            return StatefulBuilder(
+              builder: (ctx, setStateDialog) => AlertDialog(
+                title: Text(tr('Edit Transaksi', 'Edit Transaction')),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: txTypeValue,
+                        decoration: InputDecoration(
+                          labelText: tr('Tipe', 'Type'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'expense',
+                            child: Text(tr('Pengeluaran', 'Expense')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'income',
+                            child: Text(tr('Pendapatan', 'Income')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'saving',
+                            child: Text(tr('Tabungan', 'Savings')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'investment',
+                            child: Text(tr('Investasi', 'Investment')),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setStateDialog(() => txTypeValue = v ?? 'expense'),
                       ),
-                      DropdownMenuItem(
-                        value: 'income',
-                        child: Text('Pendapatan'),
+                      TextField(
+                        controller: amountCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr('Nominal', 'Amount'),
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
-                      DropdownMenuItem(
-                        value: 'saving',
-                        child: Text('Tabungan'),
+                      TextField(
+                        controller: categoryCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr('Kategori', 'Category'),
+                        ),
                       ),
-                      DropdownMenuItem(
-                        value: 'investment',
-                        child: Text('Investasi'),
+                      TextField(
+                        controller: dateCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr(
+                            'Tanggal (dd/MM/yyyy)',
+                            'Date (dd/MM/yyyy)',
+                          ),
+                        ),
                       ),
                     ],
-                    onChanged: (v) =>
-                        setStateDialog(() => txTypeValue = v ?? 'expense'),
                   ),
-                  TextField(
-                    controller: amountCtrl,
-                    decoration: const InputDecoration(labelText: 'Nominal'),
-                    keyboardType: TextInputType.number,
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(null),
+                    child: Text(tr('Batal', 'Cancel')),
                   ),
-                  TextField(
-                    controller: categoryCtrl,
-                    decoration: const InputDecoration(labelText: 'Kategori'),
-                  ),
-                  TextField(
-                    controller: dateCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Tanggal (dd/MM/yyyy)',
-                    ),
+                  ElevatedButton(
+                    onPressed: () {
+                      final editedAmount =
+                          parseFlexibleAmount(amountCtrl.text) ??
+                          parsedPart.amount;
+                      DateTime? editedDate;
+                      if (dateCtrl.text.trim().isNotEmpty) {
+                        final parts = dateCtrl.text.trim().split('/');
+                        if (parts.length == 3) {
+                          final d = int.tryParse(parts[0]) ?? 0;
+                          final m = int.tryParse(parts[1]) ?? 0;
+                          final y =
+                              int.tryParse(parts[2]) ?? DateTime.now().year;
+                          if (d > 0 && m > 0) editedDate = DateTime(y, m, d);
+                        }
+                      }
+
+                      final edited = parsedPart.copyWith(
+                        amount: editedAmount,
+                        category: categoryCtrl.text.trim().isEmpty
+                            ? parsedPart.category
+                            : categoryCtrl.text.trim(),
+                        date: editedDate ?? parsedPart.date,
+                        isIncome: txTypeValue == 'income',
+                        type: txTypeValue,
+                      );
+                      Navigator.of(ctx).pop(edited);
+                    },
+                    child: Text(tr('Simpan', 'Save')),
                   ),
                 ],
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(null),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  final editedAmount =
-                      double.tryParse(
-                        amountCtrl.text.replaceAll('.', '').replaceAll(',', ''),
-                      ) ??
-                      parsedPart.amount;
-                  DateTime? editedDate;
-                  if (dateCtrl.text.trim().isNotEmpty) {
-                    final parts = dateCtrl.text.trim().split('/');
-                    if (parts.length == 3) {
-                      final d = int.tryParse(parts[0]) ?? 0;
-                      final m = int.tryParse(parts[1]) ?? 0;
-                      final y = int.tryParse(parts[2]) ?? DateTime.now().year;
-                      if (d > 0 && m > 0) editedDate = DateTime(y, m, d);
-                    }
-                  }
-
-                  final edited = ParsedTransaction(
-                    amount: editedAmount,
-                    currency: parsedPart.currency,
-                    category: categoryCtrl.text.trim().isEmpty
-                        ? parsedPart.category
-                        : categoryCtrl.text.trim(),
-                    description: parsedPart.description,
-                    date: editedDate ?? parsedPart.date,
-                    isIncome: txTypeValue == 'income',
-                    type: txTypeValue,
-                    scope: parsedPart.scope,
-                  );
-                  Navigator.of(ctx).pop(edited);
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
-          ),
-        ),
-      );
-      return result;
+            );
+          },
+        );
+        return result;
+      } finally {
+        disposeAfterRoute(route, [amountCtrl, categoryCtrl, dateCtrl]);
+      }
     }
 
     showEditDialogRef = showEditDialog;
@@ -1457,7 +1591,10 @@ class ChatScreen extends HookWidget {
 
         if (txs.isEmpty) {
           await sendSystemReply(
-            '❌ Tidak ada transaksi yang cocok untuk dihapus.',
+            tr(
+              '❌ Tidak ada transaksi yang cocok untuk dihapus.',
+              '❌ No matching transactions to delete.',
+            ),
             groupId: selectedGroupId.value,
           );
           return;
@@ -1468,29 +1605,47 @@ class ChatScreen extends HookWidget {
         pendingDelete.value = {'ids': ids, 'txs': txs};
 
         final sb = StringBuffer();
-        sb.writeln('⚠️ Perintah penghapusan terdeteksi!');
-        sb.writeln('\nAnda akan menghapus ${txs.length} transaksi:');
+        sb.writeln(
+          tr(
+            '⚠️ Perintah penghapusan terdeteksi!',
+            '⚠️ Delete command detected!',
+          ),
+        );
+        sb.writeln(
+          tr(
+            '\nAnda akan menghapus ${txs.length} transaksi:',
+            '\nYou are about to delete ${txs.length} transactions:',
+          ),
+        );
         sb.writeln('');
 
         var i = 1;
         for (final t in txs) {
           final typeLabel =
-              t.type ?? (t.isIncome ? 'Pendapatan' : 'Pengeluaran');
+              t.type ??
+              (t.isIncome
+                  ? tr('Pendapatan', 'Income')
+                  : tr('Pengeluaran', 'Expense'));
           sb.writeln(
             '  ${i++}. ${DateFormat('dd/MM/yyyy').format(t.date)} - '
             '${t.category ?? '-'} - '
-            'Rp ${nf.format(t.amount)} - '
+            '${formatCurrency(t.amount, currencyCode: t.currency)} - '
             '$typeLabel',
           );
           if (i > 20) break; // show max 20 transactions
         }
 
         if (txs.length > 20) {
-          sb.writeln('  ...dan ${txs.length - 20} transaksi lainnya');
+          sb.writeln(
+            tr(
+              '  ...dan ${txs.length - 20} transaksi lainnya',
+              '  ...and ${txs.length - 20} more',
+            ),
+          );
         }
 
         sb.writeln('');
-        sb.writeln('Hapus transaksi ini?');
+        sb.writeln(tr('Hapus transaksi ini?', 'Delete these transactions?'));
 
         await sendSystemReply(
           sb.toString(),
@@ -1524,7 +1679,7 @@ class ChatScreen extends HookWidget {
             now.month + 1,
             1,
           ).subtract(const Duration(milliseconds: 1));
-          periodLabel = 'bulan ini';
+          periodLabel = tr('bulan ini', 'this month');
         }
 
         if (intent['intent'] == 'summary') {
@@ -1542,15 +1697,27 @@ class ChatScreen extends HookWidget {
 
           final buffer = StringBuffer();
           buffer.writeln(
-            '📊 Ringkasan ${periodLabel.isNotEmpty ? periodLabel : 'periode'}:',
+            '📊 ${tr('Ringkasan', 'Summary')} ${periodLabel.isNotEmpty ? periodLabel : tr('periode', 'period')}:',
           );
           buffer.writeln('');
-          buffer.writeln('  💰 Pendapatan: Rp ${nf.format(income)}');
-          buffer.writeln('  💸 Pengeluaran: Rp ${nf.format(expense)}');
-          buffer.writeln('  🏦 Tabungan: Rp ${nf.format(saving)}');
-          buffer.writeln('  📈 Investasi: Rp ${nf.format(investment)}');
-          buffer.writeln('  💵 Saldo bersih: Rp ${nf.format(balance)}');
-          buffer.writeln('  📝 Total transaksi: $count');
+          buffer.writeln(
+            '  💰 ${tr('Pendapatan', 'Income')}: ${formatCurrency(income)}',
+          );
+          buffer.writeln(
+            '  💸 ${tr('Pengeluaran', 'Expense')}: ${formatCurrency(expense)}',
+          );
+          buffer.writeln(
+            '  🏦 ${tr('Tabungan', 'Savings')}: ${formatCurrency(saving)}',
+          );
+          buffer.writeln(
+            '  📈 ${tr('Investasi', 'Investment')}: ${formatCurrency(investment)}',
+          );
+          buffer.writeln(
+            '  💵 ${tr('Saldo bersih', 'Net balance')}: ${formatCurrency(balance)}',
+          );
+          buffer.writeln(
+            '  📝 ${tr('Total transaksi', 'Total transactions')}: $count',
+          );
 
           await sendSystemReply(
             buffer.toString(),
@@ -1567,9 +1734,11 @@ class ChatScreen extends HookWidget {
           );
           setReplies([
             quick(
-              'Lihat transaksi',
+              tr('Lihat transaksi', 'View transactions'),
               () => handleTextRef(
-                'daftar transaksi ${periodLabel.isNotEmpty ? periodLabel : 'bulan ini'}',
+                LocaleService.instance.isIndonesian
+                    ? 'daftar transaksi ${periodLabel.isNotEmpty ? periodLabel : 'bulan ini'}'
+                    : 'list transactions ${periodLabel.isNotEmpty ? periodLabel : 'this month'}',
                 id,
                 timestamp,
               ),
@@ -1585,13 +1754,19 @@ class ChatScreen extends HookWidget {
               start: start,
               end: end,
               period: periodKey,
+              groupId: selectedGroupId.value,
               limit: 100,
             );
 
             if (rows.isNotEmpty) {
               final sb = StringBuffer();
               sb.writeln('');
-              sb.writeln('💎 Detail Tabungan per Kategori:');
+              sb.writeln(
+                tr(
+                  '💎 Detail Tabungan per Kategori:',
+                  '💎 Savings Breakdown by Category:',
+                ),
+              );
               sb.writeln('');
 
               double totalNet = 0.0;
@@ -1612,11 +1787,15 @@ class ChatScreen extends HookWidget {
                     : '-';
 
                 sb.writeln('  • $cat');
-                sb.writeln('    Saldo: Rp ${nf.format(net)}');
                 sb.writeln(
-                  '    Masuk: Rp ${nf.format(deposits)} | Keluar: Rp ${nf.format(withdrawals)}',
+                  '    ${tr('Saldo', 'Balance')}: ${formatCurrency(net)}',
                 );
-                sb.writeln('    $cnt transaksi | Terakhir: $lastDt');
+                sb.writeln(
+                  '    ${tr('Masuk', 'Deposits')}: ${formatCurrency(deposits)} | ${tr('Keluar', 'Withdrawals')}: ${formatCurrency(withdrawals)}',
+                );
+                sb.writeln(
+                  '    $cnt ${tr('transaksi', 'transactions')} | ${tr('Terakhir', 'Last')}: $lastDt',
+                );
                 sb.writeln('');
 
                 totalNet += net;
@@ -1625,9 +1804,9 @@ class ChatScreen extends HookWidget {
               }
 
               sb.writeln('─────────────────');
-              sb.writeln('Total: Rp ${nf.format(totalNet)}');
+              sb.writeln('Total: ${formatCurrency(totalNet)}');
               sb.writeln(
-                'Masuk: Rp ${nf.format(totalDeposits)} | Keluar: Rp ${nf.format(totalWithdrawals)}',
+                '${tr('Masuk', 'Deposits')}: ${formatCurrency(totalDeposits)} | ${tr('Keluar', 'Withdrawals')}: ${formatCurrency(totalWithdrawals)}',
               );
 
               await sendSystemReply(
@@ -1675,30 +1854,40 @@ class ChatScreen extends HookWidget {
 
           if (txs.isEmpty) {
             await sendSystemReply(
-              '📋 Tidak ada transaksi ditemukan untuk periode yang diminta.',
+              tr(
+                '📋 Tidak ada transaksi ditemukan untuk periode yang diminta.',
+                '📋 No transactions found for that period.',
+              ),
               groupId: selectedGroupId.value,
             );
           } else {
             final buffer = StringBuffer();
             buffer.writeln(
-              '📋 Daftar Transaksi ${periodLabel.isNotEmpty ? '($periodLabel)' : ''}:',
+              '📋 ${tr('Daftar Transaksi', 'Transaction List')} ${periodLabel.isNotEmpty ? '($periodLabel)' : ''}:',
             );
             buffer.writeln('');
 
             for (final t in txs) {
               final dateStr = DateFormat('dd/MM').format(t.date);
               final typeLabel =
-                  t.type ?? (t.isIncome ? 'Pendapatan' : 'Pengeluaran');
+                  t.type ??
+                  (t.isIncome
+                      ? tr('Pendapatan', 'Income')
+                      : tr('Pengeluaran', 'Expense'));
               final icon = t.isIncome ? '💰' : '💸';
 
               buffer.writeln('$icon $dateStr - ${t.category ?? '-'}');
-              buffer.writeln('   Rp ${nf.format(t.amount)} - $typeLabel');
+              buffer.writeln(
+                '   ${formatCurrency(t.amount, currencyCode: t.currency)} - $typeLabel',
+              );
             }
 
             if (!periodProvided &&
                 txs.length == ((intent['count'] as int?) ?? 10)) {
               buffer.writeln('');
-              buffer.writeln('...dan transaksi lainnya');
+              buffer.writeln(
+                tr('...dan transaksi lainnya', '...and more transactions'),
+              );
             }
 
             const maxRows = 10;
@@ -1707,7 +1896,7 @@ class ChatScreen extends HookWidget {
               buffer.toString(),
               card: TxListCardData(
                 title:
-                    'Daftar transaksi${periodLabel.isNotEmpty ? ' · $periodLabel' : ''}',
+                    '${tr('Daftar transaksi', 'Transaction list')}${periodLabel.isNotEmpty ? ' · $periodLabel' : ''}',
                 txs: shownTxs,
                 hiddenCount: txs.length - shownTxs.length,
                 onTap: (t) => openTxActions(t),
@@ -1739,7 +1928,7 @@ class ChatScreen extends HookWidget {
 
         if (transactions.length > 1) {
           // Batch transactions - ask before saving
-          pendingBatch.value = {'batch': transactions};
+          pendingBatch.value = {'batch': transactions, 'messageId': id};
           final card = BatchCardData(
             items: [...transactions],
             onEdit: (i) {
@@ -1807,16 +1996,31 @@ class ChatScreen extends HookWidget {
         duration: const Duration(milliseconds: 300),
       );
 
-      final parsed = await ParserService.instance.parseText(result);
-      if (parsed != null) {
+      final intent = await ParserService.instance.parseIntent(result);
+      final createList = intent != null && intent['intent'] == 'create'
+          ? ((intent['transactions'] as List?)?.cast<ParsedTransaction>() ??
+                <ParsedTransaction>[])
+          : <ParsedTransaction>[];
+      if (intent != null &&
+          intent['intent'] == 'create' &&
+          createList.length == 1) {
+        var parsed = await applyLearned(createList.first, result);
+        final missingCategory =
+            (parsed.type == 'expense' || parsed.type == 'income') &&
+            (parsed.category == null || parsed.category!.trim().isEmpty);
+        if (missingCategory) {
+          await askCategory(parsed, heard.id, heard.createdAt);
+          return;
+        }
         final prefs = await SharedPreferences.getInstance();
         await promptConfirm(
           parsed,
           source: 'voice',
           autoSave: prefs.getBool('voice_auto_save') ?? false,
+          messageId: heard.id,
         );
       } else {
-        await askAmountOrHelp(result, uuid.v4(), DateTime.now());
+        await handleTextRef(result, heard.id, heard.createdAt);
       }
     }
 
@@ -1851,7 +2055,7 @@ class ChatScreen extends HookWidget {
               content: Text(msg),
               action: VoiceService.instance.needsSettings
                   ? SnackBarAction(
-                      label: 'Pengaturan',
+                      label: tr('Pengaturan', 'Settings'),
                       onPressed: VoiceService.instance.openSettings,
                     )
                   : null,
@@ -1927,6 +2131,7 @@ class ChatScreen extends HookWidget {
     useEffect(() {
       pendingConfirm.value = null;
       pendingBatch.value = null;
+      batchCard.value = null;
       pendingDelete.value = null;
       pendingCategory.value = null;
       pendingAmount.value = null;
@@ -1938,18 +2143,12 @@ class ChatScreen extends HookWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chat Keuangan'),
+        title: Text(tr('Chat Keuangan', 'Finance Chat')),
         actions: [
           // Network & Sync Status Indicator
           StreamBuilder<(bool, int)>(
             // Poll gently and rebuild only when the state actually changes.
-            stream: Stream<(bool, int)>.periodic(
-              const Duration(seconds: 3),
-              (_) => (
-                AutoSyncService.instance.isOnline,
-                AutoSyncService.instance.pendingSyncCount,
-              ),
-            ).distinct(),
+            stream: syncStream,
             initialData: (
               AutoSyncService.instance.isOnline,
               AutoSyncService.instance.pendingSyncCount,
@@ -1995,16 +2194,18 @@ class ChatScreen extends HookWidget {
                   // Manual sync button
                   IconButton(
                     icon: const Icon(Icons.sync, size: 20),
-                    tooltip: 'Sinkronisasi manual',
+                    tooltip: tr('Sinkronisasi manual', 'Manual sync'),
                     onPressed: AutoSyncService.instance.isSyncing
                         ? null
                         : () async {
                             await AutoSyncService.instance.syncNow();
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Sinkronisasi selesai'),
-                                  duration: Duration(seconds: 2),
+                                SnackBar(
+                                  content: Text(
+                                    tr('Sinkronisasi selesai', 'Sync complete'),
+                                  ),
+                                  duration: const Duration(seconds: 2),
                                 ),
                               );
                             }
@@ -2018,7 +2219,7 @@ class ChatScreen extends HookWidget {
           if (selectedGroupId.value != null)
             IconButton(
               icon: const Icon(Icons.settings),
-              tooltip: 'Pengaturan grup',
+              tooltip: tr('Pengaturan grup', 'Group settings'),
               onPressed: () async {
                 final deleted = await Navigator.of(context).push<bool>(
                   MaterialPageRoute(
@@ -2055,7 +2256,7 @@ class ChatScreen extends HookWidget {
                 const SizedBox(width: 12),
                 ChoiceChip(
                   avatar: const Icon(Icons.person_outline, size: 16),
-                  label: const Text('Pribadi'),
+                  label: Text(tr('Pribadi', 'Personal')),
                   selected: selectedGroupId.value == null,
                   onSelected: (_) async {
                     selectedGroupId.value = null;
@@ -2083,23 +2284,27 @@ class ChatScreen extends HookWidget {
                               children: [
                                 ListTile(
                                   leading: const Icon(Icons.edit),
-                                  title: const Text('Ubah nama grup'),
+                                  title: Text(
+                                    tr('Ubah nama grup', 'Rename group'),
+                                  ),
                                   onTap: () => Navigator.of(ctx).pop('edit'),
                                 ),
                                 ListTile(
                                   leading: const Icon(Icons.group),
-                                  title: const Text('Kelola anggota'),
+                                  title: Text(
+                                    tr('Kelola anggota', 'Manage members'),
+                                  ),
                                   onTap: () =>
                                       Navigator.of(ctx).pop('settings'),
                                 ),
                                 ListTile(
                                   leading: const Icon(Icons.delete_forever),
-                                  title: const Text('Hapus grup'),
+                                  title: Text(tr('Hapus grup', 'Delete group')),
                                   onTap: () => Navigator.of(ctx).pop('delete'),
                                 ),
                                 ListTile(
                                   leading: const Icon(Icons.close),
-                                  title: const Text('Tutup'),
+                                  title: Text(tr('Tutup', 'Close')),
                                   onTap: () => Navigator.of(ctx).pop(null),
                                 ),
                               ],
@@ -2113,47 +2318,59 @@ class ChatScreen extends HookWidget {
                           final editNameCtrl = TextEditingController(
                             text: g.name,
                           );
-                          await showDialog(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Ubah Nama Grup'),
-                              content: TextField(
-                                controller: editNameCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Nama baru',
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(ctx).pop(),
-                                  child: const Text('Batal'),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () async {
-                                    final newName = editNameCtrl.text.trim();
-                                    if (newName.isNotEmpty) {
-                                      final updated = Group(
-                                        id: g.id,
-                                        name: newName,
-                                        description: g.description,
-                                        icon: g.icon,
-                                        createdAt: g.createdAt,
-                                        createdBy: g.createdBy,
-                                      );
-                                      await DBService.instance.updateGroup(
-                                        updated,
-                                      );
-                                      final gs2 = await DBService.instance
-                                          .getGroups();
-                                      groupsState.value = gs2;
-                                    }
-                                    if (ctx.mounted) Navigator.of(ctx).pop();
-                                  },
-                                  child: const Text('Simpan'),
-                                ),
-                              ],
-                            ),
-                          );
+                          ModalRoute<dynamic>? editRoute;
+                          try {
+                            await showDialog(
+                              context: context,
+                              builder: (ctx) {
+                                editRoute ??= ModalRoute.of(ctx);
+                                return AlertDialog(
+                                  title: Text(
+                                    tr('Ubah Nama Grup', 'Rename Group'),
+                                  ),
+                                  content: TextField(
+                                    controller: editNameCtrl,
+                                    decoration: InputDecoration(
+                                      labelText: tr('Nama baru', 'New name'),
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(ctx).pop(),
+                                      child: Text(tr('Batal', 'Cancel')),
+                                    ),
+                                    ElevatedButton(
+                                      onPressed: () async {
+                                        final newName = editNameCtrl.text
+                                            .trim();
+                                        if (newName.isNotEmpty) {
+                                          final updated = Group(
+                                            id: g.id,
+                                            name: newName,
+                                            description: g.description,
+                                            icon: g.icon,
+                                            createdAt: g.createdAt,
+                                            createdBy: g.createdBy,
+                                          );
+                                          await DBService.instance.updateGroup(
+                                            updated,
+                                          );
+                                          final gs2 = await DBService.instance
+                                              .getGroups();
+                                          groupsState.value = gs2;
+                                        }
+                                        if (ctx.mounted)
+                                          Navigator.of(ctx).pop();
+                                      },
+                                      child: Text(tr('Simpan', 'Save')),
+                                    ),
+                                  ],
+                                );
+                              },
+                            );
+                          } finally {
+                            disposeAfterRoute(editRoute, [editNameCtrl]);
+                          }
                         } else if (choice == 'settings') {
                           final deleted = await Navigator.of(context)
                               .push<bool>(
@@ -2180,18 +2397,21 @@ class ChatScreen extends HookWidget {
                           final confirm = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              title: const Text('Hapus Grup'),
-                              content: const Text(
-                                'Yakin ingin menghapus grup ini?',
+                              title: Text(tr('Hapus Grup', 'Delete Group')),
+                              content: Text(
+                                tr(
+                                  'Yakin ingin menghapus grup ini?',
+                                  'Are you sure you want to delete this group?',
+                                ),
                               ),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.of(ctx).pop(false),
-                                  child: const Text('Batal'),
+                                  child: Text(tr('Batal', 'Cancel')),
                                 ),
                                 ElevatedButton(
                                   onPressed: () => Navigator.of(ctx).pop(true),
-                                  child: const Text('Hapus'),
+                                  child: Text(tr('Hapus', 'Delete')),
                                 ),
                               ],
                             ),
@@ -2233,8 +2453,11 @@ class ChatScreen extends HookWidget {
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.group_add_outlined, size: 18),
-                  label: const Text('Grup'),
-                  tooltip: 'Buat grup baru atau gabung dengan undangan',
+                  label: Text(tr('Grup', 'Group')),
+                  tooltip: tr(
+                    'Buat grup baru atau gabung dengan undangan',
+                    'Create a new group or join via invite',
+                  ),
                   onPressed: () async {
                     final choice = await showModalBottomSheet<String>(
                       context: context,
@@ -2245,18 +2468,29 @@ class ChatScreen extends HookWidget {
                           children: [
                             ListTile(
                               leading: const Icon(Icons.add_circle_outline),
-                              title: const Text('Buat grup baru'),
-                              subtitle: const Text(
-                                'Catat bareng keluarga atau pasangan',
+                              title: Text(tr('Buat grup baru', 'Create group')),
+                              subtitle: Text(
+                                tr(
+                                  'Catat bareng keluarga atau pasangan',
+                                  'Track finances together with family or partner',
+                                ),
                               ),
                               onTap: () =>
                                   Navigator.pop(sheetContext, 'create'),
                             ),
                             ListTile(
                               leading: const Icon(Icons.input),
-                              title: const Text('Gabung dengan undangan'),
-                              subtitle: const Text(
-                                'Punya kode dari anggota grup',
+                              title: Text(
+                                tr(
+                                  'Gabung dengan undangan',
+                                  'Join with invite',
+                                ),
+                              ),
+                              subtitle: Text(
+                                tr(
+                                  'Punya kode dari anggota grup',
+                                  'Have a code from a group member',
+                                ),
                               ),
                               onTap: () => Navigator.pop(sheetContext, 'join'),
                             ),
@@ -2277,95 +2511,106 @@ class ChatScreen extends HookWidget {
                     } else if (choice == 'create') {
                       final nameCtrl = TextEditingController();
                       final descCtrl = TextEditingController();
+                      ModalRoute<dynamic>? createRoute;
 
-                      final res = await showDialog<bool?>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Buat Grup Baru'),
-                          content: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              TextField(
-                                controller: nameCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Nama grup',
-                                ),
+                      try {
+                        await showDialog<bool?>(
+                          context: context,
+                          builder: (ctx) {
+                            createRoute ??= ModalRoute.of(ctx);
+                            return AlertDialog(
+                              title: Text(
+                                tr('Buat Grup Baru', 'Create New Group'),
                               ),
-                              TextField(
-                                controller: descCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Deskripsi (opsional)',
-                                ),
+                              content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextField(
+                                    controller: nameCtrl,
+                                    decoration: InputDecoration(
+                                      labelText: tr('Nama grup', 'Group name'),
+                                    ),
+                                  ),
+                                  TextField(
+                                    controller: descCtrl,
+                                    decoration: InputDecoration(
+                                      labelText: tr(
+                                        'Deskripsi (opsional)',
+                                        'Description (optional)',
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.of(ctx).pop(false),
-                              child: const Text('Batal'),
-                            ),
-                            ElevatedButton(
-                              onPressed: () async {
-                                final name = nameCtrl.text.trim();
-                                if (name.isEmpty) return;
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: Text(tr('Batal', 'Cancel')),
+                                ),
+                                ElevatedButton(
+                                  onPressed: () async {
+                                    final name = nameCtrl.text.trim();
+                                    if (name.isEmpty) return;
 
-                                final id = uuid.v4();
-                                final g = Group(
-                                  id: id,
-                                  name: name,
-                                  description: descCtrl.text.trim().isEmpty
-                                      ? null
-                                      : descCtrl.text.trim(),
-                                  icon: null,
-                                  createdAt: DateTime.now(),
-                                  createdBy: AuthService.instance.userId,
-                                );
+                                    final id = uuid.v4();
+                                    final g = Group(
+                                      id: id,
+                                      name: name,
+                                      description: descCtrl.text.trim().isEmpty
+                                          ? null
+                                          : descCtrl.text.trim(),
+                                      icon: null,
+                                      createdAt: DateTime.now(),
+                                      createdBy: AuthService.instance.userId,
+                                    );
 
-                                await DBService.instance.insertGroup(g);
-                                RealtimeSyncService.instance.notifyLocalChange(
-                                  table: 'groups',
-                                  id: g.id,
-                                );
-                                final member = GroupMember(
-                                  id: 'gm_${id}_${AuthService.instance.userId}',
-                                  groupId: id,
-                                  userId: AuthService.instance.userId,
-                                  role: 'owner',
-                                  status: 'accepted',
-                                  joinedAt: DateTime.now(),
-                                );
-                                await DBService.instance.insertGroupMember(
-                                  member,
-                                );
-                                RealtimeSyncService.instance.notifyLocalChange(
-                                  table: 'group_members',
-                                  id: member.id,
-                                );
-                                final gs2 = await DBService.instance
-                                    .getGroups();
-                                groupsState.value = gs2;
-                                selectedGroupId.value = id;
+                                    await DBService.instance.insertGroup(g);
+                                    RealtimeSyncService.instance
+                                        .notifyLocalChange(
+                                          table: 'groups',
+                                          id: g.id,
+                                        );
+                                    final member = GroupMember(
+                                      id: 'gm_${id}_${AuthService.instance.userId}',
+                                      groupId: id,
+                                      userId: AuthService.instance.userId,
+                                      role: 'owner',
+                                      status: 'accepted',
+                                      joinedAt: DateTime.now(),
+                                    );
+                                    await DBService.instance.insertGroupMember(
+                                      member,
+                                    );
+                                    RealtimeSyncService.instance
+                                        .notifyLocalChange(
+                                          table: 'group_members',
+                                          id: member.id,
+                                        );
+                                    final gs2 = await DBService.instance
+                                        .getGroups();
+                                    groupsState.value = gs2;
+                                    selectedGroupId.value = id;
 
-                                await ActiveSpace.instance.select(id);
+                                    await ActiveSpace.instance.select(id);
 
-                                final list2 = await DBService.instance
-                                    .getMessagesForGroup(id);
-                                setMessages(list2);
+                                    final list2 = await DBService.instance
+                                        .getMessagesForGroup(id);
+                                    setMessages(list2);
 
-                                await subscribeRealtime(id);
+                                    await subscribeRealtime(id);
 
-                                if (ctx.mounted) {
-                                  Navigator.of(ctx).pop(true);
-                                }
-                              },
-                              child: const Text('Buat'),
-                            ),
-                          ],
-                        ),
-                      );
-
-                      if (res == true) {
-                        // Group created and selected
+                                    if (ctx.mounted) {
+                                      Navigator.of(ctx).pop(true);
+                                    }
+                                  },
+                                  child: Text(tr('Buat', 'Create')),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      } finally {
+                        disposeAfterRoute(createRoute, [nameCtrl, descCtrl]);
                       }
                     }
                   },
@@ -2391,13 +2636,16 @@ class ChatScreen extends HookWidget {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Catat dengan mengetik',
+                            tr('Catat dengan mengetik', 'Record by typing'),
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Tulis seperti chat biasa, lalu aku catat. Coba salah satu:',
+                            tr(
+                              'Tulis seperti chat biasa, lalu aku catat. Coba salah satu:',
+                              'Write like a normal chat and I\'ll record it. Try one:',
+                            ),
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
@@ -2412,12 +2660,20 @@ class ChatScreen extends HookWidget {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final example in const [
-                                'makan siang 35rb',
-                                'gaji bulan ini 7jt',
-                                'bensin 50rb kemarin',
-                                'kopi 2x 25rb',
-                              ])
+                              for (final example
+                                  in LocaleService.instance.isIndonesian
+                                      ? const [
+                                          'makan siang 35rb',
+                                          'gaji bulan ini 7jt',
+                                          'bensin 50rb kemarin',
+                                          'kopi 2x 25rb',
+                                        ]
+                                      : const [
+                                          'lunch 15',
+                                          'salary this month 3500',
+                                          'gas 30 yesterday',
+                                          'coffee 2x 5',
+                                        ])
                                 ActionChip(
                                   label: Text(example),
                                   onPressed: () {
@@ -2800,232 +3056,285 @@ class ChatScreen extends HookWidget {
 
           // Input bar
           Container(
-            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceContainer,
             ),
-            child: Row(
-              children: [
-                // Voice button
-                IconButton(
-                  icon: Icon(isListening.value ? Icons.mic : Icons.mic_none),
-                  tooltip: isListening.value ? 'Selesai bicara' : 'Input suara',
-                  color: isListening.value
-                      ? Theme.of(context).colorScheme.error
-                      : null,
-                  onPressed: () =>
-                      isListening.value ? finishVoice() : startVoice(),
-                ),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  // Voice button
+                  IconButton(
+                    icon: Icon(isListening.value ? Icons.mic : Icons.mic_none),
+                    tooltip: isListening.value
+                        ? tr('Selesai bicara', 'Finish speaking')
+                        : tr('Input suara', 'Voice input'),
+                    color: isListening.value
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                    onPressed: () =>
+                        isListening.value ? finishVoice() : startVoice(),
+                  ),
 
-                // OCR button
-                IconButton(
-                  icon: const Icon(Icons.camera_alt),
-                  onPressed: () async {
-                    final choice = await showModalBottomSheet<String>(
-                      context: context,
-                      builder: (ctx) => SafeArea(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ListTile(
-                              leading: const Icon(Icons.camera_alt),
-                              title: const Text('Scan dari Kamera'),
-                              onTap: () => Navigator.pop(ctx, 'camera'),
-                            ),
-                            ListTile(
-                              leading: const Icon(Icons.photo_library),
-                              title: const Text('Ambil dari Galeri'),
-                              onTap: () => Navigator.pop(ctx, 'gallery'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-
-                    if (choice == null || !context.mounted) return;
-
-                    try {
-                      final receipt = choice == 'camera'
-                          ? await OCRService.instance.scanFromCamera()
-                          : await OCRService.instance.scanFromGallery();
-
-                      if (receipt == null || !context.mounted) return;
-
-                      double totalAmount = receipt.totalAmount;
-                      if (receipt.items.isNotEmpty) {
-                        final itemsTotal = receipt.items.fold<double>(
-                          0,
-                          (sum, item) => sum + item.price,
-                        );
-                        final selection = await showDialog<String>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Preview Struk'),
-                            content: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('Toko: ${receipt.merchantName}'),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Total Struk: Rp ${nf.format(receipt.totalAmount)}',
-                                  ),
-                                  Text(
-                                    'Total Item: Rp ${nf.format(itemsTotal)}',
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const Text('Item (ringkas):'),
-                                  const SizedBox(height: 6),
-                                  SizedBox(
-                                    height: 200,
-                                    child: ListView.builder(
-                                      shrinkWrap: true,
-                                      itemCount: receipt.items.length > 10
-                                          ? 10
-                                          : receipt.items.length,
-                                      itemBuilder: (c, i) {
-                                        final it = receipt.items[i];
-                                        return Text(
-                                          '- ${it.name} (Rp ${nf.format(it.price)})',
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                  if (receipt.items.length > 10)
-                                    Padding(
-                                      padding: EdgeInsets.only(top: 6),
-                                      child: Text(
-                                        '...dan item lainnya',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                  // OCR button
+                  IconButton(
+                    icon: const Icon(Icons.camera_alt),
+                    tooltip: tr('Scan struk', 'Scan receipt'),
+                    onPressed: () async {
+                      final choice = await showModalBottomSheet<String>(
+                        context: context,
+                        builder: (ctx) => SafeArea(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ListTile(
+                                leading: const Icon(Icons.camera_alt),
+                                title: Text(
+                                  tr('Scan dari Kamera', 'Scan from Camera'),
+                                ),
+                                onTap: () => Navigator.pop(ctx, 'camera'),
                               ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, 'cancel'),
-                                child: const Text('Batal'),
-                              ),
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, 'items'),
-                                child: const Text('Pakai Total Item'),
-                              ),
-                              ElevatedButton(
-                                onPressed: () => Navigator.pop(ctx, 'receipt'),
-                                child: const Text('Pakai Total Struk'),
+                              ListTile(
+                                leading: const Icon(Icons.photo_library),
+                                title: Text(
+                                  tr('Ambil dari Galeri', 'Pick from Gallery'),
+                                ),
+                                onTap: () => Navigator.pop(ctx, 'gallery'),
                               ),
                             ],
                           ),
+                        ),
+                      );
+
+                      if (choice == null || !context.mounted) return;
+
+                      try {
+                        final receipt = choice == 'camera'
+                            ? await OCRService.instance.scanFromCamera()
+                            : await OCRService.instance.scanFromGallery();
+
+                        if (receipt == null || !context.mounted) return;
+
+                        double totalAmount = receipt.totalAmount;
+                        if (receipt.items.isNotEmpty) {
+                          final itemsTotal = receipt.items.fold<double>(
+                            0,
+                            (sum, item) => sum + item.price,
+                          );
+                          final selection = await showDialog<String>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text(
+                                tr('Preview Struk', 'Receipt Preview'),
+                              ),
+                              content: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${tr('Toko', 'Merchant')}: ${receipt.merchantName}',
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      '${tr('Total Struk', 'Receipt Total')}: ${formatCurrency(receipt.totalAmount)}',
+                                    ),
+                                    Text(
+                                      '${tr('Total Item', 'Items Total')}: ${formatCurrency(itemsTotal)}',
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      tr('Item (ringkas):', 'Items (summary):'),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    SizedBox(
+                                      height: 200,
+                                      child: ListView.builder(
+                                        shrinkWrap: true,
+                                        itemCount: receipt.items.length > 10
+                                            ? 10
+                                            : receipt.items.length,
+                                        itemBuilder: (c, i) {
+                                          final it = receipt.items[i];
+                                          return Text(
+                                            '- ${it.name} (${formatCurrency(it.price)})',
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    if (receipt.items.length > 10)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(
+                                          tr(
+                                            '...dan item lainnya',
+                                            '...and more items',
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, 'cancel'),
+                                  child: Text(tr('Batal', 'Cancel')),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, 'items'),
+                                  child: Text(
+                                    tr('Pakai Total Item', 'Use Items Total'),
+                                  ),
+                                ),
+                                ElevatedButton(
+                                  onPressed: () =>
+                                      Navigator.pop(ctx, 'receipt'),
+                                  child: Text(
+                                    tr(
+                                      'Pakai Total Struk',
+                                      'Use Receipt Total',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+
+                          if (selection == 'cancel' || selection == null) {
+                            return;
+                          }
+                          if (selection == 'items') {
+                            totalAmount = itemsTotal;
+                          }
+                        }
+
+                        if (!context.mounted) return;
+
+                        final activeSpec = CurrencyService.instance.spec.value;
+                        final isWholeTotal =
+                            (totalAmount - totalAmount.truncateToDouble())
+                                .abs() <
+                            0.005;
+                        final total = isWholeTotal
+                            ? totalAmount.toStringAsFixed(0)
+                            : totalAmount.toStringAsFixed(2);
+                        final dateText = receipt.date != null
+                            ? ' ${tr('pada', 'on')} ${receipt.date}'
+                            : '';
+                        final ocrText =
+                            '${tr('Belanja', 'Shopping')} ${receipt.merchantName} ${activeSpec.symbol}$total$dateText';
+                        final parsed = await ParserService.instance.parseText(
+                          ocrText,
                         );
 
-                        if (selection == 'cancel' || selection == null) return;
-                        if (selection == 'items') {
-                          totalAmount = itemsTotal;
+                        ParsedTransaction ocrParsed;
+                        if (parsed != null) {
+                          ocrParsed = parsed;
+                        } else {
+                          ocrParsed = ParsedTransaction(
+                            amount: totalAmount,
+                            currency: activeSpec.code,
+                            category: tr('Belanja', 'Shopping'),
+                            description: ocrText,
+                            isIncome: false,
+                            type: 'expense',
+                          );
+                        }
+
+                        await promptConfirm(
+                          ocrParsed,
+                          source: 'ocr',
+                          autoSave: true,
+                        );
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                tr(
+                                  'Gagal membaca struk: $e',
+                                  'Failed to read receipt: $e',
+                                ),
+                              ),
+                            ),
+                          );
                         }
                       }
+                    },
+                  ),
 
-                      if (!context.mounted) return;
-
-                      final total = totalAmount.toStringAsFixed(0);
-                      final dateText = receipt.date != null
-                          ? ' pada ${receipt.date}'
-                          : '';
-                      final ocrText =
-                          'Belanja ${receipt.merchantName} Rp $total$dateText';
-                      final parsed = await ParserService.instance.parseText(
-                        ocrText,
-                      );
-
-                      ParsedTransaction ocrParsed;
-                      if (parsed != null) {
-                        ocrParsed = parsed;
-                      } else {
-                        ocrParsed = ParsedTransaction(
-                          amount: totalAmount,
-                          currency: 'IDR',
-                          category: 'Belanja',
-                          description: ocrText,
-                          isIncome: false,
-                          type: 'expense',
-                        );
-                      }
-
-                      await promptConfirm(
-                        ocrParsed,
-                        source: 'ocr',
-                        autoSave: true,
-                      );
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Gagal membaca struk: $e')),
-                        );
-                      }
-                    }
-                  },
-                ),
-
-                // Text input
-                Expanded(
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    child: TextField(
-                      controller: controller,
-                      scrollController: inputScrollController,
-                      decoration: InputDecoration(
-                        hintText: isListening.value
-                            ? 'Mendengarkan…'
-                            : selectedGroupId.value == null
-                            ? 'Contoh: makan siang 35rb'
-                            : 'Catat ke ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'grup'}: makan siang 35rb',
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 10),
+                  // Text input
+                  Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
                       ),
-                      maxLines: null,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (text) async {
-                        final trimmed = text.trim();
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: TextField(
+                        controller: controller,
+                        scrollController: inputScrollController,
+                        decoration: InputDecoration(
+                          hintText: isListening.value
+                              ? tr('Mendengarkan…', 'Listening…')
+                              : selectedGroupId.value == null
+                              ? tr(
+                                  'Contoh: makan siang 35rb',
+                                  'Example: lunch 15',
+                                )
+                              : tr(
+                                  'Catat ke ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'grup'}: makan siang 35rb',
+                                  'Record to ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'group'}: lunch 15',
+                                ),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
+                        ),
+                        maxLines: null,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (text) async {
+                          final trimmed = text.trim();
+                          controller.clear();
+                          await sendMessage(trimmed);
+                        },
+                      ),
+                    ),
+                  ),
+
+                  // Send button
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.send),
+                      color: Theme.of(context).colorScheme.onPrimary,
+                      iconSize: 20,
+                      onPressed: () async {
+                        final text = controller.text.trim();
+                        if (text.isEmpty) return;
                         controller.clear();
-                        await sendMessage(trimmed);
+                        await sendMessage(text);
                       },
                     ),
                   ),
-                ),
-
-                // Send button
-                Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: IconButton(
-                    icon: const Icon(Icons.send),
-                    color: Theme.of(context).colorScheme.onPrimary,
-                    iconSize: 20,
-                    onPressed: () async {
-                      final text = controller.text.trim();
-                      if (text.isEmpty) return;
-                      controller.clear();
-                      await sendMessage(text);
-                    },
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

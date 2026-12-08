@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -147,14 +148,17 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus anggaran?'),
+        title: Text(tr('Hapus anggaran?', 'Delete budget?')),
         content: Text(
-          'Anggaran bulanan untuk "${budget.category}" akan dihapus.',
+          tr(
+            'Anggaran bulanan untuk "${budget.category}" akan dihapus.',
+            'Monthly budget for "${budget.category}" will be deleted.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -162,7 +166,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
               backgroundColor: Theme.of(ctx).colorScheme.error,
               foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
-            child: const Text('Hapus'),
+            child: Text(tr('Hapus', 'Delete')),
           ),
         ],
       ),
@@ -181,205 +185,263 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   }
 
   Future<void> _openEditor({Budget? existing}) async {
+    final hasFraction =
+        existing != null &&
+        (existing.limitAmount - existing.limitAmount.truncateToDouble()).abs() >
+            0.005;
     final amountCtrl = TextEditingController(
-      text: existing != null ? existing.limitAmount.toStringAsFixed(0) : '',
+      text: existing != null
+          ? (hasFraction
+                ? existing.limitAmount.toStringAsFixed(2)
+                : existing.limitAmount.toStringAsFixed(0))
+          : '',
     );
     final customCatCtrl = TextEditingController(text: existing?.category ?? '');
     String? selectedCat = existing?.category;
     double threshold = existing?.alertThreshold ?? 0.8;
+    String? formError;
 
     final categoryNames = <String>{
       for (final c in _expenseCategories) c.name,
       if (existing != null) existing.category,
     }.toList()..sort();
 
-    final saved = await showModalBottomSheet<Budget>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final cs = Theme.of(ctx).colorScheme;
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                8,
-                20,
-                MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      existing == null
-                          ? 'Atur anggaran kategori'
-                          : 'Ubah anggaran ${existing.category}',
-                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (existing == null) ...[
-                      if (categoryNames.isNotEmpty) ...[
-                        Text(
-                          'Pilih kategori pengeluaran',
-                          style: Theme.of(ctx).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final name in categoryNames.take(12))
-                              ChoiceChip(
-                                label: Text(name),
-                                selected: selectedCat == name,
-                                onSelected: (_) {
-                                  setSheetState(() {
-                                    selectedCat = name;
-                                    customCatCtrl.text = name;
-                                  });
-                                },
+    ModalRoute<dynamic>? route;
+    try {
+      final saved = await showModalBottomSheet<Budget>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (ctx) {
+          route ??= ModalRoute.of(ctx);
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final cs = Theme.of(ctx).colorScheme;
+              final currencyCode = CurrencyService.instance.code;
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  8,
+                  20,
+                  MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        existing == null
+                            ? tr(
+                                'Atur anggaran kategori',
+                                'Set category budget',
+                              )
+                            : tr(
+                                'Ubah anggaran ${existing.category}',
+                                'Edit budget ${existing.category}',
                               ),
-                          ],
+                        style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (existing == null) ...[
+                        if (categoryNames.isNotEmpty) ...[
+                          Text(
+                            tr(
+                              'Pilih kategori pengeluaran',
+                              'Choose expense category',
+                            ),
+                            style: Theme.of(ctx).textTheme.labelLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final name in categoryNames.take(12))
+                                ChoiceChip(
+                                  label: Text(name),
+                                  selected: selectedCat == name,
+                                  onSelected: (_) {
+                                    setSheetState(() {
+                                      selectedCat = name;
+                                      customCatCtrl.text = name;
+                                      formError = null;
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextField(
+                          controller: customCatCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(
+                            labelText: tr('Nama kategori', 'Category name'),
+                            hintText: tr(
+                              'Contoh: Makanan & Minuman',
+                              'Example: Food & Dining',
+                            ),
+                            prefixIcon: const Icon(Icons.category_outlined),
+                          ),
+                          onChanged: (v) {
+                            selectedCat = v.trim();
+                            if (formError != null) {
+                              setSheetState(() => formError = null);
+                            }
+                          },
                         ),
                         const SizedBox(height: 12),
                       ],
                       TextField(
-                        controller: customCatCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Nama kategori',
-                          hintText: 'Contoh: Makanan & Minuman',
-                          prefixIcon: Icon(Icons.category_outlined),
+                        controller: amountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
                         ),
-                        onChanged: (v) => selectedCat = v.trim(),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    TextField(
-                      controller: amountCtrl,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                        labelText: 'Batas anggaran per bulan (Rp)',
-                        hintText: 'Contoh: 1500000',
-                        prefixIcon: Icon(Icons.payments_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Peringatan dini saat pemakaian mencapai',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final opt in const [0.75, 0.8, 0.9])
-                          ChoiceChip(
-                            label: Text('${(opt * 100).round()}%'),
-                            selected: (threshold - opt).abs() < 0.01,
-                            onSelected: (_) =>
-                                setSheetState(() => threshold = opt),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        if (existing != null) ...[
-                          TextButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _deleteBudget(existing);
-                            },
-                            icon: Icon(Icons.delete_outline, color: cs.error),
-                            label: Text(
-                              'Hapus',
-                              style: TextStyle(color: cs.error),
-                            ),
-                          ),
-                          const Spacer(),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                         ],
-                        if (existing == null) const Spacer(),
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Batal'),
+                        decoration: InputDecoration(
+                          labelText: tr(
+                            'Batas anggaran per bulan ($currencyCode)',
+                            'Monthly budget limit ($currencyCode)',
+                          ),
+                          hintText: currencyCode == 'IDR'
+                              ? tr('Contoh: 1500000', 'Example: 1500000')
+                              : 'Example: 500',
+                          prefixIcon: const Icon(Icons.payments_outlined),
                         ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () {
-                            final cat =
-                                (existing?.category ??
-                                        customCatCtrl.text.trim())
-                                    .trim();
-                            final rawLimit = double.tryParse(
-                              amountCtrl.text.trim(),
-                            );
-                            if (cat.isEmpty ||
-                                rawLimit == null ||
-                                rawLimit <= 0) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
+                        onChanged: (_) {
+                          if (formError != null) {
+                            setSheetState(() => formError = null);
+                          }
+                        },
+                      ),
+                      if (formError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          formError!,
+                          style: TextStyle(color: cs.error, fontSize: 13),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Text(
+                        tr(
+                          'Peringatan dini saat pemakaian mencapai',
+                          'Early warning when spending reaches',
+                        ),
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final opt in const [0.75, 0.8, 0.9])
+                            ChoiceChip(
+                              label: Text('${(opt * 100).round()}%'),
+                              selected: (threshold - opt).abs() < 0.01,
+                              onSelected: (_) =>
+                                  setSheetState(() => threshold = opt),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          if (existing != null) ...[
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _deleteBudget(existing);
+                              },
+                              icon: Icon(Icons.delete_outline, color: cs.error),
+                              label: Text(
+                                tr('Hapus', 'Delete'),
+                                style: TextStyle(color: cs.error),
+                              ),
+                            ),
+                            const Spacer(),
+                          ],
+                          if (existing == null) const Spacer(),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(tr('Batal', 'Cancel')),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: () {
+                              final cat =
+                                  (existing?.category ??
+                                          customCatCtrl.text.trim())
+                                      .trim();
+                              final rawLimit = parseFlexibleAmount(
+                                amountCtrl.text.trim(),
+                              );
+                              if (cat.isEmpty ||
+                                  rawLimit == null ||
+                                  rawLimit <= 0) {
+                                setSheetState(() {
+                                  formError = tr(
                                     'Isi kategori dan batas anggaran lebih dari 0',
-                                  ),
+                                    'Enter a category and budget limit above 0',
+                                  );
+                                });
+                                return;
+                              }
+
+                              final groupId =
+                                  ActiveSpace.instance.groupId.value;
+                              // Reuse existing budget ID if editing or updating same category.
+                              final match =
+                                  existing ??
+                                  _items
+                                      .where(
+                                        (i) =>
+                                            i.budget.category
+                                                .trim()
+                                                .toLowerCase() ==
+                                            cat.toLowerCase(),
+                                      )
+                                      .map((i) => i.budget)
+                                      .firstOrNull;
+                              final now = DateTime.now();
+                              Navigator.pop(
+                                ctx,
+                                Budget(
+                                  id: match?.id ?? const Uuid().v4(),
+                                  category: match?.category ?? cat,
+                                  limitAmount: rawLimit,
+                                  period: 'monthly',
+                                  alertThreshold: threshold,
+                                  scope: groupId == null ? 'personal' : 'group',
+                                  groupId: groupId,
+                                  userId: match?.userId,
+                                  createdAt: match?.createdAt ?? now,
+                                  updatedAt: now,
+                                  version: (match?.version ?? 0) + 1,
                                 ),
                               );
-                              return;
-                            }
-
-                            final groupId = ActiveSpace.instance.groupId.value;
-                            // Reuse existing budget ID if editing or updating same category.
-                            final match =
-                                existing ??
-                                _items
-                                    .where(
-                                      (i) =>
-                                          i.budget.category
-                                              .trim()
-                                              .toLowerCase() ==
-                                          cat.toLowerCase(),
-                                    )
-                                    .map((i) => i.budget)
-                                    .firstOrNull;
-                            final now = DateTime.now();
-                            Navigator.pop(
-                              ctx,
-                              Budget(
-                                id: match?.id ?? const Uuid().v4(),
-                                category: match?.category ?? cat,
-                                limitAmount: rawLimit,
-                                period: 'monthly',
-                                alertThreshold: threshold,
-                                scope: groupId == null ? 'personal' : 'group',
-                                groupId: groupId,
-                                userId: match?.userId,
-                                createdAt: match?.createdAt ?? now,
-                                updatedAt: now,
-                                version: (match?.version ?? 0) + 1,
-                              ),
-                            );
-                          },
-                          child: const Text('Simpan'),
-                        ),
-                      ],
-                    ),
-                  ],
+                            },
+                            child: Text(tr('Simpan', 'Save')),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        );
-      },
-    );
+              );
+            },
+          );
+        },
+      );
 
-    if (saved != null && mounted) {
-      await _saveBudget(saved);
+      if (saved != null && mounted) {
+        await _saveBudget(saved);
+      }
+    } finally {
+      disposeAfterRoute(route, [amountCtrl, customCatCtrl]);
     }
   }
 
@@ -388,7 +450,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final f = context.finance;
-    final monthLabel = DateFormat('MMMM yyyy', 'id').format(_selectedMonth);
+    final monthLabel = formatLocalizedDate(_selectedMonth, 'MMMM yyyy');
 
     final totalLimit = _items.fold<double>(
       0,
@@ -399,11 +461,11 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final overallStatus = statusForRatio(overallRatio, 0.8);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Anggaran Bulanan')),
+      appBar: AppBar(title: Text(tr('Anggaran Bulanan', 'Monthly Budgets'))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(),
         icon: const Icon(Icons.add),
-        label: const Text('Atur anggaran'),
+        label: Text(tr('Atur anggaran', 'Set budget')),
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -411,7 +473,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
           children: [
             if (widget.showSpaceSwitcher) ...[
-              const SpaceSwitcher(label: 'Ruang'),
+              SpaceSwitcher(label: tr('Ruang', 'Space')),
               const SizedBox(height: 8),
             ],
             AppCard(
@@ -421,7 +483,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.chevron_left),
-                    tooltip: 'Bulan sebelumnya',
+                    tooltip: tr('Bulan sebelumnya', 'Previous month'),
                     onPressed: () => _shiftMonth(-1),
                   ),
                   Text(
@@ -432,7 +494,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.chevron_right),
-                    tooltip: 'Bulan berikutnya',
+                    tooltip: tr('Bulan berikutnya', 'Next month'),
                     onPressed: () => _shiftMonth(1),
                   ),
                 ],
@@ -448,10 +510,12 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             ] else if (_items.isEmpty) ...[
               EmptyState(
                 icon: Icons.pie_chart_outline_rounded,
-                title: 'Belum ada anggaran',
-                message:
-                    'Tetapkan batas pengeluaran bulanan per kategori dan dapatkan peringatan otomatis sebelum kebablasan.',
-                actionLabel: 'Atur anggaran pertama',
+                title: tr('Belum ada anggaran', 'No budgets yet'),
+                message: tr(
+                  'Tetapkan batas pengeluaran bulanan per kategori dan dapatkan peringatan otomatis sebelum kebablasan.',
+                  'Set monthly spending caps per category and get alerts before overspending.',
+                ),
+                actionLabel: tr('Atur anggaran pertama', 'Set first budget'),
                 onAction: () => _openEditor(),
               ),
             ] else ...[
@@ -483,7 +547,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
 Color _colorForStatus(BudgetStatus status, FinancePalette f, ColorScheme cs) {
   return switch (status) {
     BudgetStatus.exceeded => f.expense,
-    BudgetStatus.warning => const Color(0xFFD97706),
+    BudgetStatus.warning => f.gold,
     BudgetStatus.ok => f.income,
   };
 }
@@ -518,7 +582,7 @@ class _SummaryCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Total anggaran bulan ini',
+                tr('Total anggaran bulan ini', 'Monthly budget total'),
                 style: tt.labelLarge?.copyWith(color: cs.onSurfaceVariant),
               ),
               Text(
@@ -541,7 +605,10 @@ class _SummaryCard extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                'dari ${formatRupiah(totalLimit)}',
+                tr(
+                  'dari ${formatRupiah(totalLimit)}',
+                  'of ${formatRupiah(totalLimit)}',
+                ),
                 style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
             ],
@@ -559,8 +626,14 @@ class _SummaryCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             remaining >= 0
-                ? 'Sisa anggaran ${formatRupiah(remaining)}'
-                : 'Melebihi anggaran ${formatRupiah(remaining.abs())}',
+                ? tr(
+                    'Sisa anggaran ${formatRupiah(remaining)}',
+                    'Remaining ${formatRupiah(remaining)}',
+                  )
+                : tr(
+                    'Melebihi anggaran ${formatRupiah(remaining.abs())}',
+                    'Over budget by ${formatRupiah(remaining.abs())}',
+                  ),
             style: tt.bodySmall?.copyWith(
               color: remaining >= 0 ? cs.onSurfaceVariant : barColor,
               fontWeight: remaining >= 0 ? FontWeight.normal : FontWeight.w600,
@@ -590,9 +663,9 @@ class _BudgetCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final color = _colorForStatus(item.status, palette, cs);
     final statusLabel = switch (item.status) {
-      BudgetStatus.exceeded => 'Terlampaui',
-      BudgetStatus.warning => 'Hampir habis',
-      BudgetStatus.ok => 'Aman',
+      BudgetStatus.exceeded => tr('Terlampaui', 'Exceeded'),
+      BudgetStatus.warning => tr('Hampir habis', 'Nearly full'),
+      BudgetStatus.ok => tr('Aman', 'On track'),
     };
 
     return AppCard(
@@ -647,8 +720,14 @@ class _BudgetCard extends StatelessWidget {
               ),
               Text(
                 item.remaining >= 0
-                    ? 'Sisa ${formatRupiah(item.remaining)}'
-                    : 'Lebih ${formatRupiah(item.remaining.abs())}',
+                    ? tr(
+                        'Sisa ${formatRupiah(item.remaining)}',
+                        'Left ${formatRupiah(item.remaining)}',
+                      )
+                    : tr(
+                        'Lebih ${formatRupiah(item.remaining.abs())}',
+                        'Over ${formatRupiah(item.remaining.abs())}',
+                      ),
                 style: tt.bodySmall?.copyWith(
                   color: item.remaining >= 0 ? cs.onSurfaceVariant : color,
                   fontWeight: FontWeight.w600,

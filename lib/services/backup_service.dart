@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 
 /// How much of the user's own (non-group) data lives only on this phone.
@@ -216,7 +217,12 @@ class BackupService {
   }) async {
     final tables = parseBackupTables(jsonText);
     if (tables == null) {
-      throw const FormatException('File bukan cadangan CoinVlo yang valid.');
+      throw FormatException(
+        tr(
+          'File bukan cadangan CoinVlo yang valid.',
+          'File is not a valid CoinVlo backup.',
+        ),
+      );
     }
     final isLiveDb = db == null;
     final targetDb = db ?? await DBService.instance.database;
@@ -317,7 +323,7 @@ class BackupService {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/json')],
-        subject: 'Cadangan CoinVlo',
+        subject: tr('Cadangan CoinVlo', 'CoinVlo Backup'),
         sharePositionOrigin: origin,
       ),
     );

@@ -7,6 +7,8 @@ import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +50,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _dailyInsights = prefs.getBool(_keyDailyInsights) ?? false;
       _groupActivity =
@@ -55,30 +58,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     });
     await _loadRealtimeNotifs();
     _subscribeRealtime();
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 
   Future<void> _loadRealtimeNotifs() async {
+    final uid = AuthService.instance.userId;
+    if (uid.isEmpty || uid == 'local_user') return;
     try {
-      final uid = AuthService.instance.userId;
       final rows = await Supabase.instance.client
           .from('notifications')
           .select()
           .eq('user_id', uid)
           .order('created_at', ascending: false)
           .limit(50);
-      if (rows is List) {
-        setState(() {
-          _realtimeNotifs = rows
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _realtimeNotifs = rows
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      });
     } catch (_) {}
   }
 
   void _subscribeRealtime() {
     final uid = AuthService.instance.userId;
+    if (uid.isEmpty || uid == 'local_user') return;
     _channel?.unsubscribe();
     _channel = Supabase.instance.client.channel('notifs:$uid');
     _channel!.onPostgresChanges(
@@ -92,7 +97,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
       callback: (payload) {
         final data = payload.newRecord;
-        if (data.isEmpty) return;
+        if (data.isEmpty || !mounted) return;
         setState(() {
           _realtimeNotifs = [
             Map<String, dynamic>.from(data),
@@ -131,8 +136,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _sendTest() async {
     await SmartNotificationService.instance.showNotification(
       id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      title: 'Notifikasi Aktif',
-      body: 'Pengingat & saran pintar sudah siap.',
+      title: tr('Notifikasi Aktif', 'Notifications Active'),
+      body: tr(
+        'Pengingat & saran pintar sudah siap.',
+        'Reminders and smart insights are ready.',
+      ),
     );
   }
 
@@ -157,17 +165,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     try {
       await GroupService.instance.respondToInvite(memberId, accept: accept);
       await _markRead(n);
+      if (accept) {
+        try {
+          await SyncService.instance.syncAll();
+        } catch (_) {}
+        await _loadRealtimeNotifs();
+      }
       if (mounted && accept) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Bergabung ke $groupName')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tr('Bergabung ke $groupName', 'Joined $groupName')),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              accept ? 'Gagal menerima undangan' : 'Gagal menolak undangan',
+              accept
+                  ? tr('Gagal menerima undangan', 'Failed to accept invite')
+                  : tr('Gagal menolak undangan', 'Failed to decline invite'),
             ),
           ),
         );
@@ -196,8 +214,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final day = DateTime(t.year, t.month, t.day);
     final diff = today.difference(day).inDays;
     if (diff == 0) return DateFormat('HH:mm').format(t);
-    if (diff == 1) return 'Kemarin';
-    return DateFormat('d MMM', 'id').format(t);
+    if (diff == 1) return tr('Kemarin', 'Yesterday');
+    return formatLocalizedDate(t, 'd MMM');
   }
 
   @override
@@ -208,7 +226,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Notifikasi')),
+        appBar: AppBar(title: Text(tr('Notifikasi', 'Notifications'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           physics: const NeverScrollableScrollPhysics(),
@@ -227,27 +245,34 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifikasi'),
+        title: Text(tr('Notifikasi', 'Notifications')),
         actions: [
           HintIcon(
-            title: 'Panduan Notifikasi',
-            message:
-                'Notifikasi dibagi menjadi 2 jenis:\n\n'
-                '1. Notifikasi Grup: Undangan grup, aktivitas anggota, dll.\n'
-                '2. Pengingat: Insight harian otomatis tentang keuangan Anda.\n\n'
-                'Tips: Aktifkan "Insight Harian" untuk mendapat ringkasan keuangan setiap hari.',
+            title: tr('Panduan Notifikasi', 'Notifications Guide'),
+            message: tr(
+              'Notifikasi dibagi menjadi 2 jenis:\n\n'
+                  '1. Notifikasi Grup: Undangan grup, aktivitas anggota, dll.\n'
+                  '2. Pengingat: Insight harian otomatis tentang keuangan Anda.\n\n'
+                  'Tips: Aktifkan "Insight Harian" untuk mendapat ringkasan keuangan setiap hari.',
+              'Notifications are organized into 2 types:\n\n'
+                  '1. Group Activity: Invites, member transactions, and messages.\n'
+                  '2. Reminders: Automatic daily financial insights.\n\n'
+                  'Tip: Enable "Daily insights" for a daily financial summary.',
+            ),
             icon: Icons.help_outline,
           ),
           IconButton(
-            tooltip: 'Tandai semua dibaca',
+            tooltip: tr('Tandai semua dibaca', 'Mark all as read'),
             icon: const Icon(Icons.done_all),
             onPressed: () async {
+              final uid = AuthService.instance.userId;
+              if (uid.isEmpty || uid == 'local_user') return;
               try {
-                final uid = AuthService.instance.userId;
                 await Supabase.instance.client
                     .from('notifications')
                     .update({'is_read': true})
                     .eq('user_id', uid);
+                if (!mounted) return;
                 setState(() {
                   for (final n in _realtimeNotifs) {
                     n['is_read'] = true;
@@ -261,14 +286,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          const SectionHeader('Aktivitas grup'),
+          SectionHeader(tr('Aktivitas grup', 'Group activity')),
           if (notifs.isEmpty)
-            const AppCard(
+            AppCard(
               child: Row(
                 children: [
-                  Icon(Icons.notifications_none),
-                  SizedBox(width: 12),
-                  Expanded(child: Text('Belum ada notifikasi.')),
+                  const Icon(Icons.notifications_none),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      tr('Belum ada notifikasi.', 'No notifications yet.'),
+                    ),
+                  ),
                 ],
               ),
             )
@@ -280,7 +309,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   final type = n['type']?.toString();
                   final data = _readData(n['data']);
                   final memberId = data['member_id']?.toString();
-                  final groupName = data['group_name']?.toString() ?? 'Grup';
+                  final groupName =
+                      data['group_name']?.toString() ?? tr('Grup', 'Group');
                   final showInvite =
                       type == 'group_invite' && memberId != null && !isRead;
                   return AppCard(
@@ -303,7 +333,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      n['title']?.toString() ?? 'Notifikasi',
+                                      n['title']?.toString() ??
+                                          tr('Notifikasi', 'Notification'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: tt.bodyLarge?.copyWith(
@@ -354,7 +385,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         style: OutlinedButton.styleFrom(
                                           minimumSize: const Size(0, 40),
                                         ),
-                                        child: const Text('Tolak'),
+                                        child: Text(tr('Tolak', 'Decline')),
                                       ),
                                       const SizedBox(width: 8),
                                       FilledButton(
@@ -367,7 +398,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         style: FilledButton.styleFrom(
                                           minimumSize: const Size(0, 40),
                                         ),
-                                        child: const Text('Terima'),
+                                        child: Text(tr('Terima', 'Accept')),
                                       ),
                                     ],
                                   ),
@@ -383,7 +414,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               const SizedBox(height: 8),
             ],
           const SizedBox(height: 16),
-          const SectionHeader('Pengingat'),
+          SectionHeader(tr('Pengingat', 'Reminders')),
           AppCard(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
@@ -394,9 +425,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     color: f.income,
                     size: 40,
                   ),
-                  title: const Text('Aktivitas grup'),
-                  subtitle: const Text(
-                    'Beri tahu saat anggota mencatat transaksi atau mengirim pesan',
+                  title: Text(tr('Aktivitas grup', 'Group activity')),
+                  subtitle: Text(
+                    tr(
+                      'Beri tahu saat anggota mencatat transaksi atau mengirim pesan',
+                      'Notify when members record transactions or send messages',
+                    ),
                   ),
                   value: _groupActivity,
                   onChanged: _toggleGroupActivity,
@@ -407,9 +441,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     color: f.gold,
                     size: 40,
                   ),
-                  title: const Text('Insight harian'),
-                  subtitle: const Text(
-                    'Dapatkan ringkasan keuangan setiap hari',
+                  title: Text(tr('Insight harian', 'Daily insights')),
+                  subtitle: Text(
+                    tr(
+                      'Dapatkan ringkasan keuangan setiap hari',
+                      'Get a daily financial summary',
+                    ),
                   ),
                   value: _dailyInsights,
                   onChanged: _toggleDailyInsights,
@@ -420,8 +457,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     color: f.saving,
                     size: 40,
                   ),
-                  title: const Text('Kirim notifikasi uji'),
-                  subtitle: const Text('Pastikan notifikasi berfungsi'),
+                  title: Text(
+                    tr('Kirim notifikasi uji', 'Send test notification'),
+                  ),
+                  subtitle: Text(
+                    tr(
+                      'Pastikan notifikasi berfungsi',
+                      'Verify notifications are working',
+                    ),
+                  ),
                   onTap: _sendTest,
                 ),
               ],
@@ -430,7 +474,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text(
-              'Pengingat harian berjalan di background. Insight detail akan tampil saat aplikasi aktif.',
+              tr(
+                'Pengingat harian berjalan di background. Insight detail akan tampil saat aplikasi aktif.',
+                'Daily reminders run in the background. Detailed insights appear when opening the app.',
+              ),
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),

@@ -33,3 +33,35 @@ String formatCurrency(num value, {String? currencyCode}) {
 
 /// Backwards-compatible alias that formats using the active currency.
 String formatRupiah(num value) => formatCurrency(value);
+
+/// Parses user-typed monetary strings in Indonesian (`1.250.000`, `12,50`)
+/// or international (`1,250.50`, `12.50`, `$12.50`, `Rp 50.000`) formats.
+double? parseFlexibleAmount(String raw) {
+  final stripped = raw.replaceAll(RegExp(r'[^0-9.,]'), '').trim();
+  if (stripped.isEmpty) return null;
+
+  final hasComma = stripped.contains(',');
+  final hasDot = stripped.contains('.');
+  String normalized = stripped;
+
+  if (hasComma && hasDot) {
+    if (stripped.lastIndexOf('.') > stripped.lastIndexOf(',')) {
+      normalized = stripped.replaceAll(',', '');
+    } else {
+      normalized = stripped.replaceAll('.', '').replaceAll(',', '.');
+    }
+  } else if (hasComma) {
+    final parts = stripped.split(',');
+    if (parts.length > 2 || parts.last.length == 3) {
+      normalized = parts.join();
+    } else {
+      normalized = stripped.replaceAll(',', '.');
+    }
+  } else if (hasDot) {
+    final parts = stripped.split('.');
+    if (parts.length > 2 || parts.last.length == 3) {
+      normalized = parts.join();
+    }
+  }
+  return double.tryParse(normalized);
+}

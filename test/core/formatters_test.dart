@@ -11,4 +11,17 @@ void main() {
   test('formatNumber has no currency prefix', () {
     expect(formatNumber(35000), '35.000');
   });
+
+  test('parseFlexibleAmount parses Indonesian and international decimals', () {
+    expect(parseFlexibleAmount('1.250.000'), 1250000);
+    expect(parseFlexibleAmount('1,250,000'), 1250000);
+    expect(parseFlexibleAmount('1,250.50'), 1250.5);
+    expect(parseFlexibleAmount('1.250,50'), 1250.5);
+    expect(parseFlexibleAmount('12.50'), 12.5);
+    expect(parseFlexibleAmount('12,50'), 12.5);
+    expect(parseFlexibleAmount(r'$12.50'), 12.5);
+    expect(parseFlexibleAmount('Rp 50.000'), 50000);
+    expect(parseFlexibleAmount(''), isNull);
+    expect(parseFlexibleAmount('abc'), isNull);
+  });
 }

@@ -3,11 +3,12 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:async';
 import 'package:showcaseview/showcaseview.dart';
@@ -17,7 +18,6 @@ class GoldSavingsScreen extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nf = NumberFormat('#,##0', 'id');
     final uuid = const Uuid();
     final types = useState<List<GoldType>>([]);
     final holdings = useState<List<GoldHolding>>([]);
@@ -25,6 +25,7 @@ class GoldSavingsScreen extends HookWidget {
     final groups = useState<List<Group>>([]);
     final selectedGroupId = useState<String?>(null);
     final isLoading = useState(true);
+    final didInit = useRef(false);
     final selectedTab = useState(0); // 0 = Holdings, 1 = Transactions
     final goldTourStarted = useState(false);
     final goldShowcaseContext = useState<BuildContext?>(null);
@@ -35,16 +36,32 @@ class GoldSavingsScreen extends HookWidget {
 
     Future<void> loadData() async {
       isLoading.value = true;
-      types.value = await DBService.instance.getGoldTypes(
-        groupId: selectedGroupId.value,
-      );
-      holdings.value = await DBService.instance.getGoldHoldings(
-        groupId: selectedGroupId.value,
-      );
-      transactions.value = await DBService.instance.getGoldTransactions(
-        groupId: selectedGroupId.value,
-      );
-      isLoading.value = false;
+      try {
+        types.value = await DBService.instance.getGoldTypes(
+          groupId: selectedGroupId.value,
+        );
+        holdings.value = await DBService.instance.getGoldHoldings(
+          groupId: selectedGroupId.value,
+        );
+        transactions.value = await DBService.instance.getGoldTransactions(
+          groupId: selectedGroupId.value,
+        );
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr(
+                  'Gagal memuat data emas: $e',
+                  'Failed to load gold data: $e',
+                ),
+              ),
+            ),
+          );
+        }
+      } finally {
+        isLoading.value = false;
+      }
     }
 
     Future<void> loadGroupsAndSyncSelection() async {
@@ -73,9 +90,10 @@ class GoldSavingsScreen extends HookWidget {
       Future<void> init() async {
         try {
           await loadGroupsAndSyncSelection();
+          didInit.value = true;
           await loadData();
         } catch (e) {
-          print('Error loading gold data: $e');
+          didInit.value = true;
           isLoading.value = false;
         }
       }
@@ -85,6 +103,7 @@ class GoldSavingsScreen extends HookWidget {
     }, const []);
 
     useEffect(() {
+      if (!didInit.value) return null;
       loadData();
       return null;
     }, [selectedGroupId.value]);
@@ -137,94 +156,139 @@ class GoldSavingsScreen extends HookWidget {
 
     // --- Type Editor ---
     Future<void> _showTypeEditor({GoldType? type}) async {
+      final hasFraction =
+          type != null &&
+          (type.pricePerGram - type.pricePerGram.truncateToDouble()).abs() >
+              0.005;
       final nameCtrl = TextEditingController(text: type?.name ?? '');
       final priceCtrl = TextEditingController(
-        text: type?.pricePerGram.toStringAsFixed(0) ?? '',
+        text: type != null
+            ? (hasFraction
+                  ? type.pricePerGram.toStringAsFixed(2)
+                  : type.pricePerGram.toStringAsFixed(0))
+            : '',
       );
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(type == null ? 'Tambah Tipe Emas' : 'Edit Tipe Emas'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Nama (contoh: Antam, UBS)',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  prefixIcon: const Icon(Icons.label_outline),
-                ),
+      final currencyCode = CurrencyService.instance.code;
+      ModalRoute<dynamic>? route;
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (ctx) {
+            route ??= ModalRoute.of(ctx);
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'Harga jual per gram (Rp)',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  prefixIcon: const Icon(Icons.monetization_on_outlined),
-                ),
+              title: Text(
+                type == null
+                    ? tr('Tambah Tipe Emas', 'Add Gold Type')
+                    : tr('Edit Tipe Emas', 'Edit Gold Type'),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Simpan'),
-            ),
-          ],
-        ),
-      );
-      if (result == true) {
-        final name = nameCtrl.text.trim();
-        final price =
-            double.tryParse(
-              priceCtrl.text.replaceAll('.', '').replaceAll(',', ''),
-            ) ??
-            0;
-        if (name.isEmpty || price <= 0) return;
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: tr(
+                        'Nama (contoh: Antam, UBS)',
+                        'Name (e.g. Antam, PAMP)',
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      prefixIcon: const Icon(Icons.label_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: tr(
+                        'Harga jual per gram ($currencyCode)',
+                        'Sell price per gram ($currencyCode)',
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      prefixIcon: const Icon(Icons.monetization_on_outlined),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(tr('Batal', 'Cancel')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(tr('Simpan', 'Save')),
+                ),
+              ],
+            );
+          },
+        );
+        if (result == true) {
+          final name = nameCtrl.text.trim();
+          final price = parseFlexibleAmount(priceCtrl.text) ?? 0;
+          if (name.isEmpty || price <= 0) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    tr(
+                      'Isi nama dan harga per gram lebih dari 0',
+                      'Enter a name and price per gram above 0',
+                    ),
+                  ),
+                ),
+              );
+            }
+            return;
+          }
 
-        // Determine scope and groupId for the type
-        final typeScope = selectedGroupId.value == null ? 'personal' : 'group';
-        final typeGroupId = selectedGroupId.value;
+          final typeScope = selectedGroupId.value == null
+              ? 'personal'
+              : 'group';
+          final typeGroupId = selectedGroupId.value;
+          final typeId = type?.id ?? uuid.v4();
 
-        if (type == null) {
-          await DBService.instance.insertGoldType(
-            GoldType(
-              id: uuid.v4(),
-              name: name,
-              pricePerGram: price,
-              createdAt: DateTime.now(),
-              scope: typeScope,
-              groupId: typeGroupId,
-            ),
+          if (type == null) {
+            await DBService.instance.insertGoldType(
+              GoldType(
+                id: typeId,
+                name: name,
+                pricePerGram: price,
+                createdAt: DateTime.now(),
+                scope: typeScope,
+                groupId: typeGroupId,
+              ),
+            );
+          } else {
+            await DBService.instance.updateGoldType(
+              GoldType(
+                id: typeId,
+                name: name,
+                pricePerGram: price,
+                createdAt: type.createdAt,
+                updatedAt: DateTime.now(),
+                scope: type.scope,
+                groupId: type.groupId,
+              ),
+            );
+          }
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'gold_types',
+            id: typeId,
           );
-        } else {
-          await DBService.instance.updateGoldType(
-            GoldType(
-              id: type.id,
-              name: name,
-              pricePerGram: price,
-              createdAt: type.createdAt,
-              updatedAt: DateTime.now(),
-              scope: type.scope,
-              groupId: type.groupId,
-            ),
-          );
+          await loadData();
         }
-        await loadData();
+      } finally {
+        disposeAfterRoute(route, [nameCtrl, priceCtrl]);
       }
     }
 
@@ -232,202 +296,256 @@ class GoldSavingsScreen extends HookWidget {
     Future<void> _showHoldingsEditor({GoldHolding? holding}) async {
       if (types.value.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tambahkan tipe emas terlebih dahulu')),
+          SnackBar(
+            content: Text(
+              tr(
+                'Tambahkan tipe emas terlebih dahulu',
+                'Please add a gold type first',
+              ),
+            ),
+          ),
         );
         return;
       }
       final activeGroupId = holding?.groupId ?? selectedGroupId.value;
       final activeScope = activeGroupId == null ? 'personal' : 'group';
-      String selectedTypeId = holding?.typeId ?? types.value.first.id;
+      String selectedTypeId =
+          holding != null && types.value.any((t) => t.id == holding.typeId)
+          ? holding.typeId
+          : types.value.first.id;
+      final buyPrice = holding?.purchasePrice;
+      final hasBuyFrac =
+          buyPrice != null &&
+          (buyPrice - buyPrice.truncateToDouble()).abs() > 0.005;
       final gramsCtrl = TextEditingController(
         text: holding != null ? holding.grams.toStringAsFixed(2) : '',
       );
       final purchasePriceCtrl = TextEditingController(
-        text: holding?.purchasePrice?.toStringAsFixed(0) ?? '',
+        text: buyPrice != null
+            ? (hasBuyFrac
+                  ? buyPrice.toStringAsFixed(2)
+                  : buyPrice.toStringAsFixed(0))
+            : '',
       );
+      final currencyCode = CurrencyService.instance.code;
+      ModalRoute<dynamic>? route;
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) {
-            final type = types.value.firstWhere(
-              (t) => t.id == selectedTypeId,
-              orElse: () => GoldType(
-                id: '',
-                name: '',
-                pricePerGram: 0,
-                createdAt: DateTime.now(),
-              ),
-            );
-            final grams =
-                double.tryParse(gramsCtrl.text.replaceAll(',', '.')) ?? 0;
-            final buyPrice =
-                double.tryParse(
-                  purchasePriceCtrl.text
-                      .replaceAll('.', '')
-                      .replaceAll(',', ''),
-                ) ??
-                0;
-            final currentValue = grams * type.pricePerGram;
-            final costBasis = grams * buyPrice;
-            final gainLoss = buyPrice > 0 ? currentValue - costBasis : 0.0;
-            final gainLossPct = costBasis > 0
-                ? (gainLoss / costBasis * 100)
-                : 0.0;
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (ctx) {
+            route ??= ModalRoute.of(ctx);
+            return StatefulBuilder(
+              builder: (ctx, setState) {
+                final type = types.value.firstWhere(
+                  (t) => t.id == selectedTypeId,
+                  orElse: () => types.value.first,
+                );
+                final grams = parseFlexibleAmount(gramsCtrl.text) ?? 0;
+                final buyPrice =
+                    parseFlexibleAmount(purchasePriceCtrl.text) ?? 0;
+                final currentValue = grams * type.pricePerGram;
+                final costBasis = grams * buyPrice;
+                final gainLoss = buyPrice > 0 ? currentValue - costBasis : 0.0;
+                final gainLossPct = costBasis > 0
+                    ? (gainLoss / costBasis * 100)
+                    : 0.0;
 
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              title: Text(
-                holding == null ? 'Tambah Holdings' : 'Edit Holdings',
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      value: selectedTypeId,
-                      items: types.value
-                          .map(
-                            (t) => DropdownMenuItem(
-                              value: t.id,
-                              child: Text(t.name),
+                return AlertDialog(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  title: Text(
+                    holding == null
+                        ? tr('Tambah Holdings', 'Add Holdings')
+                        : tr('Edit Holdings', 'Edit Holdings'),
+                  ),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DropdownButtonFormField<String>(
+                          initialValue:
+                              types.value.any((t) => t.id == selectedTypeId)
+                              ? selectedTypeId
+                              : types.value.first.id,
+                          items: types.value
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t.id,
+                                  child: Text(t.name),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() => selectedTypeId = v);
+                          },
+                          decoration: InputDecoration(
+                            labelText: tr('Tipe Emas', 'Gold Type'),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v == null) return;
-                        setState(() => selectedTypeId = v);
-                      },
-                      decoration: InputDecoration(
-                        labelText: 'Tipe Emas',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        prefixIcon: const Icon(Icons.stars),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: gramsCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: 'Jumlah (gram)',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        prefixIcon: const Icon(Icons.scale),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: purchasePriceCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: 'Harga beli per gram (Rp)',
-                        helperText:
-                            'Harga jual saat ini: Rp ${nf.format(type.pricePerGram)}/g',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        prefixIcon: const Icon(Icons.shopping_cart_outlined),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    if (buyPrice > 0 && grams > 0) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: gainLoss >= 0
-                              ? context.finance.income.withValues(alpha: 0.14)
-                              : context.finance.expense.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: gainLoss >= 0
-                                ? context.finance.income
-                                : context.finance.expense,
+                            prefixIcon: const Icon(Icons.stars),
                           ),
                         ),
-                        child: Column(
-                          children: [
-                            _SummaryRow(
-                              'Nilai Beli',
-                              formatCurrency(costBasis),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: gramsCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: tr('Jumlah (gram)', 'Amount (grams)'),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            const SizedBox(height: 4),
-                            _SummaryRow(
-                              'Nilai Jual Saat Ini',
-                              formatCurrency(currentValue),
-                            ),
-                            const Divider(height: 12),
-                            _SummaryRow(
-                              gainLoss >= 0 ? 'Keuntungan' : 'Kerugian',
-                              '${gainLoss >= 0 ? '+' : ''}Rp ${nf.format(gainLoss.abs())} (${gainLossPct >= 0 ? '+' : ''}${gainLossPct.toStringAsFixed(1)}%)',
-                              valueColor: gainLoss >= 0
-                                  ? context.finance.income
-                                  : context.finance.expense,
-                            ),
-                          ],
+                            prefixIcon: const Icon(Icons.scale),
+                          ),
+                          onChanged: (_) => setState(() {}),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: purchasePriceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Harga beli per gram ($currencyCode)',
+                              'Buy price per gram ($currencyCode)',
+                            ),
+                            helperText: tr(
+                              'Harga jual saat ini: ${formatCurrency(type.pricePerGram)}/g',
+                              'Current sell price: ${formatCurrency(type.pricePerGram)}/g',
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.shopping_cart_outlined,
+                            ),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        if (buyPrice > 0 && grams > 0) ...[
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: gainLoss >= 0
+                                  ? context.finance.income.withValues(
+                                      alpha: 0.14,
+                                    )
+                                  : context.finance.expense.withValues(
+                                      alpha: 0.14,
+                                    ),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: gainLoss >= 0
+                                    ? context.finance.income
+                                    : context.finance.expense,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                _SummaryRow(
+                                  tr('Nilai Beli', 'Cost Basis'),
+                                  formatCurrency(costBasis),
+                                ),
+                                const SizedBox(height: 4),
+                                _SummaryRow(
+                                  tr('Nilai Jual Saat Ini', 'Current Value'),
+                                  formatCurrency(currentValue),
+                                ),
+                                const Divider(height: 12),
+                                _SummaryRow(
+                                  gainLoss >= 0
+                                      ? tr('Keuntungan', 'Gain')
+                                      : tr('Kerugian', 'Loss'),
+                                  '${gainLoss >= 0 ? '+' : '-'}${formatCurrency(gainLoss.abs())} (${gainLossPct >= 0 ? '+' : ''}${gainLossPct.toStringAsFixed(1)}%)',
+                                  valueColor: gainLoss >= 0
+                                      ? context.finance.income
+                                      : context.finance.expense,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(tr('Batal', 'Cancel')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(tr('Simpan', 'Save')),
+                    ),
                   ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Batal'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Simpan'),
-                ),
-              ],
+                );
+              },
             );
           },
-        ),
-      );
+        );
 
-      if (result == true) {
-        final grams = double.tryParse(gramsCtrl.text.replaceAll(',', '.')) ?? 0;
-        final purchasePrice =
-            double.tryParse(
-              purchasePriceCtrl.text.replaceAll('.', '').replaceAll(',', ''),
-            ) ??
-            0;
-        if (grams <= 0) return;
+        if (result == true) {
+          final grams = parseFlexibleAmount(gramsCtrl.text) ?? 0;
+          final purchasePrice =
+              parseFlexibleAmount(purchasePriceCtrl.text) ?? 0;
+          if (grams <= 0) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    tr(
+                      'Jumlah gram harus lebih dari 0',
+                      'Grams must be greater than 0',
+                    ),
+                  ),
+                ),
+              );
+            }
+            return;
+          }
 
-        if (holding == null) {
-          final newHolding = GoldHolding(
-            id: uuid.v4(),
-            typeId: selectedTypeId,
-            grams: grams,
-            purchasePrice: purchasePrice > 0 ? purchasePrice : null,
-            createdAt: DateTime.now(),
-            scope: activeScope,
-            groupId: activeGroupId,
+          final holdingId = holding?.id ?? uuid.v4();
+          if (holding == null) {
+            final newHolding = GoldHolding(
+              id: holdingId,
+              typeId: selectedTypeId,
+              grams: grams,
+              purchasePrice: purchasePrice > 0 ? purchasePrice : null,
+              createdAt: DateTime.now(),
+              scope: activeScope,
+              groupId: activeGroupId,
+            );
+            await DBService.instance.upsertGoldHolding(newHolding);
+          } else {
+            final updatedHolding = GoldHolding(
+              id: holdingId,
+              typeId: selectedTypeId,
+              grams: grams,
+              purchasePrice: purchasePrice > 0 ? purchasePrice : null,
+              createdAt: holding.createdAt,
+              updatedAt: DateTime.now(),
+              userId: holding.userId,
+              scope: activeScope,
+              groupId: activeGroupId,
+              deletedAt: holding.deletedAt,
+            );
+            await DBService.instance.upsertGoldHolding(updatedHolding);
+          }
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'gold_holdings',
+            id: holdingId,
           );
-          await DBService.instance.upsertGoldHolding(newHolding);
-        } else {
-          final updatedHolding = GoldHolding(
-            id: holding.id,
-            typeId: selectedTypeId,
-            grams: grams,
-            purchasePrice: purchasePrice > 0 ? purchasePrice : null,
-            createdAt: holding.createdAt,
-            updatedAt: DateTime.now(),
-            userId: holding.userId,
-            scope: activeScope,
-            groupId: activeGroupId,
-            deletedAt: holding.deletedAt,
-          );
-          await DBService.instance.upsertGoldHolding(updatedHolding);
+          await loadData();
         }
-        await loadData();
+      } finally {
+        disposeAfterRoute(route, [gramsCtrl, purchasePriceCtrl]);
       }
     }
 
@@ -435,7 +553,11 @@ class GoldSavingsScreen extends HookWidget {
     Future<void> _showTransactionEditor() async {
       if (types.value.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tambahkan tipe emas dulu')),
+          SnackBar(
+            content: Text(
+              tr('Tambahkan tipe emas dulu', 'Add a gold type first'),
+            ),
+          ),
         );
         return;
       }
@@ -445,188 +567,256 @@ class GoldSavingsScreen extends HookWidget {
       String txType = 'buy';
       String mode = 'physical';
       DateTime txDate = DateTime.now();
+      final currencyCode = CurrencyService.instance.code;
+      final firstPrice = types.value.first.pricePerGram;
+      final firstFrac =
+          (firstPrice - firstPrice.truncateToDouble()).abs() > 0.005;
       final gramsCtrl = TextEditingController();
       final priceCtrl = TextEditingController(
-        text: types.value.first.pricePerGram.toStringAsFixed(0),
+        text: firstFrac
+            ? firstPrice.toStringAsFixed(2)
+            : firstPrice.toStringAsFixed(0),
       );
       final noteCtrl = TextEditingController();
+      ModalRoute<dynamic>? route;
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setState) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: const Text('Transaksi Emas'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: selectedTypeId,
-                    items: types.value
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.name),
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (ctx) {
+            route ??= ModalRoute.of(ctx);
+            return StatefulBuilder(
+              builder: (ctx, setState) => AlertDialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                title: Text(tr('Transaksi Emas', 'Gold Transaction')),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue:
+                            types.value.any((t) => t.id == selectedTypeId)
+                            ? selectedTypeId
+                            : types.value.first.id,
+                        items: types.value
+                            .map(
+                              (t) => DropdownMenuItem(
+                                value: t.id,
+                                child: Text(t.name),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            selectedTypeId = v;
+                            final t = types.value
+                                .where((e) => e.id == v)
+                                .firstOrNull;
+                            if (t != null) {
+                              final frac =
+                                  (t.pricePerGram -
+                                          t.pricePerGram.truncateToDouble())
+                                      .abs() >
+                                  0.005;
+                              priceCtrl.text = frac
+                                  ? t.pricePerGram.toStringAsFixed(2)
+                                  : t.pricePerGram.toStringAsFixed(0);
+                            }
+                          });
+                        },
+                        decoration: InputDecoration(
+                          labelText: tr('Tipe Emas', 'Gold Type'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setState(() {
-                        selectedTypeId = v;
-                        final t = types.value.firstWhere((e) => e.id == v);
-                        priceCtrl.text = t.pricePerGram.toStringAsFixed(0);
-                      });
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'Tipe Emas',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: txType,
-                    items: const [
-                      DropdownMenuItem(value: 'buy', child: Text('Beli')),
-                      DropdownMenuItem(value: 'sell', child: Text('Jual')),
-                      DropdownMenuItem(
-                        value: 'installment',
-                        child: Text('Cicilan'),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: txType,
+                        items: [
+                          DropdownMenuItem(
+                            value: 'buy',
+                            child: Text(tr('Beli', 'Buy')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'sell',
+                            child: Text(tr('Jual', 'Sell')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'installment',
+                            child: Text(tr('Cicilan', 'Installment')),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => txType = v ?? txType),
+                        decoration: InputDecoration(
+                          labelText: tr('Jenis Transaksi', 'Transaction Type'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: mode,
+                        items: [
+                          DropdownMenuItem(
+                            value: 'physical',
+                            child: Text(tr('Fisik', 'Physical')),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'digital',
+                            child: Text('Digital'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'installment',
+                            child: Text(tr('Cicilan', 'Installment')),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => mode = v ?? mode),
+                        decoration: InputDecoration(
+                          labelText: tr('Tipe Pembelian', 'Purchase Mode'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: gramsCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: tr('Jumlah (gram)', 'Amount (grams)'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: priceCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: tr(
+                            'Harga per gram ($currencyCode)',
+                            'Price per gram ($currencyCode)',
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: noteCtrl,
+                        decoration: InputDecoration(
+                          labelText: tr(
+                            'Catatan (opsional)',
+                            'Note (optional)',
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(tr('Tanggal', 'Date')),
+                        subtitle: Text(
+                          formatLocalizedDate(txDate, 'dd MMM yyyy'),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.calendar_today),
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: txDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 3650),
+                              ),
+                              locale: LocaleService.instance.isIndonesian
+                                  ? const Locale('id')
+                                  : const Locale('en'),
+                            );
+                            if (picked != null) setState(() => txDate = picked);
+                          },
+                        ),
                       ),
                     ],
-                    onChanged: (v) => setState(() => txType = v ?? txType),
-                    decoration: InputDecoration(
-                      labelText: 'Jenis Transaksi',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: mode,
-                    items: const [
-                      DropdownMenuItem(value: 'physical', child: Text('Fisik')),
-                      DropdownMenuItem(
-                        value: 'digital',
-                        child: Text('Digital'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'installment',
-                        child: Text('Cicilan'),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() => mode = v ?? mode),
-                    decoration: InputDecoration(
-                      labelText: 'Tipe Pembelian',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text(tr('Batal', 'Cancel')),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: gramsCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Jumlah (gram)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: priceCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Harga per gram (Rp)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: noteCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Catatan (opsional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Tanggal'),
-                    subtitle: Text(
-                      DateFormat('dd MMM yyyy', 'id').format(txDate),
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.calendar_today),
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: ctx,
-                          initialDate: txDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 3650),
-                          ),
-                          locale: const Locale('id'),
-                        );
-                        if (picked != null) setState(() => txDate = picked);
-                      },
-                    ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(tr('Simpan', 'Save')),
                   ),
                 ],
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Simpan'),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      if (result == true) {
-        final grams = double.tryParse(gramsCtrl.text.replaceAll(',', '.')) ?? 0;
-        final price =
-            double.tryParse(
-              priceCtrl.text.replaceAll('.', '').replaceAll(',', ''),
-            ) ??
-            0;
-        if (grams <= 0 || price <= 0) return;
-        final total = grams * price;
-        await DBService.instance.insertGoldTransaction(
-          GoldTransaction(
-            id: uuid.v4(),
-            typeId: selectedTypeId,
-            txType: txType,
-            mode: mode,
-            grams: grams,
-            pricePerGram: price,
-            totalValue: total,
-            date: txDate,
-            note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
-            createdAt: DateTime.now(),
-            scope: activeScope,
-            groupId: activeGroupId,
-          ),
+            );
+          },
         );
-        await loadData();
+
+        if (result == true) {
+          final grams = parseFlexibleAmount(gramsCtrl.text) ?? 0;
+          final price = parseFlexibleAmount(priceCtrl.text) ?? 0;
+          if (grams <= 0 || price <= 0) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    tr(
+                      'Jumlah gram dan harga harus lebih dari 0',
+                      'Grams and price must be greater than 0',
+                    ),
+                  ),
+                ),
+              );
+            }
+            return;
+          }
+          final total = grams * price;
+          final txId = uuid.v4();
+          await DBService.instance.insertGoldTransaction(
+            GoldTransaction(
+              id: txId,
+              typeId: selectedTypeId,
+              txType: txType,
+              mode: mode,
+              grams: grams,
+              pricePerGram: price,
+              totalValue: total,
+              date: txDate,
+              note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+              createdAt: DateTime.now(),
+              scope: activeScope,
+              groupId: activeGroupId,
+            ),
+          );
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'gold_transactions',
+            id: txId,
+          );
+          RealtimeSyncService.instance.notifyLocalChange(
+            table: 'gold_holdings',
+            id: selectedTypeId,
+          );
+          await loadData();
+        }
+      } finally {
+        disposeAfterRoute(route, [gramsCtrl, priceCtrl, noteCtrl]);
       }
     }
 
@@ -635,14 +825,17 @@ class GoldSavingsScreen extends HookWidget {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Hapus Emas?'),
-          content: const Text(
-            'Apakah Anda yakin ingin menghapus data emas ini?',
+          title: Text(tr('Hapus Emas?', 'Delete Holding?')),
+          content: Text(
+            tr(
+              'Apakah Anda yakin ingin menghapus data emas ini?',
+              'Are you sure you want to delete this gold holding?',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
+              child: Text(tr('Batal', 'Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
@@ -650,13 +843,18 @@ class GoldSavingsScreen extends HookWidget {
                 backgroundColor: Theme.of(context).colorScheme.error,
                 foregroundColor: Theme.of(context).colorScheme.onError,
               ),
-              child: const Text('Hapus'),
+              child: Text(tr('Hapus', 'Delete')),
             ),
           ],
         ),
       );
       if (confirmed == true) {
         await DBService.instance.deleteGoldHolding(holding.id);
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'gold_holdings',
+          id: holding.id,
+          eventType: 'DELETE',
+        );
         await loadData();
       }
     }
@@ -665,14 +863,17 @@ class GoldSavingsScreen extends HookWidget {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Hapus Transaksi Emas?'),
-          content: const Text(
-            'Transaksi akan dihapus (soft-delete). Lanjutkan?',
+          title: Text(tr('Hapus Transaksi Emas?', 'Delete Gold Transaction?')),
+          content: Text(
+            tr(
+              'Transaksi akan dihapus (soft-delete) dan saldo gram disesuaikan. Lanjutkan?',
+              'This transaction will be removed and your gold holdings adjusted. Continue?',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
+              child: Text(tr('Batal', 'Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
@@ -680,13 +881,22 @@ class GoldSavingsScreen extends HookWidget {
                 backgroundColor: Theme.of(context).colorScheme.error,
                 foregroundColor: Theme.of(context).colorScheme.onError,
               ),
-              child: const Text('Hapus'),
+              child: Text(tr('Hapus', 'Delete')),
             ),
           ],
         ),
       );
       if (confirmed == true) {
         await DBService.instance.deleteGoldTransaction(tx.id);
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'gold_transactions',
+          id: tx.id,
+          eventType: 'DELETE',
+        );
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'gold_holdings',
+          id: tx.typeId,
+        );
         await loadData();
       }
     }
@@ -729,11 +939,11 @@ class GoldSavingsScreen extends HookWidget {
       builder: (showcaseContext) {
         goldShowcaseContext.value = showcaseContext;
         String goldScopeLabel() {
-          if (selectedGroupId.value == null) return 'Pribadi';
+          if (selectedGroupId.value == null) return tr('Pribadi', 'Personal');
           for (final g in groups.value) {
             if (g.id == selectedGroupId.value) return g.name;
           }
-          return 'Grup';
+          return tr('Grup', 'Group');
         }
 
         Future<void> pickGoldScope() async {
@@ -746,7 +956,7 @@ class GoldSavingsScreen extends HookWidget {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.person_outline),
-                    title: const Text('Pribadi'),
+                    title: Text(tr('Pribadi', 'Personal')),
                     trailing: selectedGroupId.value == null
                         ? const Icon(Icons.check)
                         : null,
@@ -783,20 +993,34 @@ class GoldSavingsScreen extends HookWidget {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.add_circle_outline),
-                    title: const Text('Tambah emas'),
-                    subtitle: const Text('Catat emas yang kamu pegang'),
+                    title: Text(tr('Tambah emas', 'Add holding')),
+                    subtitle: Text(
+                      tr('Catat emas yang kamu pegang', 'Record gold you own'),
+                    ),
                     onTap: () => Navigator.pop(sheetContext, 'holding'),
                   ),
                   ListTile(
                     leading: const Icon(Icons.swap_horiz),
-                    title: const Text('Catat transaksi'),
-                    subtitle: const Text('Beli, jual, atau cicilan emas'),
+                    title: Text(tr('Catat transaksi', 'Record transaction')),
+                    subtitle: Text(
+                      tr(
+                        'Beli, jual, atau cicilan emas',
+                        'Buy, sell, or gold installment',
+                      ),
+                    ),
                     onTap: () => Navigator.pop(sheetContext, 'tx'),
                   ),
                   ListTile(
                     leading: const Icon(Icons.sell_outlined),
-                    title: const Text('Kelola tipe & harga'),
-                    subtitle: const Text('Atur merek dan harga per gram'),
+                    title: Text(
+                      tr('Kelola tipe & harga', 'Manage types & prices'),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        'Atur merek dan harga per gram',
+                        'Configure brands and price per gram',
+                      ),
+                    ),
                     onTap: () => Navigator.pop(sheetContext, 'type'),
                   ),
                   const SizedBox(height: 8),
@@ -814,15 +1038,17 @@ class GoldSavingsScreen extends HookWidget {
         }
 
         return Scaffold(
-          appBar: AppBar(title: const Text('Tabungan Emas')),
+          appBar: AppBar(title: Text(tr('Tabungan Emas', 'Gold Savings'))),
           body: Column(
             children: [
               // --- Portfolio Summary Card ---
               Showcase(
                 key: summaryShowcaseKey,
-                title: 'Ringkasan Emas',
-                description:
-                    'Cek total gram, nilai saat ini, dan profit/loss portofolio emas secara cepat.',
+                title: tr('Ringkasan Emas', 'Gold Summary'),
+                description: tr(
+                  'Cek total gram, nilai saat ini, dan profit/loss portofolio emas secara cepat.',
+                  'Quickly check total grams, current value, and profit/loss.',
+                ),
                 child: _GoldSummaryCard(
                   totalGrams: totalGrams,
                   currentValue: totalCurrentValue,
@@ -835,9 +1061,11 @@ class GoldSavingsScreen extends HookWidget {
               // Wallet Selector
               Showcase(
                 key: walletShowcaseKey,
-                title: 'Filter Personal/Grup',
-                description:
-                    'Pilih dompet personal atau grup agar data holdings dan transaksi emas tidak tercampur.',
+                title: tr('Filter Personal/Grup', 'Personal/Group Filter'),
+                description: tr(
+                  'Pilih dompet personal atau grup agar data holdings dan transaksi emas tidak tercampur.',
+                  'Switch between personal and group gold portfolios.',
+                ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: FilterPill(
@@ -853,22 +1081,24 @@ class GoldSavingsScreen extends HookWidget {
               // --- Tab Selector ---
               Showcase(
                 key: tabShowcaseKey,
-                title: 'Tab Emas',
-                description:
-                    'Pindah antara tab holdings dan riwayat transaksi emas.',
+                title: tr('Tab Emas', 'Gold Tabs'),
+                description: tr(
+                  'Pindah antara tab holdings dan riwayat transaksi emas.',
+                  'Switch between holdings and gold transaction history.',
+                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: SegmentedButton<int>(
-                    segments: const [
+                    segments: [
                       ButtonSegment(
                         value: 0,
-                        label: Text('Emas Saya'),
-                        icon: Icon(Icons.account_balance_wallet),
+                        label: Text(tr('Emas Saya', 'Holdings')),
+                        icon: const Icon(Icons.account_balance_wallet),
                       ),
                       ButtonSegment(
                         value: 1,
-                        label: Text('Transaksi'),
-                        icon: Icon(Icons.receipt_long),
+                        label: Text(tr('Transaksi', 'Transactions')),
+                        icon: const Icon(Icons.receipt_long),
                       ),
                     ],
                     selected: {selectedTab.value},
@@ -888,7 +1118,6 @@ class GoldSavingsScreen extends HookWidget {
                           context,
                           holdings.value,
                           types.value,
-                          nf,
                           _showHoldingsEditor,
                           _deleteHolding,
                           _showTypeEditor,
@@ -898,7 +1127,6 @@ class GoldSavingsScreen extends HookWidget {
                           context,
                           transactions.value,
                           types.value,
-                          nf,
                           _deleteTransaction,
                         ),
                 ),
@@ -907,13 +1135,15 @@ class GoldSavingsScreen extends HookWidget {
           ),
           floatingActionButton: Showcase(
             key: actionShowcaseKey,
-            title: 'Aksi Cepat Emas',
-            description:
-                'Tambah holdings, catat transaksi emas, atau kelola tipe emas dari tombol cepat ini.',
+            title: tr('Aksi Cepat Emas', 'Quick Gold Actions'),
+            description: tr(
+              'Tambah holdings, catat transaksi emas, atau kelola tipe emas dari tombol cepat ini.',
+              'Add holdings, record transactions, or manage gold types.',
+            ),
             child: FloatingActionButton.extended(
               onPressed: showGoldActions,
               icon: const Icon(Icons.add),
-              label: const Text('Tambah'),
+              label: Text(tr('Tambah', 'Add')),
             ),
           ),
         );
@@ -926,7 +1156,6 @@ class GoldSavingsScreen extends HookWidget {
     BuildContext context,
     List<GoldHolding> holdings,
     List<GoldType> types,
-    NumberFormat nf,
     Future<void> Function({GoldHolding? holding}) onEdit,
     Future<void> Function(GoldHolding) onDelete,
     Future<void> Function({GoldType? type}) onTypeEdit,
@@ -942,14 +1171,14 @@ class GoldSavingsScreen extends HookWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Tipe Emas',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          Text(
+            tr('Tipe Emas', 'Gold Types'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           if (types.isEmpty)
             Text(
-              'Belum ada tipe emas',
+              tr('Belum ada tipe emas', 'No gold types yet'),
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -970,27 +1199,40 @@ class GoldSavingsScreen extends HookWidget {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        title: const Text('Hapus Tipe Emas?'),
+                        title: Text(
+                          tr('Hapus Tipe Emas?', 'Delete Gold Type?'),
+                        ),
                         content: Text(
-                          'Hapus tipe emas "${t.name}"? Holdings dengan tipe ini tidak akan dihapus.',
+                          tr(
+                            'Hapus tipe emas "${t.name}"? Holdings dengan tipe ini tidak akan dihapus.',
+                            'Delete "${t.name}"? Holdings with this type will remain.',
+                          ),
                         ),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Batal'),
+                            child: Text(tr('Batal', 'Cancel')),
                           ),
                           FilledButton(
                             onPressed: () async {
                               Navigator.pop(ctx, true);
                               await DBService.instance.deleteGoldType(t.id);
+                              RealtimeSyncService.instance.notifyLocalChange(
+                                table: 'gold_types',
+                                id: t.id,
+                                eventType: 'DELETE',
+                              );
                               await onLoadData();
                             },
                             style: FilledButton.styleFrom(
                               backgroundColor: Theme.of(
                                 context,
                               ).colorScheme.error,
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.onError,
                             ),
-                            child: const Text('Hapus'),
+                            child: Text(tr('Hapus', 'Delete')),
                           ),
                         ],
                       ),
@@ -998,13 +1240,13 @@ class GoldSavingsScreen extends HookWidget {
                   }
                 },
                 itemBuilder: (ctx) => [
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'edit',
                     child: Row(
                       children: [
-                        Icon(Icons.edit, size: 20),
-                        SizedBox(width: 8),
-                        Text('Edit'),
+                        const Icon(Icons.edit, size: 20),
+                        const SizedBox(width: 8),
+                        Text(tr('Edit', 'Edit')),
                       ],
                     ),
                   ),
@@ -1017,9 +1259,9 @@ class GoldSavingsScreen extends HookWidget {
                           size: 20,
                           color: context.finance.expense,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Text(
-                          'Hapus',
+                          tr('Hapus', 'Delete'),
                           style: TextStyle(color: context.finance.expense),
                         ),
                       ],
@@ -1046,7 +1288,7 @@ class GoldSavingsScreen extends HookWidget {
                 Icon(Icons.stars, size: 60, color: context.finance.gold),
                 const SizedBox(height: 16),
                 Text(
-                  'Belum ada kepemilikan emas',
+                  tr('Belum ada kepemilikan emas', 'No gold holdings yet'),
                   style: TextStyle(
                     fontSize: 16,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1054,7 +1296,10 @@ class GoldSavingsScreen extends HookWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Tambahkan tipe emas lalu catat emas yang kamu pegang',
+                  tr(
+                    'Tambahkan tipe emas lalu catat emas yang kamu pegang',
+                    'Add a gold type and record the gold you hold',
+                  ),
                   style: TextStyle(
                     fontSize: 13,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1068,7 +1313,7 @@ class GoldSavingsScreen extends HookWidget {
             (t) => t.id == holding.typeId,
             orElse: () => GoldType(
               id: '',
-              name: 'Unknown',
+              name: tr('Lainnya', 'Unknown'),
               pricePerGram: 0,
               createdAt: DateTime.now(),
             ),
@@ -1126,7 +1371,7 @@ class GoldSavingsScreen extends HookWidget {
                                 ),
                               ),
                               Text(
-                                '${holding.grams.toStringAsFixed(2)} gram',
+                                '${holding.grams.toStringAsFixed(2)} ${tr('gram', 'grams')}',
                                 style: TextStyle(
                                   fontSize: 13,
                                   color: Theme.of(
@@ -1176,6 +1421,17 @@ class GoldSavingsScreen extends HookWidget {
                               ),
                           ],
                         ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                          tooltip: tr('Hapus', 'Delete'),
+                          onPressed: () => onDelete(holding),
+                        ),
                       ],
                     ),
                     if (hasPurchasePrice) ...[
@@ -1195,7 +1451,7 @@ class GoldSavingsScreen extends HookWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Harga Beli',
+                                    tr('Harga Beli', 'Buy Price'),
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: Theme.of(
@@ -1223,7 +1479,7 @@ class GoldSavingsScreen extends HookWidget {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    'Harga Jual',
+                                    tr('Harga Jual', 'Sell Price'),
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: Theme.of(
@@ -1245,30 +1501,17 @@ class GoldSavingsScreen extends HookWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            gainLoss >= 0
-                                ? 'Keuntungan: +Rp ${nf.format(gainLoss.abs())}'
-                                : 'Kerugian: -Rp ${nf.format(gainLoss.abs())}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: gainLoss >= 0
-                                  ? context.finance.income
-                                  : context.finance.expense,
-                            ),
-                          ),
-                          Text(
-                            'long-press untuk hapus',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Theme.of(context).colorScheme.outline,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ],
+                      Text(
+                        gainLoss >= 0
+                            ? '${tr('Keuntungan', 'Gain')}: +${formatCurrency(gainLoss.abs())}'
+                            : '${tr('Kerugian', 'Loss')}: -${formatCurrency(gainLoss.abs())}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: gainLoss >= 0
+                              ? context.finance.income
+                              : context.finance.expense,
+                        ),
                       ),
                     ],
                   ],
@@ -1286,7 +1529,6 @@ class GoldSavingsScreen extends HookWidget {
     BuildContext context,
     List<GoldTransaction> transactions,
     List<GoldType> types,
-    NumberFormat nf,
     Future<void> Function(GoldTransaction) onDelete,
   ) {
     if (transactions.isEmpty) {
@@ -1301,7 +1543,7 @@ class GoldSavingsScreen extends HookWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'Belum ada transaksi emas',
+              tr('Belum ada transaksi emas', 'No gold transactions yet'),
               style: TextStyle(
                 fontSize: 16,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1328,15 +1570,15 @@ class GoldSavingsScreen extends HookWidget {
         );
         final isSell = tx.txType == 'sell';
         final label = isSell
-            ? 'Jual'
+            ? tr('Jual', 'Sell')
             : tx.txType == 'installment'
-            ? 'Cicilan'
-            : 'Beli';
+            ? tr('Cicilan', 'Installment')
+            : tr('Beli', 'Buy');
         final modeLabel = tx.mode == 'digital'
             ? 'Digital'
             : tx.mode == 'installment'
-            ? 'Cicilan'
-            : 'Fisik';
+            ? tr('Cicilan', 'Installment')
+            : tr('Fisik', 'Physical');
 
         return Container(
           margin: const EdgeInsets.only(bottom: 10),
@@ -1371,33 +1613,47 @@ class GoldSavingsScreen extends HookWidget {
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
-              '${tx.grams.toStringAsFixed(2)}g x Rp ${nf.format(tx.pricePerGram)}/g - $modeLabel'
+              '${tx.grams.toStringAsFixed(2)}g x ${formatCurrency(tx.pricePerGram)}/g - $modeLabel'
               '${tx.note != null ? '\n${tx.note}' : ''}',
               style: TextStyle(
                 fontSize: 12,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  formatCurrency(tx.totalValue),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isSell
-                        ? context.finance.expense
-                        : context.finance.income,
-                    fontSize: 14,
-                  ),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      formatCurrency(tx.totalValue),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isSell
+                            ? context.finance.expense
+                            : context.finance.income,
+                        fontSize: 14,
+                      ),
+                    ),
+                    Text(
+                      formatLocalizedDate(tx.date, 'dd MMM yy'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  DateFormat('dd MMM yy', 'id').format(tx.date),
-                  style: TextStyle(
-                    fontSize: 11,
+                IconButton(
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 20,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
+                  tooltip: tr('Hapus', 'Delete'),
+                  onPressed: () => onDelete(tx),
                 ),
               ],
             ),
@@ -1434,37 +1690,6 @@ class _SummaryRow extends StatelessWidget {
             fontSize: 13,
             fontWeight: FontWeight.bold,
             color: valueColor ?? Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _InfoColumn extends StatelessWidget {
-  final String label;
-  final String value;
-  const _InfoColumn(this.label, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.8),
-            fontSize: 12,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
           ),
         ),
       ],
@@ -1510,7 +1735,7 @@ class _GoldSummaryCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Nilai emas',
+                tr('Nilai emas', 'Gold value'),
                 style: tt.labelLarge?.copyWith(
                   color: on.withValues(alpha: 0.85),
                 ),
@@ -1561,7 +1786,7 @@ class _GoldSummaryCard extends StatelessWidget {
           ),
           Text(
             costBasis > 0
-                ? '${totalGrams.toStringAsFixed(2)} g · ${up ? 'Untung' : 'Rugi'} ${formatRupiah(gainLoss.abs())}'
+                ? '${totalGrams.toStringAsFixed(2)} g · ${up ? tr('Untung', 'Gain') : tr('Rugi', 'Loss')} ${formatRupiah(gainLoss.abs())}'
                 : '${totalGrams.toStringAsFixed(2)} g',
             style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.8)),
           ),

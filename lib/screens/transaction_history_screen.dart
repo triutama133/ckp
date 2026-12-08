@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:intl/intl.dart';
@@ -16,15 +18,14 @@ class TransactionHistoryScreen extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nf = NumberFormat('#,##0', 'id');
-    final df = DateFormat('dd MMM yyyy', 'id');
-
     // State
     final startDate = useState<DateTime?>(null);
     final endDate = useState<DateTime?>(null);
     final selectedFilter = useState<String>(
       'all',
-    ); // all, income, expense, saving, investment
+    ); // all, income, expense, saving, investment, transfer
+    final searchQuery = useState<String>('');
+    final searchCtrl = useTextEditingController();
     final selectedGroupId = useState<String?>(
       initialPocket,
     ); // personal, all, or group ID
@@ -97,19 +98,28 @@ class TransactionHistoryScreen extends HookWidget {
                   ? allTx.where((t) => t.groupId == null).toList()
                   : allTx.where((t) => t.groupId == groupFilter).toList());
 
-        // Apply filter
+        // Apply type filter aligned with ledger_rules.dart
         List<TransactionModel> filtered;
         switch (selectedFilter.value) {
           case 'income':
-            filtered = scopedTx.where((tx) => tx.isIncome).toList();
+            filtered = scopedTx
+                .where(
+                  (tx) => countsAsIncome(
+                    isIncome: tx.isIncome,
+                    type: tx.type,
+                    goalId: tx.goalId,
+                  ),
+                )
+                .toList();
             break;
           case 'expense':
             filtered = scopedTx
                 .where(
-                  (tx) =>
-                      !tx.isIncome &&
-                      tx.type != 'saving' &&
-                      tx.type != 'investment',
+                  (tx) => countsAsExpense(
+                    isIncome: tx.isIncome,
+                    type: tx.type,
+                    goalId: tx.goalId,
+                  ),
                 )
                 .toList();
             break;
@@ -126,8 +136,20 @@ class TransactionHistoryScreen extends HookWidget {
                 )
                 .toList();
             break;
+          case 'transfer':
+            filtered = scopedTx.where((tx) => isTransferType(tx.type)).toList();
+            break;
           default:
             filtered = scopedTx;
+        }
+
+        final q = searchQuery.value.trim().toLowerCase();
+        if (q.isNotEmpty) {
+          filtered = filtered.where((tx) {
+            final desc = (tx.description ?? '').toLowerCase();
+            final cat = (tx.category ?? '').toLowerCase();
+            return desc.contains(q) || cat.contains(q);
+          }).toList();
         }
 
         transactions.value = filtered;
@@ -199,12 +221,12 @@ class TransactionHistoryScreen extends HookWidget {
 
     // Edit transaction
     Future<void> editTransaction(TransactionModel tx) async {
-      final amountCtrl = TextEditingController(
-        text: tx.amount.toStringAsFixed(0),
-      );
-      final categoryCtrl = TextEditingController(
-        text: getCategoryName(tx.category),
-      );
+      final initialAmountText = (tx.amount % 1 == 0)
+          ? tx.amount.toStringAsFixed(0)
+          : tx.amount.toStringAsFixed(2);
+      final amountCtrl = TextEditingController(text: initialAmountText);
+      final initialCategory = getCategoryName(tx.category);
+      final categoryCtrl = TextEditingController(text: initialCategory);
       final descCtrl = TextEditingController(text: tx.description ?? '');
       final dateCtrl = TextEditingController(
         text: DateFormat('dd/MM/yyyy').format(tx.date),
@@ -216,154 +238,206 @@ class TransactionHistoryScreen extends HookWidget {
         includePersonal: tx.groupId == null,
         includeGroup: tx.groupId != null,
       );
+      if (!context.mounted) {
+        amountCtrl.dispose();
+        categoryCtrl.dispose();
+        descCtrl.dispose();
+        dateCtrl.dispose();
+        return;
+      }
       final txType = tx.type ?? (tx.isIncome ? 'income' : 'expense');
-      String? selectedCategoryId = tx.category;
+      String? selectedCategoryName = initialCategory;
 
-      final result = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctxDialog, setStateDialog) {
-            // Filter categories by transaction type
-            final filteredCategories = availableCategories
-                .where((c) => c.type == txType)
-                .toList();
+      ModalRoute<dynamic>? route;
+      try {
+        final result = await showDialog<bool>(
+          context: context,
+          builder: (ctx) {
+            route ??= ModalRoute.of(ctx);
+            return StatefulBuilder(
+              builder: (ctxDialog, setStateDialog) {
+                // Filter categories by transaction type
+                final filteredCategories = availableCategories
+                    .where((c) => c.type == txType)
+                    .toList();
+                final dropdownValue =
+                    filteredCategories.any(
+                      (c) => c.name == selectedCategoryName,
+                    )
+                    ? selectedCategoryName
+                    : null;
 
-            return AlertDialog(
-              title: const Text('Edit Transaksi'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: amountCtrl,
-                      decoration: const InputDecoration(labelText: 'Jumlah'),
-                      keyboardType: TextInputType.number,
-                    ),
-                    const SizedBox(height: 12),
-                    if (filteredCategories.isNotEmpty)
-                      DropdownButtonFormField<String>(
-                        value:
-                            filteredCategories.any(
-                              (c) => c.name == selectedCategoryId,
-                            )
-                            ? selectedCategoryId
-                            : null,
-                        decoration: const InputDecoration(
-                          labelText: 'Kategori',
+                return AlertDialog(
+                  title: Text(tr('Edit Transaksi', 'Edit Transaction')),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(
+                          controller: amountCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Jumlah', 'Amount'),
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                         ),
-                        items: filteredCategories
-                            .map(
-                              (cat) => DropdownMenuItem(
-                                value: cat.name,
-                                child: Text(
-                                  '${cat.scope == 'personal' ? '👤 ' : '👥 '}${cat.name}',
-                                ),
+                        const SizedBox(height: 12),
+                        if (filteredCategories.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            initialValue: dropdownValue,
+                            decoration: InputDecoration(
+                              labelText: tr('Kategori', 'Category'),
+                            ),
+                            items: filteredCategories
+                                .map(
+                                  (cat) => DropdownMenuItem(
+                                    value: cat.name,
+                                    child: Text(
+                                      '${cat.scope == 'personal' ? '👤 ' : '👥 '}${cat.name}',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) =>
+                                setStateDialog(() => selectedCategoryName = v),
+                          )
+                        else
+                          TextField(
+                            controller: categoryCtrl,
+                            decoration: InputDecoration(
+                              labelText: tr(
+                                'Kategori (manual)',
+                                'Category (manual)',
                               ),
-                            )
-                            .toList(),
-                        onChanged: (v) =>
-                            setStateDialog(() => selectedCategoryId = v),
-                      )
-                    else
-                      TextField(
-                        controller: categoryCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Kategori (manual)',
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: descCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr('Deskripsi', 'Description'),
+                          ),
                         ),
-                      ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: descCtrl,
-                      decoration: const InputDecoration(labelText: 'Deskripsi'),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: dateCtrl,
+                          decoration: InputDecoration(
+                            labelText: tr(
+                              'Tanggal (dd/MM/yyyy)',
+                              'Date (dd/MM/yyyy)',
+                            ),
+                          ),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: ctxDialog,
+                              initialDate: tx.date,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              dateCtrl.text = DateFormat(
+                                'dd/MM/yyyy',
+                              ).format(picked);
+                            }
+                          },
+                          readOnly: true,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: dateCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Tanggal (dd/MM/yyyy)',
-                      ),
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: ctxDialog,
-                          initialDate: tx.date,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2100),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctxDialog).pop(false),
+                      child: Text(tr('Batal', 'Cancel')),
+                    ),
+                    ElevatedButton(
+                      onPressed: () async {
+                        final parsedAmount = parseFlexibleAmount(
+                          amountCtrl.text,
                         );
-                        if (picked != null) {
-                          dateCtrl.text = DateFormat(
-                            'dd/MM/yyyy',
-                          ).format(picked);
-                        }
+                        final newAmount =
+                            (parsedAmount != null && parsedAmount > 0)
+                            ? parsedAmount
+                            : tx.amount;
+                        DateTime? newDate;
+                        try {
+                          final parts = dateCtrl.text.split('/');
+                          if (parts.length == 3) {
+                            newDate = DateTime(
+                              int.parse(parts[2]),
+                              int.parse(parts[1]),
+                              int.parse(parts[0]),
+                              tx.date.hour,
+                              tx.date.minute,
+                            );
+                          }
+                        } catch (_) {}
+
+                        final nextCategory = filteredCategories.isNotEmpty
+                            ? (selectedCategoryName ?? tx.category)
+                            : (categoryCtrl.text.trim().isNotEmpty
+                                  ? categoryCtrl.text.trim()
+                                  : tx.category);
+
+                        final updated = TransactionModel(
+                          id: tx.id,
+                          messageId: tx.messageId,
+                          amount: newAmount,
+                          currency: tx.currency,
+                          category: nextCategory,
+                          description: descCtrl.text.trim().isEmpty
+                              ? tx.description
+                              : descCtrl.text.trim(),
+                          date: newDate ?? tx.date,
+                          createdAt: tx.createdAt,
+                          isIncome: tx.isIncome,
+                          type: tx.type,
+                          scope: tx.scope,
+                          groupId: tx.groupId,
+                          accountId: tx.accountId,
+                          goalId: tx.goalId,
+                        );
+
+                        await DBService.instance.updateTransactionEdited(
+                          tx,
+                          updated,
+                        );
+                        RealtimeSyncService.instance.notifyLocalChange(
+                          table: 'transactions',
+                          id: tx.id,
+                        );
+                        if (ctxDialog.mounted)
+                          Navigator.of(ctxDialog).pop(true);
                       },
-                      readOnly: true,
+                      child: Text(tr('Simpan', 'Save')),
                     ),
                   ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctxDialog).pop(false),
-                  child: const Text('Batal'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    final newAmount =
-                        double.tryParse(
-                          amountCtrl.text
-                              .replaceAll('.', '')
-                              .replaceAll(',', ''),
-                        ) ??
-                        tx.amount;
-                    DateTime? newDate;
-                    try {
-                      final parts = dateCtrl.text.split('/');
-                      if (parts.length == 3) {
-                        newDate = DateTime(
-                          int.parse(parts[2]),
-                          int.parse(parts[1]),
-                          int.parse(parts[0]),
-                        );
-                      }
-                    } catch (_) {}
-
-                    final updated = TransactionModel(
-                      id: tx.id,
-                      messageId: tx.messageId,
-                      amount: newAmount,
-                      currency: tx.currency,
-                      category:
-                          selectedCategoryId ??
-                          tx.category, // Use selectedCategoryId from dropdown
-                      description: descCtrl.text.trim().isEmpty
-                          ? tx.description
-                          : descCtrl.text.trim(),
-                      date: newDate ?? tx.date,
-                      createdAt: tx.createdAt,
-                      isIncome: tx.isIncome,
-                      type: tx.type,
-                      scope: tx.scope,
-                      groupId: tx.groupId,
-                      accountId: tx.accountId,
-                    );
-
-                    await DBService.instance.insertTransaction(updated);
-                    Navigator.of(ctxDialog).pop(true);
-                  },
-                  child: const Text('Simpan'),
-                ),
-              ],
+                );
+              },
             );
           },
-        ),
-      );
+        );
 
-      if (result == true) {
-        await loadTransactions();
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Transaksi berhasil diupdate')),
-          );
+        if (result == true) {
+          await loadTransactions();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr('Transaksi berhasil diupdate', 'Transaction updated'),
+                ),
+              ),
+            );
+          }
         }
+      } finally {
+        disposeAfterRoute(route, [
+          amountCtrl,
+          categoryCtrl,
+          descCtrl,
+          dateCtrl,
+        ]);
       }
     }
 
@@ -371,34 +445,49 @@ class TransactionHistoryScreen extends HookWidget {
     Future<void> deleteTransaction(TransactionModel tx) async {
       final confirm = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Hapus Transaksi'),
-          content: Text(
-            'Yakin ingin menghapus transaksi "${tx.description ?? tx.category ?? 'Tidak ada deskripsi'}"?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+        builder: (ctx) {
+          final cs = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            title: Text(tr('Hapus Transaksi', 'Delete Transaction')),
+            content: Text(
+              tr(
+                'Yakin ingin menghapus transaksi "${tx.description ?? tx.category ?? 'Tidak ada deskripsi'}"?',
+                'Delete transaction "${tx.description ?? tx.category ?? 'No description'}"?',
               ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Hapus'),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(tr('Batal', 'Cancel')),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: cs.error,
+                  foregroundColor: cs.onError,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(tr('Hapus', 'Delete')),
+              ),
+            ],
+          );
+        },
       );
 
       if (confirm == true) {
         await DBService.instance.deleteTransaction(tx.id);
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'transactions',
+          id: tx.id,
+          eventType: 'DELETE',
+        );
         await loadTransactions();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Transaksi berhasil dihapus')),
+            SnackBar(
+              content: Text(
+                tr('Transaksi berhasil dihapus', 'Transaction deleted'),
+              ),
+            ),
           );
         }
       }
@@ -412,34 +501,34 @@ class TransactionHistoryScreen extends HookWidget {
       final choice = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Pilih Periode'),
+          title: Text(tr('Pilih Periode', 'Select Period')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
                 leading: const Icon(Icons.today),
-                title: const Text('Hari Ini'),
+                title: Text(tr('Hari Ini', 'Today')),
                 onTap: () => Navigator.of(ctx).pop('today'),
               ),
               ListTile(
                 leading: const Icon(Icons.view_week),
-                title: const Text('Minggu Ini'),
+                title: Text(tr('Minggu Ini', 'This Week')),
                 onTap: () => Navigator.of(ctx).pop('week'),
               ),
               ListTile(
                 leading: const Icon(Icons.calendar_month),
-                title: const Text('Bulan Ini'),
+                title: Text(tr('Bulan Ini', 'This Month')),
                 onTap: () => Navigator.of(ctx).pop('month'),
               ),
               ListTile(
                 leading: const Icon(Icons.calendar_today),
-                title: const Text('Tahun Ini'),
+                title: Text(tr('Tahun Ini', 'This Year')),
                 onTap: () => Navigator.of(ctx).pop('year'),
               ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.date_range),
-                title: const Text('Pilih Tanggal Custom'),
+                title: Text(tr('Pilih Tanggal Custom', 'Custom Date Range')),
                 onTap: () => Navigator.of(ctx).pop('custom'),
               ),
             ],
@@ -523,6 +612,7 @@ class TransactionHistoryScreen extends HookWidget {
         endDate.value,
         selectedFilter.value,
         selectedGroupId.value,
+        searchQuery.value,
       ],
     );
 
@@ -543,12 +633,12 @@ class TransactionHistoryScreen extends HookWidget {
 
     String pocketLabel() {
       final v = selectedGroupId.value;
-      if (v == 'personal') return 'Personal';
-      if (v == 'all') return 'Semua kantong';
+      if (v == 'personal') return tr('Pribadi', 'Personal');
+      if (v == 'all') return tr('Semua kantong', 'All spaces');
       for (final g in groups.value) {
         if (g.id == v) return g.name;
       }
-      return 'Kantong';
+      return tr('Kantong', 'Space');
     }
 
     Future<void> pickPocket() async {
@@ -571,8 +661,16 @@ class TransactionHistoryScreen extends HookWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                option('personal', Icons.person_outline, 'Personal'),
-                option('all', Icons.layers_outlined, 'Semua kantong'),
+                option(
+                  'personal',
+                  Icons.person_outline,
+                  tr('Pribadi', 'Personal'),
+                ),
+                option(
+                  'all',
+                  Icons.layers_outlined,
+                  tr('Semua kantong', 'All spaces'),
+                ),
                 ...groups.value.map(
                   (g) => option(g.id, Icons.groups_outlined, g.name),
                 ),
@@ -588,11 +686,12 @@ class TransactionHistoryScreen extends HookWidget {
     final income = getTotalIncome();
     final expense = getTotalExpense();
     final rangeText = startDate.value != null && endDate.value != null
-        ? '${DateFormat('d MMM', 'id').format(startDate.value!)} – ${DateFormat('d MMM yy', 'id').format(endDate.value!)}'
-        : '3 bulan terakhir';
+        ? '${formatLocalizedDate(startDate.value!, 'd MMM')} – ${formatLocalizedDate(endDate.value!, 'd MMM yy')}'
+        : tr('3 bulan terakhir', 'Last 3 months');
 
-    // Flatten into day headers + rows.
+    // Flatten into day headers + rows and precompute daily totals in O(N).
     final items = <Object>[];
+    final dayTotals = <DateTime, double>{};
     DateTime? lastDay;
     for (final tx in transactions.value) {
       final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
@@ -601,18 +700,10 @@ class TransactionHistoryScreen extends HookWidget {
         lastDay = day;
       }
       items.add(tx);
-    }
-
-    double dayNet(DateTime day) {
-      var total = 0.0;
-      for (final tx in transactions.value) {
-        if (tx.date.year == day.year &&
-            tx.date.month == day.month &&
-            tx.date.day == day.day) {
-          total += tx.isIncome ? tx.amount : -tx.amount;
-        }
+      if (!isTransferType(tx.type) || selectedFilter.value == 'transfer') {
+        dayTotals[day] =
+            (dayTotals[day] ?? 0.0) + (tx.isIncome ? tx.amount : -tx.amount);
       }
-      return total;
     }
 
     final cs = Theme.of(context).colorScheme;
@@ -621,8 +712,13 @@ class TransactionHistoryScreen extends HookWidget {
     Future<void> openExportSheet() async {
       if (transactions.value.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Tidak ada transaksi untuk diekspor pada filter ini'),
+          SnackBar(
+            content: Text(
+              tr(
+                'Tidak ada transaksi untuk diekspor pada filter ini',
+                'No transactions to export for this filter',
+              ),
+            ),
           ),
         );
         return;
@@ -636,17 +732,30 @@ class TransactionHistoryScreen extends HookWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.table_chart_outlined),
-                title: const Text('Ekspor CSV (Excel / Sheets)'),
+                title: Text(
+                  tr(
+                    'Ekspor CSV (Excel / Sheets)',
+                    'Export CSV (Excel / Sheets)',
+                  ),
+                ),
                 subtitle: Text(
-                  '${transactions.value.length} transaksi · $rangeText',
+                  '${transactions.value.length} ${tr('transaksi', 'transactions')} · $rangeText',
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'csv'),
               ),
               ListTile(
                 leading: const Icon(Icons.picture_as_pdf_outlined),
-                title: const Text('Ekspor PDF (Laporan Cetak)'),
-                subtitle: const Text(
-                  'Ringkasan pemasukan, pengeluaran & daftar transaksi',
+                title: Text(
+                  tr(
+                    'Ekspor PDF (Laporan Cetak)',
+                    'Export PDF (Printable Report)',
+                  ),
+                ),
+                subtitle: Text(
+                  tr(
+                    'Ringkasan pemasukan, pengeluaran & daftar transaksi',
+                    'Summary of income, expenses & transaction list',
+                  ),
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'pdf'),
               ),
@@ -672,19 +781,21 @@ class TransactionHistoryScreen extends HookWidget {
         }
       } catch (e) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal mengekspor: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${tr('Gagal mengekspor', 'Export failed')}: $e'),
+          ),
+        );
       }
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Riwayat'),
+        title: Text(tr('Riwayat', 'History')),
         actions: [
           IconButton(
             icon: const Icon(Icons.ios_share),
-            tooltip: 'Ekspor CSV / PDF',
+            tooltip: tr('Ekspor CSV / PDF', 'Export CSV / PDF'),
             onPressed: openExportSheet,
           ),
         ],
@@ -695,6 +806,28 @@ class TransactionHistoryScreen extends HookWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Column(
               children: [
+                TextField(
+                  controller: searchCtrl,
+                  onChanged: (v) => searchQuery.value = v,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    hintText: tr(
+                      'Cari catatan atau kategori...',
+                      'Search description or category...',
+                    ),
+                    suffixIcon: searchQuery.value.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () {
+                              searchCtrl.clear();
+                              searchQuery.value = '';
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -725,17 +858,17 @@ class TransactionHistoryScreen extends HookWidget {
                   child: Row(
                     children: [
                       _SummaryCell(
-                        label: 'Masuk',
+                        label: tr('Masuk', 'Income'),
                         amount: income,
                         color: context.finance.income,
                       ),
                       _SummaryCell(
-                        label: 'Keluar',
+                        label: tr('Keluar', 'Expense'),
                         amount: expense,
                         color: context.finance.expense,
                       ),
                       _SummaryCell(
-                        label: 'Selisih',
+                        label: tr('Selisih', 'Net'),
                         amount: income - expense,
                         color: cs.onSurface,
                       ),
@@ -748,12 +881,13 @@ class TransactionHistoryScreen extends HookWidget {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
-                      for (final f in const [
-                        ['all', 'Semua'],
-                        ['income', 'Pemasukan'],
-                        ['expense', 'Pengeluaran'],
-                        ['saving', 'Tabungan'],
-                        ['investment', 'Investasi'],
+                      for (final f in [
+                        ['all', tr('Semua', 'All')],
+                        ['income', tr('Pemasukan', 'Income')],
+                        ['expense', tr('Pengeluaran', 'Expense')],
+                        ['saving', tr('Tabungan', 'Savings')],
+                        ['investment', tr('Investasi', 'Investments')],
+                        ['transfer', tr('Transfer', 'Transfers')],
                       ])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
@@ -786,13 +920,18 @@ class TransactionHistoryScreen extends HookWidget {
                     onRefresh: () async => loadTransactions(),
                     child: transactions.value.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 60),
+                            children: [
+                              const SizedBox(height: 60),
                               EmptyState(
                                 icon: Icons.receipt_long_outlined,
-                                title: 'Tidak ada transaksi',
-                                message:
-                                    'Coba ubah periode, kantong, atau filter.',
+                                title: tr(
+                                  'Tidak ada transaksi',
+                                  'No transactions found',
+                                ),
+                                message: tr(
+                                  'Coba ubah periode, kantong, atau filter.',
+                                  'Try changing the period, space, or filter.',
+                                ),
                               ),
                             ],
                           )
@@ -802,7 +941,7 @@ class TransactionHistoryScreen extends HookWidget {
                             itemBuilder: (context, index) {
                               final item = items[index];
                               if (item is DateTime) {
-                                final net = dayNet(item);
+                                final net = dayTotals[item] ?? 0.0;
                                 return Padding(
                                   padding: EdgeInsets.only(
                                     top: index == 0 ? 0 : 16,
@@ -851,10 +990,10 @@ String _dayLabel(DateTime day) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final diff = today.difference(day).inDays;
-  if (diff == 0) return 'Hari ini';
-  if (diff == 1) return 'Kemarin';
-  if (day.year == now.year) return DateFormat('EEE, d MMM', 'id').format(day);
-  return DateFormat('d MMM yyyy', 'id').format(day);
+  if (diff == 0) return tr('Hari ini', 'Today');
+  if (diff == 1) return tr('Kemarin', 'Yesterday');
+  if (day.year == now.year) return formatLocalizedDate(day, 'EEE, d MMM');
+  return formatLocalizedDate(day, 'd MMM yyyy');
 }
 
 class _Pill extends StatelessWidget {

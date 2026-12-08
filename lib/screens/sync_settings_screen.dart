@@ -1,9 +1,9 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/screens/pending_changes_screen.dart';
 import 'package:showcaseview/showcaseview.dart';
@@ -42,6 +42,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final strategy = await SyncService.instance.getStrategy();
+    if (!mounted) return;
     setState(() {
       _strategy = strategy;
       _lastSync = prefs.getInt(_prefLastSync) ?? 0;
@@ -74,6 +75,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
 
   Future<void> _saveStrategy(String value) async {
     await SyncService.instance.setStrategy(value);
+    if (!mounted) return;
     setState(() => _strategy = value);
   }
 
@@ -82,17 +84,18 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
     try {
       await SyncService.instance.syncAll();
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       setState(() => _lastSync = prefs.getInt(_prefLastSync) ?? 0);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Sinkronisasi selesai')));
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('Sinkronisasi selesai', 'Sync complete'))),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Sinkronisasi gagal: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tr('Sinkronisasi gagal: $e', 'Sync failed: $e')),
+          ),
+        );
       }
     }
     if (mounted) setState(() => _syncing = false);
@@ -101,6 +104,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
   Future<void> _toggleAutoSync(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefAutoSync, value);
+    if (!mounted) return;
     setState(() => _autoSync = value);
     if (value) {
       SyncService.instance.startAutoSync(
@@ -114,6 +118,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
   Future<void> _setInterval(int minutes) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefInterval, minutes);
+    if (!mounted) return;
     setState(() => _intervalMinutes = minutes);
     if (_autoSync) {
       SyncService.instance.startAutoSync(interval: Duration(minutes: minutes));
@@ -124,54 +129,62 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Force Full Sync'),
-        content: const Text(
-          'Ini akan reset timestamp sync dan mendownload ulang SEMUA data dari cloud.\n\n'
-          'Gunakan jika data tidak muncul setelah sync normal.\n\n'
-          'Lanjutkan?',
+        title: Text(tr('Force Full Sync', 'Force Full Sync')),
+        content: Text(
+          tr(
+            'Ini akan reset timestamp sync dan mendownload ulang SEMUA data dari cloud.\n\n'
+                'Gunakan jika data tidak muncul setelah sync normal.\n\n'
+                'Lanjutkan?',
+            'This resets the sync timestamp and re-downloads ALL data from the cloud.\n\n'
+                'Use this if data is missing after a normal sync.\n\n'
+                'Continue?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Full Sync'),
+            child: Text(tr('Ya, Full Sync', 'Yes, Full Sync')),
           ),
         ],
       ),
     );
 
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
 
     setState(() => _syncing = true);
     try {
-      // Reset lastSync ke 0 (epoch) untuk download semua data
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_prefLastSync, 0);
 
-      // Trigger sync
       await SyncService.instance.syncAll();
 
-      // Update UI
+      if (!mounted) return;
       setState(() => _lastSync = prefs.getInt(_prefLastSync) ?? 0);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
               '✅ Full sync selesai! Semua data berhasil didownload.',
+              '✅ Full sync complete! All data downloaded.',
             ),
-            duration: Duration(seconds: 3),
           ),
-        );
-      }
+          duration: const Duration(seconds: 3),
+        ),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Full sync gagal: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr('❌ Full sync gagal: $e', '❌ Full sync failed: $e'),
+            ),
+          ),
+        );
       }
     }
     if (mounted) setState(() => _syncing = false);
@@ -188,7 +201,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
 
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Sinkronisasi')),
+        appBar: AppBar(title: Text(tr('Sinkronisasi', 'Sync'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           physics: const NeverScrollableScrollPhysics(),
@@ -201,11 +214,11 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
       );
     }
     final lastSyncText = _lastSync == 0
-        ? 'Belum pernah'
-        : DateFormat(
+        ? tr('Belum pernah', 'Never')
+        : formatLocalizedDate(
+            DateTime.fromMillisecondsSinceEpoch(_lastSync),
             'd MMM yyyy, HH:mm',
-            'id',
-          ).format(DateTime.fromMillisecondsSinceEpoch(_lastSync));
+          );
 
     return ShowCaseWidget(
       onFinish: () async {
@@ -214,7 +227,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
       builder: (showcaseContext) {
         _showcaseContext = showcaseContext;
         return Scaffold(
-          appBar: AppBar(title: const Text('Sinkronisasi')),
+          appBar: AppBar(title: Text(tr('Sinkronisasi', 'Sync'))),
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
@@ -235,7 +248,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Terakhir sinkron',
+                                tr('Terakhir sinkron', 'Last synced'),
                                 style: tt.labelMedium?.copyWith(
                                   color: cs.onSurfaceVariant,
                                 ),
@@ -254,9 +267,11 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                     const SizedBox(height: 16),
                     Showcase(
                       key: _syncNowShowcaseKey,
-                      title: 'Sync Sekarang',
-                      description:
-                          'Jalankan sinkronisasi normal secara manual kapan pun dibutuhkan.',
+                      title: tr('Sync Sekarang', 'Sync Now'),
+                      description: tr(
+                        'Jalankan sinkronisasi normal secara manual kapan pun dibutuhkan.',
+                        'Run a manual sync anytime you want.',
+                      ),
                       child: SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
@@ -272,7 +287,9 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                                 )
                               : const Icon(Icons.sync),
                           label: Text(
-                            _syncing ? 'Menyinkron...' : 'Sinkronkan sekarang',
+                            _syncing
+                                ? tr('Menyinkron...', 'Syncing...')
+                                : tr('Sinkronkan sekarang', 'Sync now'),
                           ),
                         ),
                       ),
@@ -281,7 +298,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const SectionHeader('Otomatis'),
+              SectionHeader(tr('Otomatis', 'Automatic')),
               AppCard(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
                 child: Column(
@@ -289,12 +306,17 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                     Showcase(
                       key: _autoSyncShowcaseKey,
                       title: 'Auto Sync',
-                      description:
-                          'Aktifkan sinkronisasi berkala sebagai fallback saat realtime tidak tersedia.',
+                      description: tr(
+                        'Aktifkan sinkronisasi berkala sebagai fallback saat realtime tidak tersedia.',
+                        'Enable periodic background sync as a fallback when realtime is unavailable.',
+                      ),
                       child: SwitchListTile(
                         title: const Text('Auto-sync'),
-                        subtitle: const Text(
-                          'Sinkron berkala di latar belakang',
+                        subtitle: Text(
+                          tr(
+                            'Sinkron berkala di latar belakang',
+                            'Sync periodically in the background',
+                          ),
                         ),
                         value: _autoSync,
                         onChanged: _toggleAutoSync,
@@ -304,11 +326,23 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: DropdownButtonFormField<int>(
                         initialValue: _intervalMinutes,
-                        items: const [
-                          DropdownMenuItem(value: 5, child: Text('5 menit')),
-                          DropdownMenuItem(value: 15, child: Text('15 menit')),
-                          DropdownMenuItem(value: 30, child: Text('30 menit')),
-                          DropdownMenuItem(value: 60, child: Text('60 menit')),
+                        items: [
+                          DropdownMenuItem(
+                            value: 5,
+                            child: Text(tr('5 menit', '5 minutes')),
+                          ),
+                          DropdownMenuItem(
+                            value: 15,
+                            child: Text(tr('15 menit', '15 minutes')),
+                          ),
+                          DropdownMenuItem(
+                            value: 30,
+                            child: Text(tr('30 menit', '30 minutes')),
+                          ),
+                          DropdownMenuItem(
+                            value: 60,
+                            child: Text(tr('60 menit', '60 minutes')),
+                          ),
                         ],
                         onChanged: (v) => _setInterval(v ?? _intervalMinutes),
                         decoration: const InputDecoration(
@@ -320,18 +354,23 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const SectionHeader('Jika data berbeda'),
+              SectionHeader(tr('Jika data berbeda', 'Conflict resolution')),
               Showcase(
                 key: _strategyShowcaseKey,
-                title: 'Strategi Konflik',
-                description:
-                    'Tentukan prioritas data saat terjadi konflik antara lokal dan cloud.',
+                title: tr('Strategi Konflik', 'Conflict Strategy'),
+                description: tr(
+                  'Tentukan prioritas data saat terjadi konflik antara lokal dan cloud.',
+                  'Choose which copy wins when local and cloud data differ.',
+                ),
                 child: AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pilih data mana yang dipakai jika perangkat dan cloud berbeda.',
+                        tr(
+                          'Pilih data mana yang dipakai jika perangkat dan cloud berbeda.',
+                          'Choose which data to keep if device and cloud copies differ.',
+                        ),
                         style: tt.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -339,18 +378,24 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: _strategy,
-                        items: const [
+                        items: [
                           DropdownMenuItem(
                             value: 'last_write_wins',
-                            child: Text('Prioritas terbaru'),
+                            child: Text(
+                              tr('Prioritas terbaru', 'Most recent wins'),
+                            ),
                           ),
                           DropdownMenuItem(
                             value: 'local_wins',
-                            child: Text('Utamakan perangkat ini'),
+                            child: Text(
+                              tr('Utamakan perangkat ini', 'Keep device copy'),
+                            ),
                           ),
                           DropdownMenuItem(
                             value: 'remote_wins',
-                            child: Text('Utamakan cloud'),
+                            child: Text(
+                              tr('Utamakan cloud', 'Keep cloud copy'),
+                            ),
                           ),
                         ],
                         onChanged: (v) => _saveStrategy(v ?? _strategy),
@@ -360,7 +405,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              const SectionHeader('Lanjutan'),
+              SectionHeader(tr('Lanjutan', 'Advanced')),
               AppCard(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
@@ -368,17 +413,27 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                     Showcase(
                       key: _forceSyncShowcaseKey,
                       title: 'Force Full Sync',
-                      description:
-                          'Gunakan jika data tidak muncul setelah sync normal; akan menarik ulang semua data cloud.',
+                      description: tr(
+                        'Gunakan jika data tidak muncul setelah sync normal; akan menarik ulang semua data cloud.',
+                        'Use if data does not appear after normal sync; re-downloads everything from cloud.',
+                      ),
                       child: ListTile(
                         leading: IconBadge(
                           Icons.cloud_download_outlined,
                           color: f.gold,
                           size: 40,
                         ),
-                        title: const Text('Tarik ulang semua data'),
-                        subtitle: const Text(
-                          'Pakai jika data tidak muncul setelah sync biasa',
+                        title: Text(
+                          tr(
+                            'Tarik ulang semua data',
+                            'Re-download all cloud data',
+                          ),
+                        ),
+                        subtitle: Text(
+                          tr(
+                            'Pakai jika data tidak muncul setelah sync biasa',
+                            'Use if records are missing after normal sync',
+                          ),
                         ),
                         enabled: !_syncing,
                         onTap: _forceFullSync,
@@ -390,9 +445,14 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                         color: f.saving,
                         size: 40,
                       ),
-                      title: const Text('Perubahan belum terkirim'),
-                      subtitle: const Text(
-                        'Lihat data lokal yang belum sinkron',
+                      title: Text(
+                        tr('Perubahan belum terkirim', 'Pending changes'),
+                      ),
+                      subtitle: Text(
+                        tr(
+                          'Lihat data lokal yang belum sinkron',
+                          'View local records waiting to sync',
+                        ),
                       ),
                       trailing: Icon(Icons.chevron_right, color: cs.outline),
                       onTap: () {

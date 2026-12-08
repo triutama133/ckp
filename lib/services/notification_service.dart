@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:flutter/material.dart';
@@ -63,15 +64,20 @@ class SmartNotificationService {
     );
 
     // Insight 1: Spending vs Income
-    if (expense > income * 0.8) {
+    if (income > 0 && expense > income * 0.8) {
       insights.add(
         SmartInsight(
           type: InsightType.warning,
-          title: 'Pengeluaran Tinggi!',
-          message:
-              'Pengeluaran bulan ini sudah ${(expense / income * 100).toStringAsFixed(0)}% dari pemasukan. Pertimbangkan untuk mengurangi pengeluaran.',
+          title: tr('Pengeluaran Tinggi!', 'High Spending!'),
+          message: tr(
+            'Pengeluaran bulan ini sudah ${(expense / income * 100).toStringAsFixed(0)}% dari pemasukan. Pertimbangkan untuk mengurangi pengeluaran.',
+            'This month\'s spending is ${(expense / income * 100).toStringAsFixed(0)}% of income. Consider trimming expenses.',
+          ),
           priority: InsightPriority.high,
-          source: 'Sumber: Data transaksi bulan berjalan',
+          source: tr(
+            'Sumber: Data transaksi bulan berjalan',
+            'Source: Current month transactions',
+          ),
         ),
       );
     }
@@ -81,11 +87,16 @@ class SmartNotificationService {
       insights.add(
         SmartInsight(
           type: InsightType.positive,
-          title: 'Keuangan Sehat!',
-          message:
-              'Saldo bulan ini positif ${formatRupiah(income - expense)}. Pertimbangkan untuk menabung lebih.',
+          title: tr('Keuangan Sehat!', 'Healthy Finances!'),
+          message: tr(
+            'Saldo bulan ini positif ${formatRupiah(income - expense)}. Pertimbangkan untuk menabung lebih.',
+            'Positive balance of ${formatRupiah(income - expense)} this month. Consider saving more.',
+          ),
           priority: InsightPriority.medium,
-          source: 'Sumber: Analisis pendapatan vs pengeluaran',
+          source: tr(
+            'Sumber: Analisis pendapatan vs pengeluaran',
+            'Source: Income vs. expense analysis',
+          ),
         ),
       );
     }
@@ -98,12 +109,17 @@ class SmartNotificationService {
         insights.add(
           SmartInsight(
             type: InsightType.positive,
-            title: 'Hampir Tercapai!',
-            message:
-                'Target "${goal.name}" sudah ${progress.toStringAsFixed(0)}%! Kurang ${formatRupiah(goal.targetAmount - goal.currentAmount)} lagi.',
+            title: tr('Hampir Tercapai!', 'Almost There!'),
+            message: tr(
+              'Target "${goal.name}" sudah ${progress.toStringAsFixed(0)}%! Kurang ${formatRupiah(goal.targetAmount - goal.currentAmount)} lagi.',
+              'Goal "${goal.name}" is ${progress.toStringAsFixed(0)}% complete! ${formatRupiah(goal.targetAmount - goal.currentAmount)} remaining.',
+            ),
             priority: InsightPriority.high,
             goalId: goal.id,
-            source: 'Sumber: Progress target finansial',
+            source: tr(
+              'Sumber: Progress target finansial',
+              'Source: Financial goal progress',
+            ),
           ),
         );
       } else if (progress < 20 && goal.targetDate != null) {
@@ -114,12 +130,17 @@ class SmartNotificationService {
           insights.add(
             SmartInsight(
               type: InsightType.info,
-              title: 'Target "${goal.name}"',
-              message:
-                  'Untuk mencapai target dalam $daysLeft hari, perlu menabung ${formatRupiah(monthlyNeeded)} per bulan.',
+              title: tr('Target "${goal.name}"', 'Goal "${goal.name}"'),
+              message: tr(
+                'Untuk mencapai target dalam $daysLeft hari, perlu menabung ${formatRupiah(monthlyNeeded)} per bulan.',
+                'Save ${formatRupiah(monthlyNeeded)}/month to hit your target in $daysLeft days.',
+              ),
               priority: InsightPriority.medium,
               goalId: goal.id,
-              source: 'Sumber: Target date & sisa target',
+              source: tr(
+                'Sumber: Target date & sisa target',
+                'Source: Target date & remaining amount',
+              ),
             ),
           );
         }
@@ -131,11 +152,16 @@ class SmartNotificationService {
       insights.add(
         SmartInsight(
           type: InsightType.info,
-          title: 'Tips Menabung',
-          message:
-              'Cobalah menabung minimal 10% dari pemasukan (${formatRupiah(income * 0.1)}) setiap bulan.',
+          title: tr('Tips Menabung', 'Savings Tip'),
+          message: tr(
+            'Cobalah menabung minimal 10% dari pemasukan (${formatRupiah(income * 0.1)}) setiap bulan.',
+            'Try saving at least 10% of your income (${formatRupiah(income * 0.1)}) each month.',
+          ),
           priority: InsightPriority.low,
-          source: 'Sumber: Aturan tabungan 10% sederhana',
+          source: tr(
+            'Sumber: Aturan tabungan 10% sederhana',
+            'Source: 10% savings rule of thumb',
+          ),
         ),
       );
     }
@@ -157,7 +183,9 @@ class SmartNotificationService {
         .where((tx) {
           final cat = (tx.category ?? '').toLowerCase();
           return tx.isIncome &&
-              (cat.contains('gaji') || cat.contains('tunjangan'));
+              (cat.contains('gaji') ||
+                  cat.contains('tunjangan') ||
+                  cat.contains('salary'));
         })
         .fold<double>(0, (sum, tx) => sum + tx.amount);
     final avgMonthlySalary = salaryTotal / 3;
@@ -169,11 +197,16 @@ class SmartNotificationService {
       insights.add(
         SmartInsight(
           type: InsightType.warning,
-          title: 'Dana Darurat',
-          message:
-              'Dana darurat yang direkomendasikan adalah ${formatRupiah(recommendedEmergencyFund)} (6x rata-rata gaji per bulan). Saat ini: ${formatRupiah(totalBalance)}.',
+          title: tr('Dana Darurat', 'Emergency Fund'),
+          message: tr(
+            'Dana darurat yang direkomendasikan adalah ${formatRupiah(recommendedEmergencyFund)} (6x rata-rata gaji per bulan). Saat ini: ${formatRupiah(totalBalance)}.',
+            'Recommended emergency fund is ${formatRupiah(recommendedEmergencyFund)} (6x average monthly income). Current: ${formatRupiah(totalBalance)}.',
+          ),
           priority: InsightPriority.medium,
-          source: 'Sumber: Rata-rata gaji 3 bulan terakhir',
+          source: tr(
+            'Sumber: Rata-rata gaji 3 bulan terakhir',
+            'Source: 3-month income average',
+          ),
         ),
       );
     }
@@ -195,22 +228,32 @@ class SmartNotificationService {
         insights.add(
           SmartInsight(
             type: InsightType.warning,
-            title: 'Pengeluaran Naik Signifikan',
-            message:
-                'Pengeluaran bulan ini naik ${changePercent.toStringAsFixed(0)}% dibanding bulan lalu. Periksa kategori pengeluaran terbesar.',
+            title: tr('Pengeluaran Naik Signifikan', 'Spending Up Sharply'),
+            message: tr(
+              'Pengeluaran bulan ini naik ${changePercent.toStringAsFixed(0)}% dibanding bulan lalu. Periksa kategori pengeluaran terbesar.',
+              'Spending is up ${changePercent.toStringAsFixed(0)}% vs last month. Review your top expense categories.',
+            ),
             priority: InsightPriority.high,
-            source: 'Sumber: Perbandingan pengeluaran bulan ini vs bulan lalu',
+            source: tr(
+              'Sumber: Perbandingan pengeluaran bulan ini vs bulan lalu',
+              'Source: Month-over-month expense comparison',
+            ),
           ),
         );
       } else if (changePercent < -15) {
         insights.add(
           SmartInsight(
             type: InsightType.positive,
-            title: 'Pengeluaran Menurun!',
-            message:
-                'Hebat! Pengeluaran turun ${changePercent.abs().toStringAsFixed(0)}% dibanding bulan lalu. Pertahankan!',
+            title: tr('Pengeluaran Menurun!', 'Spending Down!'),
+            message: tr(
+              'Hebat! Pengeluaran turun ${changePercent.abs().toStringAsFixed(0)}% dibanding bulan lalu. Pertahankan!',
+              'Great! Spending dropped ${changePercent.abs().toStringAsFixed(0)}% vs last month. Keep it up!',
+            ),
             priority: InsightPriority.medium,
-            source: 'Sumber: Perbandingan pengeluaran bulan ini vs bulan lalu',
+            source: tr(
+              'Sumber: Perbandingan pengeluaran bulan ini vs bulan lalu',
+              'Source: Month-over-month expense comparison',
+            ),
           ),
         );
       }
@@ -228,7 +271,7 @@ class SmartNotificationService {
             (categoryTotals[tx.category!] ?? 0) + tx.amount;
       }
     }
-    if (categoryTotals.isNotEmpty) {
+    if (categoryTotals.isNotEmpty && expense > 0) {
       final topCategory = categoryTotals.entries.reduce(
         (a, b) => a.value > b.value ? a : b,
       );
@@ -236,11 +279,19 @@ class SmartNotificationService {
         insights.add(
           SmartInsight(
             type: InsightType.info,
-            title: 'Kategori Terbesar: ${topCategory.key}',
-            message:
-                '${formatRupiah(topCategory.value)} (${(topCategory.value / expense * 100).toStringAsFixed(0)}% dari total pengeluaran). Cek apakah bisa dihemat.',
+            title: tr(
+              'Kategori Terbesar: ${topCategory.key}',
+              'Top Category: ${topCategory.key}',
+            ),
+            message: tr(
+              '${formatRupiah(topCategory.value)} (${(topCategory.value / expense * 100).toStringAsFixed(0)}% dari total pengeluaran). Cek apakah bisa dihemat.',
+              '${formatRupiah(topCategory.value)} (${(topCategory.value / expense * 100).toStringAsFixed(0)}% of total expenses). See if you can trim it.',
+            ),
             priority: InsightPriority.medium,
-            source: 'Sumber: Analisis kategori pengeluaran bulan ini',
+            source: tr(
+              'Sumber: Analisis kategori pengeluaran bulan ini',
+              'Source: Monthly category breakdown',
+            ),
           ),
         );
       }
@@ -261,22 +312,38 @@ class SmartNotificationService {
             insights.add(
               SmartInsight(
                 type: InsightType.warning,
-                title: 'Anggaran ${p.budget.category} Terlampaui',
-                message:
-                    'Sudah terpakai ${formatRupiah(p.spent)} dari batas ${formatRupiah(p.budget.limitAmount)} (${p.percentUsed}%).',
+                title: tr(
+                  'Anggaran ${p.budget.category} Terlampaui',
+                  '${p.budget.category} Budget Exceeded',
+                ),
+                message: tr(
+                  'Sudah terpakai ${formatRupiah(p.spent)} dari batas ${formatRupiah(p.budget.limitAmount)} (${p.percentUsed}%).',
+                  'Spent ${formatRupiah(p.spent)} of ${formatRupiah(p.budget.limitAmount)} (${p.percentUsed}%).',
+                ),
                 priority: InsightPriority.high,
-                source: 'Sumber: Anggaran kategori bulan ini',
+                source: tr(
+                  'Sumber: Anggaran kategori bulan ini',
+                  'Source: Monthly category budgets',
+                ),
               ),
             );
           } else if (p.status == BudgetStatus.warning) {
             insights.add(
               SmartInsight(
                 type: InsightType.warning,
-                title: 'Anggaran ${p.budget.category} Hampir Habis',
-                message:
-                    'Terpakai ${p.percentUsed}% (${formatRupiah(p.spent)} dari ${formatRupiah(p.budget.limitAmount)}). Sisa ${formatRupiah(p.remaining)}.',
+                title: tr(
+                  'Anggaran ${p.budget.category} Hampir Habis',
+                  '${p.budget.category} Budget Nearly Full',
+                ),
+                message: tr(
+                  'Terpakai ${p.percentUsed}% (${formatRupiah(p.spent)} dari ${formatRupiah(p.budget.limitAmount)}). Sisa ${formatRupiah(p.remaining)}.',
+                  'Used ${p.percentUsed}% (${formatRupiah(p.spent)} of ${formatRupiah(p.budget.limitAmount)}). ${formatRupiah(p.remaining)} remaining.',
+                ),
                 priority: InsightPriority.high,
-                source: 'Sumber: Anggaran kategori bulan ini',
+                source: tr(
+                  'Sumber: Anggaran kategori bulan ini',
+                  'Source: Monthly category budgets',
+                ),
               ),
             );
           }
@@ -299,16 +366,26 @@ class SmartNotificationService {
           rule.nextDueDate.day,
         );
         final diffDays = due.difference(today).inDays;
-        final kindLabel = rule.isIncome ? 'Pemasukan rutin' : 'Tagihan';
+        final kindLabel = rule.isIncome
+            ? tr('Pemasukan rutin', 'Recurring income')
+            : tr('Tagihan', 'Bill');
         if (diffDays < 0) {
           insights.add(
             SmartInsight(
               type: InsightType.warning,
-              title: 'Tagihan Terlambat: ${rule.title}',
-              message:
-                  '$kindLabel ${formatRupiah(rule.amount)} melewati jatuh tempo ${-diffDays} hari lalu.',
+              title: tr(
+                'Tagihan Terlambat: ${rule.title}',
+                'Overdue: ${rule.title}',
+              ),
+              message: tr(
+                '$kindLabel ${formatRupiah(rule.amount)} melewati jatuh tempo ${-diffDays} hari lalu.',
+                '$kindLabel ${formatRupiah(rule.amount)} was due ${-diffDays} days ago.',
+              ),
               priority: InsightPriority.high,
-              source: 'Sumber: Tagihan & Rutin',
+              source: tr(
+                'Sumber: Tagihan & Rutin',
+                'Source: Bills & Recurring',
+              ),
             ),
           );
         } else if (diffDays <= 3) {
@@ -316,13 +393,28 @@ class SmartNotificationService {
             SmartInsight(
               type: diffDays == 0 ? InsightType.warning : InsightType.info,
               title: diffDays == 0
-                  ? 'Jatuh Tempo Hari Ini: ${rule.title}'
-                  : 'Segera Jatuh Tempo: ${rule.title}',
+                  ? tr(
+                      'Jatuh Tempo Hari Ini: ${rule.title}',
+                      'Due Today: ${rule.title}',
+                    )
+                  : tr(
+                      'Segera Jatuh Tempo: ${rule.title}',
+                      'Due Soon: ${rule.title}',
+                    ),
               message: diffDays == 0
-                  ? '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo hari ini.'
-                  : '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo dalam $diffDays hari.',
+                  ? tr(
+                      '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo hari ini.',
+                      '$kindLabel ${formatRupiah(rule.amount)} is due today.',
+                    )
+                  : tr(
+                      '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo dalam $diffDays hari.',
+                      '$kindLabel ${formatRupiah(rule.amount)} is due in $diffDays days.',
+                    ),
               priority: InsightPriority.high,
-              source: 'Sumber: Tagihan & Rutin',
+              source: tr(
+                'Sumber: Tagihan & Rutin',
+                'Source: Bills & Recurring',
+              ),
             ),
           );
         }
@@ -335,11 +427,16 @@ class SmartNotificationService {
       insights.add(
         SmartInsight(
           type: InsightType.info,
-          title: 'Pertimbangkan Investasi',
-          message:
-              'Saldo Anda sudah cukup stabil. Pertimbangkan investasi sekitar ${formatRupiah(investmentSuggestion)} untuk pertumbuhan jangka panjang.',
+          title: tr('Pertimbangkan Investasi', 'Consider Investing'),
+          message: tr(
+            'Saldo Anda sudah cukup stabil. Pertimbangkan investasi sekitar ${formatRupiah(investmentSuggestion)} untuk pertumbuhan jangka panjang.',
+            'Your balance looks healthy. Consider investing around ${formatRupiah(investmentSuggestion)} for long-term growth.',
+          ),
           priority: InsightPriority.low,
-          source: 'Sumber: Rekomendasi alokasi aset sederhana',
+          source: tr(
+            'Sumber: Rekomendasi alokasi aset sederhana',
+            'Source: Simple asset allocation tip',
+          ),
         ),
       );
     }
@@ -351,22 +448,32 @@ class SmartNotificationService {
         insights.add(
           SmartInsight(
             type: InsightType.positive,
-            title: 'Rasio Menabung Bagus',
-            message:
-                'Rasio menabung bulan ini ${savingRate.toStringAsFixed(0)}%. Terus pertahankan untuk capai tujuan lebih cepat.',
+            title: tr('Rasio Menabung Bagus', 'Strong Savings Rate'),
+            message: tr(
+              'Rasio menabung bulan ini ${savingRate.toStringAsFixed(0)}%. Terus pertahankan untuk capai tujuan lebih cepat.',
+              'Your savings rate is ${savingRate.toStringAsFixed(0)}% this month. Keep it up to reach your goals faster.',
+            ),
             priority: InsightPriority.medium,
-            source: 'Sumber: (Pemasukan - Pengeluaran) / Pemasukan',
+            source: tr(
+              'Sumber: (Pemasukan - Pengeluaran) / Pemasukan',
+              'Source: (Income - Expense) / Income',
+            ),
           ),
         );
       } else if (savingRate >= 0 && savingRate < 10) {
         insights.add(
           SmartInsight(
             type: InsightType.info,
-            title: 'Rasio Menabung Rendah',
-            message:
-                'Rasio menabung bulan ini ${savingRate.toStringAsFixed(0)}%. Coba sisihkan 10% agar dana darurat cepat terbentuk.',
+            title: tr('Rasio Menabung Rendah', 'Low Savings Rate'),
+            message: tr(
+              'Rasio menabung bulan ini ${savingRate.toStringAsFixed(0)}%. Coba sisihkan 10% agar dana darurat cepat terbentuk.',
+              'Your savings rate is ${savingRate.toStringAsFixed(0)}% this month. Try setting aside 10% to grow your cushion.',
+            ),
             priority: InsightPriority.low,
-            source: 'Sumber: (Pemasukan - Pengeluaran) / Pemasukan',
+            source: tr(
+              'Sumber: (Pemasukan - Pengeluaran) / Pemasukan',
+              'Source: (Income - Expense) / Income',
+            ),
           ),
         );
       }
@@ -380,11 +487,16 @@ class SmartNotificationService {
         insights.add(
           SmartInsight(
             type: InsightType.info,
-            title: 'Kebiasaan Transaksi',
-            message:
-                'Rata-rata $avgPerDay transaksi per hari. Pertahankan pencatatan agar analisis makin akurat.',
+            title: tr('Kebiasaan Transaksi', 'Tracking Habit'),
+            message: tr(
+              'Rata-rata $avgPerDay transaksi per hari. Pertahankan pencatatan agar analisis makin akurat.',
+              'Average of $avgPerDay transactions/day. Consistent tracking improves your insights.',
+            ),
             priority: InsightPriority.low,
-            source: 'Sumber: Jumlah transaksi bulan berjalan',
+            source: tr(
+              'Sumber: Jumlah transaksi bulan berjalan',
+              'Source: Current month transaction count',
+            ),
           ),
         );
       }
@@ -405,17 +517,20 @@ class SmartNotificationService {
   }) async {
     if (!_isInitialized) await initialize();
 
-    const androidDetails = AndroidNotificationDetails(
+    final androidDetails = AndroidNotificationDetails(
       'smart_insights',
       'Smart Insights',
-      channelDescription: 'Notifikasi pintar tentang keuangan Anda',
+      channelDescription: tr(
+        'Notifikasi pintar tentang keuangan Anda',
+        'Smart financial alerts and insights',
+      ),
       importance: Importance.high,
       priority: Priority.high,
     );
 
     const iosDetails = DarwinNotificationDetails();
 
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );
@@ -441,23 +556,29 @@ class SmartNotificationService {
     if (!_isInitialized) await initialize();
 
     // Fallback daily reminder (content not dynamic in background)
-    const androidDetails = AndroidNotificationDetails(
+    final androidDetails = AndroidNotificationDetails(
       'daily_reminder',
       'Daily Reminder',
-      channelDescription: 'Pengingat harian untuk cek catatan keuangan',
+      channelDescription: tr(
+        'Pengingat harian untuk cek catatan keuangan',
+        'Daily reminder to check your finances',
+      ),
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
     );
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );
 
     await _notifications.periodicallyShow(
       1001,
-      'Saatnya cek keuangan',
-      'Buka aplikasi untuk melihat insight terbaru.',
+      tr('Saatnya cek keuangan', 'Time to check your finances'),
+      tr(
+        'Buka aplikasi untuk melihat insight terbaru.',
+        'Open CoinVlo to view your latest insights.',
+      ),
       RepeatInterval.daily,
       details,
       androidAllowWhileIdle: true,
