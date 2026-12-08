@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🏠 Beranda, Menu and theme (1.0.20)
+- **Beranda** (was Dashboard) starts with one card of six big icons: your five favourites and "Lainnya". The favourites start as Catat Chat, Catat Manual, Riwayat, Akun and Target.
+- **Menu** (was Lainnya) has a search box, chips with counts (Semua, Catat, Uang, Pengaturan), your favourites with "Ubah" to pick up to five, and one list with a plain one-line description for every feature.
+- **Tema:** Pengaturan → Tampilan lets you choose Otomatis (follow the phone), Terang or Gelap. It changes at once and is remembered.
+- Also in this release: monthly category **Anggaran** with warnings, report export code, and a fix so a brand-new install creates the database correctly. Run the Supabase migrations `20261208010000_budgets_table.sql` and `20261208020000_recurring_rules_table.sql`.
+
 ### 🔄 Sync fix (1.0.19)
 - Fixed: sync failed with "table accounts has no column named opening_balance". The cloud column for an account's starting balance was not mapped to the phone's `openingBalance`, in downloads, uploads and live updates.
 

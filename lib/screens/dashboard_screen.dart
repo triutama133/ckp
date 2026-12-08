@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/insights_widget.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
@@ -21,7 +24,15 @@ class DashboardScreen extends HookWidget {
   /// Switches HomeScreen's bottom tab (e.g. 2 = Manual input).
   final ValueChanged<int>? onNavigateTab;
 
-  const DashboardScreen({super.key, this.refreshTick = 0, this.onNavigateTab});
+  /// Opens a Menu item by id (a tile on the Beranda card); `more` = Menu page.
+  final void Function(String id)? onOpenMenuItem;
+
+  const DashboardScreen({
+    super.key,
+    this.refreshTick = 0,
+    this.onNavigateTab,
+    this.onOpenMenuItem,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +52,7 @@ class DashboardScreen extends HookWidget {
     final goldHoldings = useState<List<GoldHolding>>([]);
     final goldTypes = useState<List<GoldType>>([]);
     final goals = useState<List<Goal>>([]);
+    final budgetProgress = useState<List<BudgetProgress>>([]);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
 
     Future<void> loadGroupsAndPrefs() async {
@@ -83,6 +95,29 @@ class DashboardScreen extends HookWidget {
         );
         goals.value = goalsList;
       } catch (e) {
+        // Silent fail
+      }
+    }
+
+    Future<void> loadBudgets() async {
+      try {
+        final budgets = await DBService.instance.getBudgets(
+          groupId: selectedGroupId.value,
+        );
+        if (budgets.isEmpty) {
+          budgetProgress.value = const [];
+          return;
+        }
+        final now = DateTime.now();
+        final start = DateTime(now.year, now.month, 1);
+        final end = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+        final txs = await DBService.instance.getTransactionsBetween(
+          start,
+          end,
+          groupId: selectedGroupId.value,
+        );
+        budgetProgress.value = computeBudgetProgress(budgets, txs);
+      } catch (_) {
         // Silent fail
       }
     }
@@ -217,6 +252,7 @@ class DashboardScreen extends HookWidget {
         loadInsights();
         loadGoldData();
         loadGoals();
+        loadBudgets();
         return null;
       },
       [
@@ -802,6 +838,7 @@ class DashboardScreen extends HookWidget {
             loadInsights(),
             loadGoldData(),
             loadGoals(),
+            loadBudgets(),
           ]);
         },
         child: AnimatedSwitcher(
@@ -811,7 +848,7 @@ class DashboardScreen extends HookWidget {
               '${selectedGroupId.value}-${selectedPeriod.value}-${comparisonMode.value}',
             ),
             slivers: [
-              SliverAppBar(pinned: true, title: const Text('Ringkasan')),
+              SliverAppBar(pinned: true, title: const Text('Beranda')),
 
               SliverToBoxAdapter(
                 child: Padding(
@@ -819,6 +856,11 @@ class DashboardScreen extends HookWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // The things you do most, one tap away
+                      if (onOpenMenuItem != null) ...[
+                        QuickTiles(onOpen: onOpenMenuItem!),
+                        const SizedBox(height: 16),
+                      ],
                       // Whose money: Pribadi or a group (same choice as every tab)
                       const SpaceSwitcher(label: 'Lihat'),
                       const SizedBox(height: 8),
@@ -954,6 +996,37 @@ class DashboardScreen extends HookWidget {
                           topCategories,
                           expense,
                           nf,
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Budgets: top 3 for the current month
+                      if (budgetProgress.value.isNotEmpty) ...[
+                        SectionHeader(
+                          'Anggaran bulan ini',
+                          actionLabel: 'Lihat semua',
+                          onAction: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const BudgetsScreen(),
+                              ),
+                            );
+                            await loadBudgets();
+                          },
+                        ),
+                        AppCard(
+                          child: Column(
+                            children: [
+                              for (
+                                var i = 0;
+                                i < budgetProgress.value.take(3).length;
+                                i++
+                              ) ...[
+                                if (i > 0) const SizedBox(height: 12),
+                                _DashboardBudgetRow(budgetProgress.value[i]),
+                              ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -1942,6 +2015,62 @@ class _RecentTxRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DashboardBudgetRow extends StatelessWidget {
+  final BudgetProgress item;
+
+  const _DashboardBudgetRow(this.item);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final color = switch (item.status) {
+      BudgetStatus.exceeded => f.expense,
+      BudgetStatus.warning => const Color(0xFFD97706),
+      BudgetStatus.ok => f.income,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                item.budget.category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Text(
+              '${formatRupiah(item.spent)} / ${formatRupiah(item.budget.limitAmount)}',
+              style: tt.bodySmall?.copyWith(
+                color: item.status == BudgetStatus.ok
+                    ? cs.onSurfaceVariant
+                    : color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: item.ratio.clamp(0.0, 1.0),
+            minHeight: 6,
+            backgroundColor: cs.surfaceContainerHighest,
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 }

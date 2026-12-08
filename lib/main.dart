@@ -20,6 +20,7 @@ import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -147,6 +148,7 @@ Future<void> main() async {
 
         // Every tab starts on the same "Dicatat ke" choice.
         await ActiveSpace.instance.load();
+        await ThemeService.instance.load();
 
         AppLogger.info('✅ App initialization complete!');
       } catch (e, stackTrace) {
@@ -342,6 +344,13 @@ class _MyAppState extends State<MyApp> {
       );
     }
 
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeService.instance.mode,
+      builder: (context, mode, _) => _app(mode),
+    );
+  }
+
+  Widget _app(ThemeMode mode) {
     return MaterialApp.router(
       title: 'Catatan Keuangan Pintar',
       debugShowCheckedModeBanner: false,
@@ -361,8 +370,7 @@ class _MyAppState extends State<MyApp> {
       supportedLocales: const [Locale('en', ''), Locale('id', '')],
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode:
-          ThemeMode.system, // Automatically switch based on system preference
+      themeMode: mode,
     );
   }
 }

@@ -2,12 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
+import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/accounts_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/manual_transaction_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/notifications_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/settings_screen.dart';
@@ -42,6 +45,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// initState, so they are built on first visit instead of at launch.
   final Set<int> _visited = {0, 3};
   int _dashboardRefreshKey = 0;
+  final _menuSearch = TextEditingController();
+  MenuGroup? _menuGroup;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   DateTime? _lastResumeSyncAt;
   bool _resumeSyncInFlight = false;
@@ -67,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ensureRulesLoaded();
+    MenuFavorites.instance.load();
 
     // Start auto-sync timer
     SyncService.instance.startAutoSyncFromPrefs();
@@ -177,6 +183,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _menuSearch.dispose();
     SyncService.instance.stopAutoSync();
     _connSub?.cancel();
     super.dispose();
@@ -230,154 +237,225 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _goToTab(int i) => setState(() {
+    if (i == 0 && _selected != 0) _dashboardRefreshKey++;
+    _selected = i;
+    _visited.add(i);
+  });
+
+  /// Opens a Menu item. Chat, Manual and the Menu page are tabs; the rest are
+  /// screens pushed on top.
+  void _openMenuItem(String id) {
+    switch (id) {
+      case 'chat':
+        return _goToTab(1);
+      case 'manual':
+        return _goToTab(2);
+      case moreTileId:
+        return _goToTab(3);
+    }
+    final page = switch (id) {
+      'history' => const TransactionHistoryScreen(),
+      'categories' => const CategoriesScreen(),
+      'accounts' => const AccountsScreen(),
+      'goals' => const GoalsScreen(),
+      'budgets' => const BudgetsScreen(),
+      'gold' => const GoldSavingsScreen(),
+      'notifications' => const NotificationsScreen(),
+      'sync' => const SyncSettingsScreen(),
+      'settings' => const SettingsScreen(),
+      _ => null,
+    };
+    if (page == null) return;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page)).then((
+      value,
+    ) {
+      if (id == 'settings' && value == true && mounted) {
+        _interactiveTourPending = true;
+        _interactiveTourStarted = false;
+        _scheduleInteractiveTourStart();
+      }
+    });
+  }
+
+  GlobalKey? _showcaseKeyFor(String id) => switch (id) {
+    'goals' => _goalsShowcaseKey,
+    'accounts' => _accountsShowcaseKey,
+    'categories' => _categoriesShowcaseKey,
+    'history' => _historyShowcaseKey,
+    'gold' => _goldShowcaseKey,
+    'notifications' => _notificationsShowcaseKey,
+    'sync' => _syncShowcaseKey,
+    'settings' => _settingsShowcaseKey,
+    _ => null,
+  };
+
+  Future<void> _editFavorites() async {
+    var chosen = List<String>.of(MenuFavorites.instance.ids.value);
+    final saved = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final cs = Theme.of(ctx).colorScheme;
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Pilih menu favorit',
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Muncul di Beranda. Pilih sampai $maxFavorites '
+                      '(${chosen.length}/$maxFavorites).',
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final m in menuItems)
+                        CheckboxListTile(
+                          value: chosen.contains(m.id),
+                          secondary: IconBadge(m.icon, color: m.color),
+                          title: Text(m.title),
+                          onChanged: (on) => setSheet(() {
+                            if (on == true) {
+                              if (chosen.length < maxFavorites) {
+                                chosen.add(m.id);
+                              }
+                            } else {
+                              chosen.remove(m.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: chosen.isEmpty
+                          ? null
+                          : () => Navigator.pop(ctx, chosen),
+                      child: const Text('Simpan'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (saved != null) await MenuFavorites.instance.save(saved);
+  }
+
   Widget _buildMoreScreen() {
+    final cs = Theme.of(context).colorScheme;
+    final searching = _menuSearch.text.trim().isNotEmpty;
+    final shown = filterMenuItems(query: _menuSearch.text, group: _menuGroup);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         const SizedBox(height: 8),
-        Text('Lainnya', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 16),
-        _MenuCard(
-          showcaseKey: _goalsShowcaseKey,
-          showcaseTitle: 'Target & Goals',
-          showcaseDescription:
-              'Atur tujuan keuangan dan pantau progres tabungan Anda.',
-          icon: Icons.flag,
-          title: 'Target & Goals',
-          subtitle: 'Kelola target tabungan Anda',
-          color: Colors.purple,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const GoalsScreen()),
-            );
-          },
+        Text('Menu', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _menuSearch,
+          onChanged: (_) => setState(() {}),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Cari menu, misalnya "saldo" atau "emas"',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: searching
+                ? IconButton(
+                    tooltip: 'Hapus pencarian',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(_menuSearch.clear),
+                  )
+                : null,
+          ),
         ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _accountsShowcaseKey,
-          showcaseTitle: 'Akun & Sumber Dana',
-          showcaseDescription: 'Kelola rekening/dompet agar saldo terstruktur.',
-          icon: Icons.account_balance_wallet,
-          title: 'Akun & Sumber Dana',
-          subtitle: 'Kelola rekening dan dompet',
-          color: Colors.blue,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const AccountsScreen()),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _categoriesShowcaseKey,
-          showcaseTitle: 'Kategori',
-          showcaseDescription:
-              'Atur kategori transaksi agar laporan lebih rapi.',
-          icon: Icons.category,
-          title: 'Kategori',
-          subtitle: 'Kelola kategori transaksi',
-          color: Colors.orange,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _historyShowcaseKey,
-          showcaseTitle: 'Riwayat Transaksi',
-          showcaseDescription:
-              'Lihat, filter, dan audit transaksi yang sudah tercatat.',
-          icon: Icons.receipt_long,
-          title: 'Riwayat Transaksi',
-          subtitle: 'Lihat & edit data bulanan',
-          color: Colors.indigo,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const TransactionHistoryScreen(),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _MenuChip(
+                label: 'Semua',
+                count: menuItems.length,
+                selected: _menuGroup == null,
+                onTap: () => setState(() => _menuGroup = null),
               ),
-            );
-          },
+              for (final g in MenuGroup.values) ...[
+                const SizedBox(width: 8),
+                _MenuChip(
+                  label: menuGroupLabel(g),
+                  count: filterMenuItems(group: g).length,
+                  selected: _menuGroup == g,
+                  onTap: () => setState(() => _menuGroup = g),
+                ),
+              ],
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _goldShowcaseKey,
-          showcaseTitle: 'Tabungan Emas',
-          showcaseDescription:
-              'Catat kepemilikan emas dan nilai portofolionya.',
-          icon: Icons.star,
-          title: 'Tabungan Emas',
-          subtitle: 'Kelola emas fisik & cicilan',
-          color: Colors.amber,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const GoldSavingsScreen()),
-            );
-          },
+        const SizedBox(height: 16),
+        if (!searching && _menuGroup == null) ...[
+          SectionHeader(
+            'Favorit di Beranda',
+            actionLabel: 'Ubah',
+            onAction: _editFavorites,
+          ),
+          QuickTiles(onOpen: _openMenuItem, showMore: false),
+          const SizedBox(height: 20),
+        ],
+        SectionHeader(
+          searching || _menuGroup != null
+              ? 'Hasil (${shown.length})'
+              : 'Semua menu',
         ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _notificationsShowcaseKey,
-          showcaseTitle: 'Notifikasi',
-          showcaseDescription: 'Cek update aktivitas grup dan insight penting.',
-          icon: Icons.notifications,
-          title: 'Notifikasi',
-          subtitle: 'Pengingat & saran pintar',
-          color: Colors.red,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _syncShowcaseKey,
-          showcaseTitle: 'Sinkronisasi',
-          showcaseDescription:
-              'Kelola backup, konflik data, dan force full sync.',
-          icon: Icons.sync,
-          title: 'Sinkronisasi',
-          subtitle: 'Atur konflik & sync data',
-          color: Colors.teal,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SyncSettingsScreen()),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-        _MenuCard(
-          showcaseKey: _settingsShowcaseKey,
-          showcaseTitle: 'Pengaturan',
-          showcaseDescription: 'Ubah profil, preferensi, dan reset tutorial.',
-          icon: Icons.settings,
-          title: 'Pengaturan',
-          subtitle: 'Pengaturan akun',
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ).then((value) {
-              if (value == true && mounted) {
-                _interactiveTourPending = true;
-                _interactiveTourStarted = false;
-                _scheduleInteractiveTourStart();
-              }
-            });
-          },
-        ),
-        const SizedBox(height: 24),
+        if (shown.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              'Tidak ada menu yang cocok. Coba kata lain, misalnya "akun" atau "target".',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cs.onSurfaceVariant),
+            ),
+          ),
+        for (final m in shown) ...[
+          _MenuCard(
+            showcaseKey: _showcaseKeyFor(m.id),
+            showcaseTitle: m.title,
+            showcaseDescription: m.subtitle,
+            icon: m.icon,
+            title: m.title,
+            subtitle: m.subtitle,
+            color: m.color,
+            onTap: () => _openMenuItem(m.id),
+          ),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 16),
 
         // User Info & Logout (if logged in)
         if (AuthService.instance.isLoggedIn) ...[
@@ -647,6 +725,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _selected = i;
           _visited.add(i);
         }),
+        onOpenMenuItem: _openMenuItem,
       ),
       _visited.contains(1) ? ChatScreen() : const SizedBox.shrink(),
       _visited.contains(2)
@@ -680,13 +759,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               NavigationDestination(
                 icon: Showcase(
                   key: _dashboardTabShowcaseKey,
-                  title: 'Dashboard',
+                  title: 'Beranda',
                   description:
-                      'Mulai dari sini untuk melihat ringkasan kondisi keuangan.',
-                  child: const Icon(Icons.dashboard_outlined),
+                      'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
+                  child: const Icon(Icons.home_outlined),
                 ),
-                selectedIcon: const Icon(Icons.dashboard),
-                label: 'Dashboard',
+                selectedIcon: const Icon(Icons.home_rounded),
+                label: 'Beranda',
               ),
               NavigationDestination(
                 icon: Showcase(
@@ -713,9 +792,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               NavigationDestination(
                 icon: Showcase(
                   key: _moreTabShowcaseKey,
-                  title: 'Lainnya',
+                  title: 'Menu',
                   description:
-                      'Semua fitur lanjutan ada di sini: goals, akun, kategori, sync, dst.',
+                      'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
                   disposeOnTap: true,
                   onTargetClick: () {
                     if (mounted) {
@@ -725,7 +804,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: const Icon(Icons.more_horiz),
                 ),
                 selectedIcon: const Icon(Icons.menu),
-                label: 'Lainnya',
+                label: 'Menu',
               ),
             ],
           ),
@@ -796,6 +875,51 @@ class _MenuCard extends StatelessWidget {
       title: showcaseTitle!,
       description: showcaseDescription!,
       child: card,
+    );
+  }
+}
+
+class _MenuChip extends StatelessWidget {
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _MenuChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      selected: selected,
+      onSelected: (_) => onTap(),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: selected ? cs.primary : cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
