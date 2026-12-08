@@ -1,7 +1,7 @@
 {
   "name": "ckp_temp",
   "version": "1.0.0",
-  "description": "Catatan Keuangan Pintar - Flutter app with realtime",
+  "description": "CoinVlo - Flutter app with realtime",
   "type": "module",
   "main": "index.js",
   "directories": {

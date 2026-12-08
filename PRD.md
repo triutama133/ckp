@@ -1,8 +1,8 @@
-# Product Requirements: Catatan Keuangan Pintar (CKP)
+# Product Requirements: CoinVlo
 
 | | |
 |---|---|
-| Product | Catatan Keuangan Pintar ("Smart Finance Notes") |
+| Product | CoinVlo (formerly "Catatan Keuangan Pintar") |
 | Package | `catatan_keuangan_pintar` v1.0.0+1 |
 | Platforms | Android, iOS (primary); web/desktop scaffolding exists |
 | Market | Indonesian users, IDR, Indonesian UI |

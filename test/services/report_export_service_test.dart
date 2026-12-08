@@ -108,7 +108,7 @@ void main() {
             accountId: 'acc_bca',
           ),
         ],
-        title: 'Laporan Catatan Keuangan Pintar',
+        title: 'Laporan CoinVlo',
         periodLabel: 'Desember 2026',
         spaceLabel: 'Pribadi',
         accountNames: {'acc_bca': 'BCA'},

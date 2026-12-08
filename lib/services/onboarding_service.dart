@@ -266,9 +266,7 @@ class OnboardingService {
     // 4. Show welcome message
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          '🎉 Setup selesai! Selamat menggunakan Catatan Keuangan Pintar',
-        ),
+        content: Text('🎉 Setup selesai! Selamat menggunakan CoinVlo'),
         duration: Duration(seconds: 3),
       ),
     );

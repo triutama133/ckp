@@ -350,7 +350,7 @@ class ReportExportService {
     final (accounts, _) = await _lookupNames();
     final bytes = await buildTransactionsPdfBytes(
       transactions,
-      title: 'Laporan Catatan Keuangan Pintar',
+      title: 'Laporan CoinVlo',
       periodLabel: periodLabel,
       spaceLabel: spaceLabel,
       accountNames: accounts,

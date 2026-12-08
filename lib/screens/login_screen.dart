@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   // App Name
                   Text(
-                    'Catatan Keuangan Pintar',
+                    'CoinVlo',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,

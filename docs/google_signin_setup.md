@@ -18,7 +18,7 @@
 1. Go to **APIs & Services > OAuth consent screen**
 2. Choose **External** user type
 3. Fill in app information:
-   - App name: **Catatan Keuangan Pintar**
+   - App name: **CoinVlo**
    - User support email: Your email
    - Developer contact email: Your email
 4. Add scopes: `email`, `profile`

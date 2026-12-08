@@ -1,6 +1,6 @@
 # Architecture
 
-Catatan Keuangan Pintar (CKP) is a Flutter personal and group finance app. Data lives in a **local SQLite database first** and syncs to **Supabase** (Postgres + Auth + Realtime + Edge Functions). Firebase is used only for push notifications (FCM).
+CoinVlo (formerly Catatan Keuangan Pintar, "CKP") is a Flutter personal and group finance app. Data lives in a **local SQLite database first** and syncs to **Supabase** (Postgres + Auth + Realtime + Edge Functions). Firebase is used only for push notifications (FCM).
 
 > Related: [DATABASE.md](DATABASE.md) · [SECURITY.md](SECURITY.md) · [docs/02-system-architecture.md](docs/02-system-architecture.md) (Indonesian, older)
 

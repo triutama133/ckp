@@ -1,4 +1,4 @@
-# Testing Checklist - Catatan Keuangan Pintar
+# Testing Checklist - CoinVlo
 
 ## 🔐 Authentication & Supabase Sync
 

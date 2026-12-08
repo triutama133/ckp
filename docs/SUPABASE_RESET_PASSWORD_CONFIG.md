@@ -19,7 +19,7 @@ The code only reaches the user if the email template prints it.
    Password** template (older dashboards: Authentication → Email Templates).
 2. Set the subject and body so they contain `{{ .Token }}`:
 
-   **Subject:** `Kode reset password Catatan Keuangan Pintar`
+   **Subject:** `Kode reset password CoinVlo`
 
    **Body (HTML):**
 

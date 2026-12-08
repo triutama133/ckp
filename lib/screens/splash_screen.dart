@@ -140,7 +140,7 @@ class _SplashScreenState extends State<SplashScreen>
 
                       // App Name
                       const Text(
-                        'Catatan Keuangan Pintar',
+                        'CoinVlo',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 28,

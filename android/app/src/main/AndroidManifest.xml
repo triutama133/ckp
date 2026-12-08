@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <application
-        android:label="Catatan Keuangan Pintar"
+        android:label="CoinVlo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

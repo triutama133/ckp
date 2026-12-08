@@ -216,9 +216,7 @@ class BackupService {
   }) async {
     final tables = parseBackupTables(jsonText);
     if (tables == null) {
-      throw const FormatException(
-        'File bukan cadangan Catatan Keuangan Pintar yang valid.',
-      );
+      throw const FormatException('File bukan cadangan CoinVlo yang valid.');
     }
     final isLiveDb = db == null;
     final targetDb = db ?? await DBService.instance.database;
@@ -319,7 +317,7 @@ class BackupService {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/json')],
-        subject: 'Cadangan Catatan Keuangan',
+        subject: 'Cadangan CoinVlo',
         sharePositionOrigin: origin,
       ),
     );

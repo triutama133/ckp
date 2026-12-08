@@ -1,6 +1,6 @@
 {
-    "name": "ckp_temp",
-    "short_name": "ckp_temp",
+    "name": "CoinVlo",
+    "short_name": "CoinVlo",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

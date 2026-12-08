@@ -1,6 +1,10 @@
-# Changelog - Catatan Keuangan Pintar
+# Changelog - CoinVlo (formerly Catatan Keuangan Pintar)
 
 ## [Unreleased] - 2026-11-01
+
+### ✨ Rebrand to CoinVlo (1.0.22)
+- The app is now called **CoinVlo**: launcher name on Android and iOS, splash and login screens, backup and report titles, the invite message, README and docs. The app ID `com.hanumapp.ckp`, invite links (`ckp://`) and all your data are unchanged.
+- Outside the app, update by hand: the Supabase "Reset Password" email subject, the Google sign-in consent screen name, and the Firebase app nicknames.
 
 ### ➕ Round "+" button, account cards, recurring bills (1.0.21)
 - **Bottom bar:** Beranda, Chat, a big round **+**, Riwayat, Menu. Tapping + asks "Mau catat apa?": Pengeluaran, Pemasukan, or Ketik/ucapkan (Chat). The form opens already on the right type. The + hides while the keyboard is open. Riwayat is now a tab; Manual is reached through the +.

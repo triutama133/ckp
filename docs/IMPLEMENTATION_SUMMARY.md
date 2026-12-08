@@ -4,7 +4,7 @@ Tanggal: 10 Februari 2026
 
 ## Ringkasan Perubahan
 
-Dokumen ini merangkum implementasi dari 4 requirement utama untuk aplikasi Catatan Keuangan Pintar.
+Dokumen ini merangkum implementasi dari 4 requirement utama untuk aplikasi CoinVlo.
 
 ---
 

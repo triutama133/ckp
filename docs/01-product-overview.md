@@ -2,7 +2,7 @@
 
 ## 1. Tujuan Produk
 
-Catatan Keuangan Pintar (CKP) adalah aplikasi keuangan personal yang fokus pada:
+CoinVlo (dulu Catatan Keuangan Pintar, "CKP") adalah aplikasi keuangan personal yang fokus pada:
 - input transaksi cepat (chat, voice, OCR, manual),
 - visibilitas kondisi keuangan (dashboard + insight),
 - kolaborasi keuangan grup (keluarga/tim),

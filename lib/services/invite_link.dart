@@ -39,7 +39,7 @@ String inviteMessage(String token, {String? groupName}) {
   final where = (groupName == null || groupName.trim().isEmpty)
       ? 'grup keuangan'
       : 'grup "${groupName.trim()}"';
-  return 'Kamu diundang ke $where di Catatan Keuangan Pintar.\n'
+  return 'Kamu diundang ke $where di CoinVlo.\n'
       'Buka link ini di HP yang sudah terpasang aplikasinya: ${inviteLinkFor(token)}\n\n'
       'Atau buka Gabung grup dan tempel kode ini: $token';
 }

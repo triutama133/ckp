@@ -361,7 +361,7 @@ class _MyAppState extends State<MyApp> {
 
   Widget _app(ThemeMode mode) {
     return MaterialApp.router(
-      title: 'Catatan Keuangan Pintar',
+      title: 'CoinVlo',
       debugShowCheckedModeBanner: false,
       routerConfig: AppRouter.router,
       builder: (context, child) {
