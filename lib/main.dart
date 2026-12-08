@@ -20,6 +20,7 @@ import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -155,6 +156,13 @@ Future<void> main() async {
         } catch (e) {
           AppLogger.info('⚠️  Balance recalc failed (non-critical): $e');
         }
+
+        // Teach Chat from the history already on this phone (runs once).
+        unawaited(
+          ChatMemoryStore.instance.backfill(
+            () => DBService.instance.getRecentTransactions(400, groupId: 'all'),
+          ),
+        );
 
         // Every tab starts on the same "Dicatat ke" choice.
         await ActiveSpace.instance.load();

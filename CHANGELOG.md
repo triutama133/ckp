@@ -2,6 +2,11 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🧠 Chat learns your habits (1.0.25)
+- **Personal memory, on the phone only.** Every saved entry, whether typed in Chat or entered by hand, teaches which words go with which category and which account. "pak joko" becomes Kebun, "makan siang" is paid from Tunai. After two similar entries Chat fills the category in for you; the account after three. Recent choices weigh more, so it follows when a habit changes. Nothing is uploaded.
+- On first start after the update it learns from the last 400 entries already on the phone.
+- **Parser fixes** found by a new accuracy test (59 of 59 on the tuned set, 37 of 40 on sentences it was never tuned on): "bensin motor" and "cicilan motor" are no longer savings, "netflix" is no longer an investment, "arisan cair" no longer gets the water-bill category, "dapat transferan dari ibu" is income, and amounts written in words ("lima puluh ribu", "dua juta lima ratus ribu") are read.
+
 ### 🧹 Simpler start: features on demand (1.0.24)
 - **New installs start small.** Beranda shows Riwayat, Akun, Pengaturan and "Lainnya"; Target, Anggaran, Tagihan & Rutin, Emas and Kategori are hidden until wanted. Chat and manual entry are reached through the bottom bar and the round "+", so they are no longer separate tiles.
 - **Menu → Atur fitur:** one switch per extra feature, with a one-line explanation. Switching off only hides it; no data is deleted. Switching on adds its tile to Beranda when there is room. Searching the Menu also finds hidden features and offers to turn them on.

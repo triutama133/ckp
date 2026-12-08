@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
+import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -446,12 +447,28 @@ class ChatScreen extends HookWidget {
       String text,
     ) async {
       if (p.type != 'expense' && p.type != 'income') return p;
-      final suggestion = suggestCategory(
-        await loadLearned(),
-        p.description ?? text,
-      );
-      if (suggestion == null || suggestion == p.category) return p;
-      return p.copyWith(category: suggestion);
+      final source = p.description ?? text;
+      // First the habits learned from everything this person saved, then the
+      // single choices they corrected by hand.
+      final habit = (await ChatMemoryStore.instance.memory()).guess(source);
+      var out = p;
+      final suggestion =
+          habit.category ?? suggestCategory(await loadLearned(), source);
+      if (suggestion != null && suggestion != out.category) {
+        out = out.copyWith(category: suggestion);
+      }
+      // Only fill the account when the sentence did not name one, and only if
+      // that account still exists.
+      if (out.accountId == null && out.goalId == null) {
+        final id = habit.accountId;
+        if (id != null) {
+          final account = await DBService.instance.getAccount(id);
+          if (account != null) {
+            out = out.copyWith(accountId: account.id, accountName: account.name);
+          }
+        }
+      }
+      return out;
     }
 
     void setReplies(List<QuickReply> replies) => quickReplies.value = replies;

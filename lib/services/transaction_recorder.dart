@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
@@ -23,6 +24,8 @@ class TransactionRecorder {
   static Future<void> record(TransactionModel tx) async {
     final db = DBService.instance;
     await db.insertTransaction(tx);
+    // Every saved entry teaches Chat this person's habits (offline, private).
+    unawaited(ChatMemoryStore.instance.learnFrom(tx));
 
     final accountId = tx.accountId;
     final goalId = tx.goalId;

@@ -47,6 +47,8 @@ class ParsedTransaction {
     DateTime? date,
     bool? isIncome,
     String? type,
+    String? accountId,
+    String? accountName,
   }) {
     return ParsedTransaction(
       amount: amount ?? this.amount,
@@ -57,8 +59,8 @@ class ParsedTransaction {
       isIncome: isIncome ?? this.isIncome,
       type: type ?? this.type,
       scope: scope,
-      accountId: accountId,
-      accountName: accountName,
+      accountId: accountId ?? this.accountId,
+      accountName: accountName ?? this.accountName,
       goalId: goalId,
       goalName: goalName,
       groupId: groupId,
