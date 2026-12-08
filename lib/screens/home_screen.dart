@@ -950,103 +950,132 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       builder: (showcaseContext) {
         _showcaseContext = showcaseContext;
         _scheduleInteractiveTourStart();
+        final cs = Theme.of(showcaseContext).colorScheme;
         return Scaffold(
           body: SafeArea(
             child: IndexedStack(index: _selected, children: pages),
           ),
-          floatingActionButtonLocation:
-              FloatingActionButtonLocation.centerDocked,
-          // Out of the way while the keyboard is open (Chat, forms).
-          floatingActionButton:
-              MediaQuery.viewInsetsOf(showcaseContext).bottom > 0
-              ? null
-              : Showcase(
-                  key: _manualTabShowcaseKey,
-                  title: 'Catat',
-                  description:
-                      'Tombol bulat ini untuk mencatat pengeluaran, pemasukan, atau lewat chat.',
-                  child: FloatingActionButton(
-                    tooltip: tr('Catat transaksi', 'Add transaction'),
-                    shape: const CircleBorder(),
-                    onPressed: _showQuickAdd,
-                    child: const Icon(Icons.add_rounded, size: 34),
-                  ),
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              color: cs.surface,
+              border: Border(
+                top: BorderSide(
+                  color: cs.outlineVariant.withValues(alpha: 0.45),
+                  width: 0.8,
                 ),
-          bottomNavigationBar: BottomAppBar(
-            padding: EdgeInsets.zero,
-            height: 68,
-            shape: const CircularNotchedRectangle(),
-            notchMargin: 8,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Showcase(
-                    key: _dashboardTabShowcaseKey,
-                    title: tr('Beranda', 'Home'),
-                    description: tr(
-                      'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
-                      'Start here: quick shortcuts and your financial overview.',
+              ),
+            ),
+            child: BottomAppBar(
+              color: cs.surface,
+              elevation: 0,
+              padding: EdgeInsets.zero,
+              height: 68,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Showcase(
+                      key: _dashboardTabShowcaseKey,
+                      title: tr('Beranda', 'Home'),
+                      description: tr(
+                        'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
+                        'Start here: quick shortcuts and your financial overview.',
+                      ),
+                      child: _NavItem(
+                        icon: Icons.home_outlined,
+                        selectedIcon: Icons.home_rounded,
+                        label: tr('Beranda', 'Home'),
+                        selected: _selected == 0,
+                        onTap: () => _goToTab(0),
+                      ),
                     ),
+                  ),
+                  Expanded(
+                    child: Showcase(
+                      key: _chatTabShowcaseKey,
+                      title: 'Chat',
+                      description: tr(
+                        'Input transaksi cepat lewat percakapan natural.',
+                        'Log expenses quickly using natural conversation.',
+                      ),
+                      child: _NavItem(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        selectedIcon: Icons.chat_bubble_rounded,
+                        label: 'Chat',
+                        selected: _selected == 1,
+                        onTap: () => _goToTab(1),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Showcase(
+                      key: _manualTabShowcaseKey,
+                      title: tr('Catat', 'Add'),
+                      description: tr(
+                        'Tombol bulat ini untuk mencatat pengeluaran, pemasukan, atau lewat chat.',
+                        'Tap this button to record an expense, income, or via chat.',
+                      ),
+                      child: Tooltip(
+                        message: tr('Catat transaksi', 'Add transaction'),
+                        child: Semantics(
+                          button: true,
+                          label: tr('Catat transaksi', 'Add transaction'),
+                          child: Material(
+                            color: cs.primary,
+                            shape: const CircleBorder(),
+                            elevation: 2,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: _showQuickAdd,
+                              child: SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  size: 28,
+                                  color: cs.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
                     child: _NavItem(
-                      icon: Icons.home_outlined,
-                      selectedIcon: Icons.home_rounded,
-                      label: tr('Beranda', 'Home'),
-                      selected: _selected == 0,
-                      onTap: () => _goToTab(0),
+                      icon: Icons.receipt_long_outlined,
+                      selectedIcon: Icons.receipt_long_rounded,
+                      label: tr('Riwayat', 'History'),
+                      selected: _selected == 4,
+                      onTap: () => _goToTab(4),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: Showcase(
-                    key: _chatTabShowcaseKey,
-                    title: 'Chat',
-                    description: tr(
-                      'Input transaksi cepat lewat percakapan natural.',
-                      'Log expenses quickly using natural conversation.',
-                    ),
-                    child: _NavItem(
-                      icon: Icons.chat_bubble_outline_rounded,
-                      selectedIcon: Icons.chat_bubble_rounded,
-                      label: 'Chat',
-                      selected: _selected == 1,
-                      onTap: () => _goToTab(1),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 72), // room for the round "+"
-                Expanded(
-                  child: _NavItem(
-                    icon: Icons.receipt_long_outlined,
-                    selectedIcon: Icons.receipt_long_rounded,
-                    label: tr('Riwayat', 'History'),
-                    selected: _selected == 4,
-                    onTap: () => _goToTab(4),
-                  ),
-                ),
-                Expanded(
-                  child: Showcase(
-                    key: _moreTabShowcaseKey,
-                    title: 'Menu',
-                    description: tr(
-                      'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
-                      'All features live here. Search or customize your favorites.',
-                    ),
-                    disposeOnTap: true,
-                    onTargetClick: () {
-                      if (mounted) {
-                        setState(() => _selected = 3);
-                      }
-                    },
-                    child: _NavItem(
-                      icon: Icons.menu_rounded,
-                      selectedIcon: Icons.menu_rounded,
-                      label: 'Menu',
-                      selected: _selected == 3,
-                      onTap: () => _goToTab(3),
+                  Expanded(
+                    child: Showcase(
+                      key: _moreTabShowcaseKey,
+                      title: 'Menu',
+                      description: tr(
+                        'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
+                        'All features live here. Search or customize your favorites.',
+                      ),
+                      disposeOnTap: true,
+                      onTargetClick: () {
+                        if (mounted) {
+                          setState(() => _selected = 3);
+                        }
+                      },
+                      child: _NavItem(
+                        icon: Icons.menu_rounded,
+                        selectedIcon: Icons.menu_rounded,
+                        label: 'Menu',
+                        selected: _selected == 3,
+                        onTap: () => _goToTab(3),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );

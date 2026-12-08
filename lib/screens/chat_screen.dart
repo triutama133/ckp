@@ -488,7 +488,10 @@ class ChatScreen extends HookWidget {
         if (id != null) {
           final account = await DBService.instance.getAccount(id);
           if (account != null) {
-            out = out.copyWith(accountId: account.id, accountName: account.name);
+            out = out.copyWith(
+              accountId: account.id,
+              accountName: account.name,
+            );
           }
         }
       }
