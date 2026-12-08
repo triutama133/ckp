@@ -593,8 +593,10 @@ class SyncService {
     }
 
     // 2) Download remote changes
-    // Note: Soft delete filtering handled by client-side after fetch
-    // TODO: Add RLS policy to filter deleted_at IS NULL on server side
+    // Soft-deleted rows are downloaded on purpose: they are the "this was
+    // deleted" signal that removes the row on this phone. Filtering them out
+    // on the server (e.g. with a row-level security rule) would stop deletions
+    // from ever reaching the other members.
     final iso = DateTime.fromMillisecondsSinceEpoch(
       lastSyncMs,
     ).toUtc().toIso8601String();

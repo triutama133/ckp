@@ -219,8 +219,12 @@ class DBService {
     final groupId = tx.groupId;
     if (groupId == null || groupId.isEmpty) return;
 
-    // TEMPORARY: Skip remote sync if RLS not configured yet
-    // TODO: Remove this after running FIX_CORE_TABLES_RLS.sql in Supabase
+    // Deliberately off. Group transactions already reach the cloud through
+    // AutoSyncService.syncTransaction (right after saving) and the periodic
+    // SyncService upload, which also carries edits and deletions. A third,
+    // direct push here would only upload the same row twice, and its awaited
+    // call sites would make an offline delete wait for the timeout.
+    // (The row-level security this once waited for was fixed on 2026-10-31.)
     const skipRemoteSync = true;
     if (skipRemoteSync) {
       debugPrint(
