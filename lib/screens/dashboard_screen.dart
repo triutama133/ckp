@@ -13,6 +13,7 @@ import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
+import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
@@ -55,6 +56,8 @@ class DashboardScreen extends HookWidget {
     final chosenEnd = useState<DateTime?>(null);
     final goldHoldings = useState<List<GoldHolding>>([]);
     final goldTypes = useState<List<GoldType>>([]);
+    // Optional features the person switched on (Menu → Atur fitur).
+    final features = useValueListenable(FeatureVisibility.instance.enabled);
     final goals = useState<List<Goal>>([]);
     final budgetProgress = useState<List<BudgetProgress>>([]);
     final accountCards = useState<List<Account>>([]);
@@ -990,7 +993,10 @@ class DashboardScreen extends HookWidget {
                       if (recent.value.isEmpty)
                         AppCard(
                           child: Text(
-                            'Belum ada transaksi. Catat lewat Chat atau Manual.',
+                            tr(
+                              'Belum ada transaksi. Tekan tombol + untuk mencatat.',
+                              'No transactions yet. Tap + to add one.',
+                            ),
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
                                   color: Theme.of(
@@ -1067,7 +1073,8 @@ class DashboardScreen extends HookWidget {
                       ],
 
                       // Budgets: top 3 for the current month
-                      if (budgetProgress.value.isNotEmpty) ...[
+                      if (features.contains('budgets') &&
+                          budgetProgress.value.isNotEmpty) ...[
                         SectionHeader(
                           tr('Anggaran bulan ini', 'Monthly budgets'),
                           actionLabel: tr('Lihat semua', 'See all'),
@@ -1098,7 +1105,8 @@ class DashboardScreen extends HookWidget {
                       ],
 
                       // Recurring bills due within 7 days or overdue
-                      if (upcomingBills.value.isNotEmpty) ...[
+                      if (features.contains('recurring') &&
+                          upcomingBills.value.isNotEmpty) ...[
                         SectionHeader(
                           tr('Tagihan segera jatuh tempo', 'Upcoming bills'),
                           actionLabel: tr('Lihat semua', 'See all'),
@@ -1156,7 +1164,8 @@ class DashboardScreen extends HookWidget {
                       ],
 
                       // Targets: three here, the rest on their own screen
-                      if (goals.value.isNotEmpty) ...[
+                      if (features.contains('goals') &&
+                          goals.value.isNotEmpty) ...[
                         SectionHeader(
                           tr('Target', 'Goals'),
                           actionLabel: tr('Lihat semua', 'See all'),
@@ -1176,7 +1185,8 @@ class DashboardScreen extends HookWidget {
                       ],
 
                       // Gold
-                      if (goldHoldings.value.isNotEmpty) ...[
+                      if (features.contains('gold') &&
+                          goldHoldings.value.isNotEmpty) ...[
                         _buildSectionHeader('Portfolio Emas', Icons.stars),
                         const SizedBox(height: 12),
                         _buildGoldPortfolioCard(

@@ -2,6 +2,13 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🧹 Simpler start: features on demand (1.0.24)
+- **New installs start small.** Beranda shows Riwayat, Akun, Pengaturan and "Lainnya"; Target, Anggaran, Tagihan & Rutin, Emas and Kategori are hidden until wanted. Chat and manual entry are reached through the bottom bar and the round "+", so they are no longer separate tiles.
+- **Menu → Atur fitur:** one switch per extra feature, with a one-line explanation. Switching off only hides it; no data is deleted. Switching on adds its tile to Beranda when there is room. Searching the Menu also finds hidden features and offers to turn them on.
+- **Phones that already have data keep everything on**, and restoring a backup switches everything on, so nothing disappears.
+- Beranda sections for budgets, bills, goals and gold only show when that feature is on and has something to show. The empty-state text now says "Tekan tombol + untuk mencatat."
+- The guided tour skips features that are hidden (the tour itself will be reworked in a later release).
+
 ### 🎨 CoinVlo look, new icon, English and currencies (1.0.23)
 - **Colours:** the whole app now uses the colours of the new icon: emerald to ocean blue with a small gold accent (`lib/core/theme/brand.dart`).
 - **Tiles:** Beranda and Menu icons are soft-gradient rounded squares with white icons and a faint shadow, in one matching set of colours.

@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
+import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -265,12 +266,19 @@ List<String> cleanFavorites(Iterable<String>? ids) {
 }
 
 /// Items matching [query] (title, subtitle and keywords) inside [group].
-/// A null [group] means all groups.
-List<MenuItem> filterMenuItems({String query = '', MenuGroup? group}) {
+/// A null [group] means all groups. Features the person has switched off are
+/// left out unless [includeHidden] is true (used by search, so a hidden
+/// feature can still be found and switched on).
+List<MenuItem> filterMenuItems({
+  String query = '',
+  MenuGroup? group,
+  bool includeHidden = false,
+}) {
   final q = query.trim().toLowerCase();
   return [
     for (final m in menuItems)
-      if ((group == null || m.group == group) &&
+      if ((includeHidden || FeatureVisibility.instance.isOn(m.id)) &&
+          (group == null || m.group == group) &&
           (q.isEmpty ||
               m.title.toLowerCase().contains(q) ||
               (m.titleEn?.toLowerCase().contains(q) ?? false) ||

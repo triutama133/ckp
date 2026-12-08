@@ -3,6 +3,7 @@ import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -322,6 +323,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   BackupService.instance.pickAndRestoreBackup)
               .call();
       if (!mounted || restored == null) return;
+      await FeatureVisibility.instance.enableAll();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

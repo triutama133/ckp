@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
+import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
@@ -76,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _ensureRulesLoaded();
     MenuFavorites.instance.load();
+    FeatureVisibility.instance.enabled.addListener(_onFeaturesChanged);
 
     // Start auto-sync timer
     SyncService.instance.startAutoSyncFromPrefs();
@@ -108,6 +111,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       AppLogger.warn('Home screen initial sync failed: $e');
       // Don't show error to user - auto-sync will retry
     }
+  }
+
+  void _onFeaturesChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _checkOnboarding() async {
@@ -166,16 +173,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _selected = 0;
       setState(() {});
 
+      final on = FeatureVisibility.instance.isOn;
       ShowCaseWidget.of(ctx).startShowCase([
         _dashboardTabShowcaseKey,
         _chatTabShowcaseKey,
         _manualTabShowcaseKey,
         _moreTabShowcaseKey,
-        _goalsShowcaseKey,
+        if (on('goals')) _goalsShowcaseKey,
         _accountsShowcaseKey,
-        _categoriesShowcaseKey,
+        if (on('categories')) _categoriesShowcaseKey,
         _historyShowcaseKey,
-        _goldShowcaseKey,
+        if (on('gold')) _goldShowcaseKey,
         _notificationsShowcaseKey,
         _syncShowcaseKey,
         _settingsShowcaseKey,
@@ -186,6 +194,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FeatureVisibility.instance.enabled.removeListener(_onFeaturesChanged);
     _menuSearch.dispose();
     SyncService.instance.stopAutoSync();
     _connSub?.cancel();
@@ -323,6 +332,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Opens a Menu item. Chat, Manual and the Menu page are tabs; the rest are
   /// screens pushed on top.
   void _openMenuItem(String id) {
+    if (!FeatureVisibility.instance.isOn(id)) {
+      _offerToEnable(id);
+      return;
+    }
     switch (id) {
       case 'chat':
         return _goToTab(1);
@@ -369,6 +382,94 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ => null,
   };
 
+  /// A hidden feature was found (by search): ask, then switch it on and open it.
+  Future<void> _offerToEnable(String id) async {
+    final m = menuItemById(id);
+    if (m == null) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Aktifkan ${m.title}?', 'Turn on ${m.localizedTitle}?')),
+        content: Text(
+          '${m.localizedSubtitle}\n\n'
+          '${tr('Bisa dimatikan lagi kapan saja di Menu → Atur fitur.', 'You can turn it off again any time in Menu → Features.')}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr('Nanti', 'Not now')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr('Aktifkan', 'Turn on')),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    await FeatureVisibility.instance.setFeature(id, true);
+    if (mounted) _openMenuItem(id);
+  }
+
+  /// Menu → "Atur fitur": one switch per optional feature.
+  Future<void> _editFeatures() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ValueListenableBuilder<Set<String>>(
+          valueListenable: FeatureVisibility.instance.enabled,
+          builder: (ctx, _, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text(
+                  tr('Atur fitur', 'Features'),
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  tr(
+                    'Nyalakan yang kamu pakai. Mematikan hanya menyembunyikan; datamu tidak hilang.',
+                    'Turn on what you use. Turning off only hides it; your data stays.',
+                  ),
+                  style: TextStyle(
+                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final id in optionalFeatureIds)
+                      if (menuItemById(id) case final m?)
+                        SwitchListTile(
+                          value: FeatureVisibility.instance.isOn(id),
+                          secondary: IconBadge(m.icon, color: m.color),
+                          title: Text(m.localizedTitle),
+                          subtitle: Text(m.localizedSubtitle),
+                          onChanged: (on) =>
+                              FeatureVisibility.instance.setFeature(id, on),
+                        ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _editFavorites() async {
     var chosen = List<String>.of(MenuFavorites.instance.ids.value);
     final saved = await showModalBottomSheet<List<String>>(
@@ -409,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: ListView(
                     shrinkWrap: true,
                     children: [
-                      for (final m in menuItems)
+                      for (final m in filterMenuItems())
                         CheckboxListTile(
                           value: chosen.contains(m.id),
                           secondary: IconBadge(m.icon, color: m.color),
@@ -451,7 +552,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildMoreScreen() {
     final cs = Theme.of(context).colorScheme;
     final searching = _menuSearch.text.trim().isNotEmpty;
-    final shown = filterMenuItems(query: _menuSearch.text, group: _menuGroup);
+    final shown = filterMenuItems(
+      query: _menuSearch.text,
+      group: _menuGroup,
+      includeHidden: searching,
+    );
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -484,7 +589,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: [
               _MenuChip(
                 label: tr('Semua', 'All'),
-                count: menuItems.length,
+                count: filterMenuItems().length,
                 selected: _menuGroup == null,
                 onTap: () => setState(() => _menuGroup = null),
               ),
@@ -534,12 +639,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             showcaseDescription: m.localizedSubtitle,
             icon: m.icon,
             title: m.localizedTitle,
-            subtitle: m.localizedSubtitle,
+            subtitle: FeatureVisibility.instance.isOn(m.id)
+                ? m.localizedSubtitle
+                : '${tr('Belum aktif', 'Off')} · ${m.localizedSubtitle}',
             color: m.color,
             onTap: () => _openMenuItem(m.id),
           ),
           const SizedBox(height: 8),
         ],
+        if (!searching && _menuGroup == null)
+          _MenuCard(
+            icon: Icons.tune_rounded,
+            title: tr('Atur fitur', 'Features'),
+            subtitle: tr(
+              '${FeatureVisibility.instance.enabledCount} dari ${optionalFeatureIds.length} fitur tambahan aktif: Target, Anggaran, Tagihan, Emas, Kategori',
+              '${FeatureVisibility.instance.enabledCount} of ${optionalFeatureIds.length} extra features on: Goals, Budgets, Bills, Gold, Categories',
+            ),
+            color: CoinVloBrand.tileSlate,
+            onTap: _editFeatures,
+          ),
         const SizedBox(height: 16),
 
         // User Info & Logout (if logged in)

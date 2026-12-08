@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -16,12 +17,16 @@ class QuickTiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<String>>(
-      valueListenable: MenuFavorites.instance.ids,
-      builder: (context, ids, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        MenuFavorites.instance.ids,
+        FeatureVisibility.instance.enabled,
+      ]),
+      builder: (context, _) {
         final items = [
-          for (final id in ids)
-            if (menuItemById(id) != null) menuItemById(id)!,
+          for (final id in MenuFavorites.instance.ids.value)
+            if (menuItemById(id) != null && FeatureVisibility.instance.isOn(id))
+              menuItemById(id)!,
         ];
         return AppCard(
           padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
