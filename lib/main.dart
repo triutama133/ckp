@@ -20,6 +20,8 @@ import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
@@ -77,9 +79,10 @@ Future<void> main() async {
           }
         }
 
-        // Ensure Indonesian locale is available as a fallback
+        // Ensure Indonesian and English locales are available as fallbacks
         try {
           await initializeDateFormatting('id_ID');
+          await initializeDateFormatting('en_US');
         } catch (_) {}
 
         // Initialize Supabase with credentials from .env.client
@@ -150,6 +153,8 @@ Future<void> main() async {
         // Every tab starts on the same "Dicatat ke" choice.
         await ActiveSpace.instance.load();
         await ThemeService.instance.load();
+        await LocaleService.instance.load();
+        await CurrencyService.instance.load();
 
         try {
           await RecurringService.instance.processDueAutoEntries();
@@ -353,17 +358,25 @@ class _MyAppState extends State<MyApp> {
       );
     }
 
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: ThemeService.instance.mode,
-      builder: (context, mode, _) => _app(mode),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        ThemeService.instance.mode,
+        LocaleService.instance.choice,
+        CurrencyService.instance.spec,
+      ]),
+      builder: (context, _) => _app(
+        ThemeService.instance.mode.value,
+        LocaleService.instance.materialLocale,
+      ),
     );
   }
 
-  Widget _app(ThemeMode mode) {
+  Widget _app(ThemeMode mode, Locale? appLocale) {
     return MaterialApp.router(
       title: 'CoinVlo',
       debugShowCheckedModeBanner: false,
       routerConfig: AppRouter.router,
+      locale: appLocale,
       builder: (context, child) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,

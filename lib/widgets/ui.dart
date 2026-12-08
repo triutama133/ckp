@@ -315,3 +315,82 @@ class FilterPill extends StatelessWidget {
     );
   }
 }
+
+/// CoinVlo brand mark backed by the generated app icon assets.
+///
+/// Use [CoinVloLogo] for the rounded square app icon or [CoinVloLogo.mark]
+/// for the backgroundless floating emblem (automatically adapts to dark/light).
+class CoinVloLogo extends StatelessWidget {
+  final double size;
+  final bool backgroundless;
+  final bool onBrandGradient;
+
+  const CoinVloLogo({
+    super.key,
+    this.size = 84,
+    this.backgroundless = false,
+    this.onBrandGradient = false,
+  });
+
+  const CoinVloLogo.mark({
+    super.key,
+    this.size = 112,
+    this.onBrandGradient = false,
+  }) : backgroundless = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (backgroundless) {
+      final asset = (onBrandGradient || isDark)
+          ? 'assets/icon/app_icon_transparent.png'
+          : 'assets/icon/app_icon_colored.png';
+      return Image.asset(
+        asset,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => Icon(
+          Icons.account_balance_wallet_rounded,
+          size: size * 0.65,
+          color: onBrandGradient ? Colors.white : cs.primary,
+        ),
+      );
+    }
+
+    final radius = size * 0.24;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Image.asset(
+          'assets/icon/app_icon.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            color: cs.primaryContainer,
+            alignment: Alignment.center,
+            child: Icon(
+              Icons.account_balance_wallet_rounded,
+              size: size * 0.55,
+              color: cs.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

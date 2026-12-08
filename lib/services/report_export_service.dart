@@ -10,16 +10,17 @@ import 'package:share_plus/share_plus.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 String _txTypeLabel(TransactionModel tx) {
   return switch (tx.type) {
-    'transfer_in' => 'Transfer Masuk',
-    'transfer_out' => 'Transfer Keluar',
-    'saving' => 'Tabungan',
-    'saving_out' => 'Tarik Tabungan',
-    'investment' => 'Investasi',
-    'investment_out' => 'Jual Investasi',
-    _ => tx.isIncome ? 'Pemasukan' : 'Pengeluaran',
+    'transfer_in' => tr('Transfer Masuk', 'Transfer In'),
+    'transfer_out' => tr('Transfer Keluar', 'Transfer Out'),
+    'saving' => tr('Tabungan', 'Savings'),
+    'saving_out' => tr('Tarik Tabungan', 'Savings Withdrawal'),
+    'investment' => tr('Investasi', 'Investment'),
+    'investment_out' => tr('Jual Investasi', 'Investment Sale'),
+    _ => tx.isIncome ? tr('Pemasukan', 'Income') : tr('Pengeluaran', 'Expense'),
   };
 }
 
@@ -63,26 +64,29 @@ String buildTransactionsCsv(
   final timeFmt = DateFormat('HH:mm');
   final lines = <String>[
     [
-      'Tanggal',
-      'Waktu',
-      'Tipe',
-      'Kategori',
-      'Akun',
-      'Catatan',
-      'Jumlah',
-      'Mata Uang',
-      'Ruang',
+      tr('Tanggal', 'Date'),
+      tr('Waktu', 'Time'),
+      tr('Tipe', 'Type'),
+      tr('Kategori', 'Category'),
+      tr('Akun', 'Account'),
+      tr('Catatan', 'Note'),
+      tr('Jumlah', 'Amount'),
+      tr('Mata Uang', 'Currency'),
+      tr('Ruang', 'Space'),
     ].map((h) => _csvCell(h)).join(','),
   ];
 
   for (final tx in transactions) {
     final accName = tx.accountId == null || tx.accountId!.isEmpty
-        ? 'Belum Dialokasikan'
+        ? tr('Belum Dialokasikan', 'Unassigned')
         : (accountNames[tx.accountId!] ?? tx.accountId!);
     final spaceName = tx.groupId == null || tx.groupId!.isEmpty
-        ? 'Pribadi'
+        ? tr('Pribadi', 'Personal')
         : (groupNames[tx.groupId!] ?? tx.groupId!);
     final signedAmount = tx.isIncome ? tx.amount : -tx.amount;
+    final amountStr = (signedAmount % 1 == 0)
+        ? signedAmount.toStringAsFixed(0)
+        : signedAmount.toStringAsFixed(2);
 
     lines.add(
       [
@@ -92,7 +96,7 @@ String buildTransactionsCsv(
         _csvCell(tx.category ?? '-'),
         _csvCell(accName),
         _csvCell(tx.description ?? ''),
-        _csvCell(signedAmount.toStringAsFixed(0), isText: false),
+        _csvCell(amountStr, isText: false),
         _csvCell(tx.currency),
         _csvCell(spaceName),
       ].join(','),
@@ -178,17 +182,26 @@ Future<Uint8List> buildTransactionsPdfBytes(
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              _pdfMetric('Pemasukan', formatRupiah(totalIncome)),
-              _pdfMetric('Pengeluaran', formatRupiah(totalExpense)),
-              _pdfMetric('Selisih', formatRupiah(net)),
-              _pdfMetric('Transaksi', '${transactions.length}'),
+              _pdfMetric(tr('Pemasukan', 'Income'), formatRupiah(totalIncome)),
+              _pdfMetric(
+                tr('Pengeluaran', 'Expense'),
+                formatRupiah(totalExpense),
+              ),
+              _pdfMetric(tr('Selisih', 'Net'), formatRupiah(net)),
+              _pdfMetric(
+                tr('Transaksi', 'Transactions'),
+                '${transactions.length}',
+              ),
             ],
           ),
         ),
         if (topExpenseCats.isNotEmpty) ...[
           pw.SizedBox(height: 16),
           pw.Text(
-            'Ringkasan Pengeluaran per Kategori',
+            tr(
+              'Ringkasan Pengeluaran per Kategori',
+              'Expense Breakdown by Category',
+            ),
             style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
@@ -199,7 +212,11 @@ Future<Uint8List> buildTransactionsPdfBytes(
             ),
             cellStyle: const pw.TextStyle(fontSize: 9),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-            headers: const ['Kategori', 'Total', 'Porsi'],
+            headers: [
+              tr('Kategori', 'Category'),
+              'Total',
+              tr('Porsi', 'Share'),
+            ],
             data: [
               for (final e in topExpenseCats.take(10))
                 [
@@ -214,13 +231,16 @@ Future<Uint8List> buildTransactionsPdfBytes(
         ],
         pw.SizedBox(height: 16),
         pw.Text(
-          'Daftar Transaksi',
+          tr('Daftar Transaksi', 'Transaction List'),
           style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
         ),
         pw.SizedBox(height: 6),
         if (transactions.isEmpty)
           pw.Text(
-            'Tidak ada transaksi pada periode ini.',
+            tr(
+              'Tidak ada transaksi pada periode ini.',
+              'No transactions in this period.',
+            ),
             style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
           )
         else
@@ -239,13 +259,13 @@ Future<Uint8List> buildTransactionsPdfBytes(
               4: const pw.FlexColumnWidth(1.4),
               5: const pw.FlexColumnWidth(1.6),
             },
-            headers: const [
-              'Tanggal',
-              'Tipe',
-              'Kategori',
-              'Catatan',
-              'Akun',
-              'Jumlah',
+            headers: [
+              tr('Tanggal', 'Date'),
+              tr('Tipe', 'Type'),
+              tr('Kategori', 'Category'),
+              tr('Catatan', 'Note'),
+              tr('Akun', 'Account'),
+              tr('Jumlah', 'Amount'),
             ],
             data: [
               for (final tx in transactions)
@@ -256,7 +276,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
                   _pdfSafe(tx.description ?? '-'),
                   _pdfSafe(
                     tx.accountId == null || tx.accountId!.isEmpty
-                        ? 'Belum Dialokasikan'
+                        ? tr('Belum Dialokasikan', 'Unassigned')
                         : (accountNames[tx.accountId!] ?? '-'),
                   ),
                   formatRupiah(tx.isIncome ? tx.amount : -tx.amount),
@@ -350,7 +370,7 @@ class ReportExportService {
     final (accounts, _) = await _lookupNames();
     final bytes = await buildTransactionsPdfBytes(
       transactions,
-      title: 'Laporan CoinVlo',
+      title: tr('Laporan CoinVlo', 'CoinVlo Report'),
       periodLabel: periodLabel,
       spaceLabel: spaceLabel,
       accountNames: accounts,

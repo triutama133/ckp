@@ -2,13 +2,24 @@ import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
 import 'package:catatan_keuangan_pintar/models/account.dart';
 import 'package:catatan_keuangan_pintar/models/recurring_rule.dart';
 import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUpAll(() async {
     await initializeDateFormatting('id');
+    await initializeDateFormatting('en_US');
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(() async {
+    await LocaleService.instance.set(AppLanguage.id);
   });
 
   group('RecurringScreen', () {
@@ -121,5 +132,45 @@ void main() {
         expect(recorded, ['r-overdue']);
       },
     );
+
+    testWidgets('renders English labels when LocaleService is set to en', (
+      tester,
+    ) async {
+      await LocaleService.instance.set(AppLanguage.en);
+      final today = DateTime(2026, 6, 10);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: RecurringScreen(
+            showSpaceSwitcher: false,
+            loadSnapshotFn: () async => RecurringSnapshot(
+              rules: [
+                RecurringRule(
+                  id: 'r1',
+                  title: 'Netflix',
+                  amount: 15.99,
+                  nextDueDate: today.subtract(const Duration(days: 1)),
+                  createdAt: today,
+                ),
+              ],
+              expenseCategories: const ['Bills'],
+              incomeCategories: const ['Salary'],
+              accounts: const [],
+              groupId: null,
+            ),
+            saveRuleFn: (_) async {},
+            deleteRuleFn: (_) async {},
+            recordFn: (_) async {},
+            skipFn: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bills & Recurring'), findsOneWidget);
+      expect(find.text('Estimated bills in the next 30 days'), findsOneWidget);
+      expect(find.text('Record'), findsOneWidget);
+    });
   });
 }

@@ -4,6 +4,7 @@ import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
@@ -890,7 +891,7 @@ class DashboardScreen extends HookWidget {
               '${selectedGroupId.value}-${selectedPeriod.value}-${comparisonMode.value}',
             ),
             slivers: [
-              SliverAppBar(pinned: true, title: const Text('Beranda')),
+              SliverAppBar(pinned: true, title: Text(tr('Beranda', 'Home'))),
 
               SliverToBoxAdapter(
                 child: Padding(
@@ -1068,8 +1069,8 @@ class DashboardScreen extends HookWidget {
                       // Budgets: top 3 for the current month
                       if (budgetProgress.value.isNotEmpty) ...[
                         SectionHeader(
-                          'Anggaran bulan ini',
-                          actionLabel: 'Lihat semua',
+                          tr('Anggaran bulan ini', 'Monthly budgets'),
+                          actionLabel: tr('Lihat semua', 'See all'),
                           onAction: () async {
                             await Navigator.of(context).push(
                               MaterialPageRoute(
@@ -1099,8 +1100,8 @@ class DashboardScreen extends HookWidget {
                       // Recurring bills due within 7 days or overdue
                       if (upcomingBills.value.isNotEmpty) ...[
                         SectionHeader(
-                          'Tagihan segera jatuh tempo',
-                          actionLabel: 'Lihat semua',
+                          tr('Tagihan segera jatuh tempo', 'Upcoming bills'),
+                          actionLabel: tr('Lihat semua', 'See all'),
                           onAction: () async {
                             await Navigator.of(context).push(
                               MaterialPageRoute(
@@ -1157,8 +1158,8 @@ class DashboardScreen extends HookWidget {
                       // Targets: three here, the rest on their own screen
                       if (goals.value.isNotEmpty) ...[
                         SectionHeader(
-                          'Target',
-                          actionLabel: 'Lihat semua',
+                          tr('Target', 'Goals'),
+                          actionLabel: tr('Lihat semua', 'See all'),
                           onAction: () => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => const GoalsScreen(),
@@ -2226,13 +2227,10 @@ class _DashboardBillRow extends StatelessWidget {
     final f = context.finance;
     final urgency = classifyDue(rule.nextDueDate);
     final statusLabel = switch (urgency) {
-      DueUrgency.overdue => 'Terlambat',
-      DueUrgency.dueToday => 'Hari ini',
-      DueUrgency.upcoming => DateFormat('d MMM', 'id').format(rule.nextDueDate),
-      DueUrgency.scheduled => DateFormat(
-        'd MMM',
-        'id',
-      ).format(rule.nextDueDate),
+      DueUrgency.overdue => tr('Terlambat', 'Overdue'),
+      DueUrgency.dueToday => tr('Hari ini', 'Today'),
+      DueUrgency.upcoming => formatLocalizedDate(rule.nextDueDate, 'd MMM'),
+      DueUrgency.scheduled => formatLocalizedDate(rule.nextDueDate, 'd MMM'),
     };
     final statusColor = urgency == DueUrgency.overdue
         ? cs.error
@@ -2268,7 +2266,7 @@ class _DashboardBillRow extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           ),
-          child: const Text('Catat'),
+          child: Text(tr('Catat', 'Record')),
         ),
       ],
     );

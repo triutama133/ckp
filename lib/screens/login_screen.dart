@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -107,11 +109,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // App Logo/Icon
-                  Icon(
-                    Icons.account_balance_wallet_rounded,
-                    size: 80,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+                  const Center(child: CoinVloLogo.mark(size: 108)),
                   const SizedBox(height: 16),
 
                   // App Name
@@ -125,7 +123,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Kelola keuangan dengan mudah',
+                    tr(
+                      'Kelola keuangan dengan mudah',
+                      'Track money effortlessly',
+                    ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -139,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
                       labelText: 'Email',
-                      hintText: 'nama@email.com',
+                      hintText: tr('nama@email.com', 'name@email.com'),
                       prefixIcon: const Icon(Icons.email_outlined),
                     ),
                     validator: (value) {
@@ -197,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               context.push('/forgot-password');
                             },
                       child: Text(
-                        'Lupa Password?',
+                        tr('Lupa Password?', 'Forgot password?'),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
                           fontSize: 14,
@@ -288,7 +289,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Belum punya akun? ',
+                        tr('Belum punya akun? ', "Don't have an account? "),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -300,7 +301,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 context.push('/register');
                               },
                         child: Text(
-                          'Daftar',
+                          tr('Daftar', 'Sign Up'),
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.primary,
                             fontWeight: FontWeight.bold,
@@ -319,7 +320,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             context.go('/home');
                           },
                     child: Text(
-                      'Lanjut tanpa login (Mode Guest)',
+                      tr(
+                        'Lanjut tanpa login (Mode Guest)',
+                        'Continue without sign-in (Guest)',
+                      ),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         decoration: TextDecoration.underline,

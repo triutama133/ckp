@@ -355,12 +355,12 @@ class GoldSavingsScreen extends HookWidget {
                           children: [
                             _SummaryRow(
                               'Nilai Beli',
-                              'Rp ${nf.format(costBasis)}',
+                              formatCurrency(costBasis),
                             ),
                             const SizedBox(height: 4),
                             _SummaryRow(
                               'Nilai Jual Saat Ini',
-                              'Rp ${nf.format(currentValue)}',
+                              formatCurrency(currentValue),
                             ),
                             const Divider(height: 12),
                             _SummaryRow(
@@ -958,7 +958,7 @@ class GoldSavingsScreen extends HookWidget {
             (t) => ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(t.name),
-              subtitle: Text('Rp ${nf.format(t.pricePerGram)}/g'),
+              subtitle: Text('${formatCurrency(t.pricePerGram)}/g'),
               trailing: PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'edit') {
@@ -1141,7 +1141,7 @@ class GoldSavingsScreen extends HookWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              'Rp ${nf.format(currentValue)}',
+                              formatCurrency(currentValue),
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -1204,7 +1204,7 @@ class GoldSavingsScreen extends HookWidget {
                                     ),
                                   ),
                                   Text(
-                                    'Rp ${nf.format(holding.purchasePrice!)}/g',
+                                    '${formatCurrency(holding.purchasePrice!)}/g',
                                     style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -1232,7 +1232,7 @@ class GoldSavingsScreen extends HookWidget {
                                     ),
                                   ),
                                   Text(
-                                    'Rp ${nf.format(type.pricePerGram)}/g',
+                                    '${formatCurrency(type.pricePerGram)}/g',
                                     style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -1383,7 +1383,7 @@ class GoldSavingsScreen extends HookWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  'Rp ${nf.format(tx.totalValue)}',
+                  formatCurrency(tx.totalValue),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: isSell

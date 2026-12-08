@@ -13,6 +13,9 @@ void main() {
       'parkir Rp 5.000': 5000,
       'listrik 1.250.000': 1250000,
       'bensin 25,000': 25000,
+      'lunch \$12.50': 12.5,
+      'hotel \$1,250.75': 1250.75,
+      'dinner 1.250,50 eur': 1250.5,
       'beli 2x 15rb': 30000,
       'beli 3 x 12.000': 36000,
       // regressions: words starting with a suffix letter
@@ -89,5 +92,16 @@ void main() {
     test('identical strings', () => expect(similarity('Makan', 'makan'), 1.0));
     test('one edit', () => expect(levenshtein('kopi', 'kopo'), 1));
     test('empty strings', () => expect(similarity('', ''), 1.0));
+  });
+
+  group('parseCurrencyCode', () {
+    test('detects currency symbols and ISO/colloquial hints', () {
+      expect(parseCurrencyCode(r'lunch $12.50 via Chase'), 'USD');
+      expect(parseCurrencyCode('uber 15 bucks'), 'USD');
+      expect(parseCurrencyCode('kopi 25rb gopay'), 'IDR');
+      expect(parseCurrencyCode('dinner €30'), 'EUR');
+      expect(parseCurrencyCode('train 1200 jpy'), 'JPY');
+      expect(parseCurrencyCode('coffee 5'), isNull);
+    });
   });
 }

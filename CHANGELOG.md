@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🎨 CoinVlo look, new icon, English and currencies (1.0.23)
+- **Colours:** the whole app now uses the colours of the new icon: emerald to ocean blue with a small gold accent (`lib/core/theme/brand.dart`).
+- **Tiles:** Beranda and Menu icons are soft-gradient rounded squares with white icons and a faint shadow, in one matching set of colours.
+- **New app icon** and a logo on the splash and login screens (Android, iOS, web, Windows).
+- **English and other currencies:** Pengaturan → Tampilan & Bahasa lets you pick the language (Otomatis, Indonesia, English) and the currency. Chat entries understand `$12.50`, `1,250.50`, `1.250,50` and words like "lunch" or "salary". Indonesian wording keeps its old matching, so "diterima" and "pembayaran" still count.
+
 ### ✨ Rebrand to CoinVlo (1.0.22)
 - The app is now called **CoinVlo**: launcher name on Android and iOS, splash and login screens, backup and report titles, the invite message, README and docs. The app ID `com.hanumapp.ckp`, invite links (`ckp://`) and all your data are unchanged.
 - Outside the app, update by hand: the Supabase "Reset Password" email subject, the Google sign-in consent screen name, and the Firebase app nicknames.

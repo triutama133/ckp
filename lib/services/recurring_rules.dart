@@ -1,5 +1,7 @@
 import 'package:catatan_keuangan_pintar/models/recurring_rule.dart';
 import 'package:catatan_keuangan_pintar/models/transaction.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 enum DueUrgency { overdue, dueToday, upcoming, scheduled }
 
@@ -66,9 +68,9 @@ DueUrgency classifyDue(DateTime nextDueDate, {DateTime? now}) {
 
 String frequencyLabel(String frequency) {
   return switch (frequency) {
-    'weekly' => 'Mingguan',
-    'yearly' => 'Tahunan',
-    _ => 'Bulanan',
+    'weekly' => tr('Mingguan', 'Weekly'),
+    'yearly' => tr('Tahunan', 'Yearly'),
+    _ => tr('Bulanan', 'Monthly'),
   };
 }
 
@@ -101,9 +103,11 @@ TransactionModel buildTransactionFromRule(
   return TransactionModel(
     id: txId,
     amount: rule.amount,
-    currency: 'IDR',
+    currency: CurrencyService.instance.code,
     category: (rule.category == null || rule.category!.trim().isEmpty)
-        ? (rule.isIncome ? 'Pemasukan Rutin' : 'Tagihan')
+        ? (rule.isIncome
+              ? tr('Pemasukan Rutin', 'Recurring Income')
+              : tr('Tagihan', 'Bills'))
         : rule.category,
     description: rule.title,
     date: ts,

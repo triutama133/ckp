@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
@@ -35,7 +36,7 @@ class QuickTiles extends StatelessWidget {
                   key: ValueKey('tile-${m.id}'),
                   icon: m.icon,
                   color: m.color,
-                  label: m.tile,
+                  label: m.localizedTile,
                   onTap: () => onOpen(m.id),
                 ),
               if (showMore)
@@ -43,7 +44,7 @@ class QuickTiles extends StatelessWidget {
                   key: const ValueKey('tile-more'),
                   icon: Icons.grid_view_rounded,
                   color: Theme.of(context).colorScheme.primary,
-                  label: 'Lainnya',
+                  label: tr('Lainnya', 'More'),
                   onTap: () => onOpen(moreTileId),
                 ),
             ],
@@ -84,13 +85,26 @@ class QuickTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: 58,
+                height: 58,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(18),
+                  // Soft top-to-bottom gradient and a tinted shadow make each
+                  // tile feel like a small coin; the white icon stays crisp.
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color.lerp(color, Colors.white, 0.18)!, color],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: color.withValues(alpha: 0.30),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: Icon(icon, color: color, size: 30),
+                child: Icon(icon, color: Colors.white, size: 29),
               ),
               const SizedBox(height: 8),
               Text(

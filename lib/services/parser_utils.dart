@@ -17,19 +17,62 @@ double _multiplierFor(String suffix) {
 double _parseBase(String raw) => double.tryParse(raw.replaceAll(',', '.')) ?? 0;
 
 /// Parses a plain number written in Indonesian or English style:
-/// `1.250.000`, `25,000`, `12.000`, `1.5`.
+/// `1.250.000`, `25,000`, `1,250.50`, `1.250,50`, `12.50`.
 double? _parsePlainNumber(String raw) {
-  var s = raw.replaceAll(',', '.');
-  final dotCount = '.'.allMatches(s).length;
-  if (dotCount > 1) {
-    // multiple dots => thousand separators (e.g. 1.234.567)
-    s = s.replaceAll('.', '');
-  } else if (dotCount == 1) {
-    final parts = s.split('.');
-    // a 3-digit tail is almost always a thousand separator (e.g. 1.000)
-    if (parts.last.length == 3) s = parts.join();
+  final hasComma = raw.contains(',');
+  final hasDot = raw.contains('.');
+  String s = raw;
+
+  if (hasComma && hasDot) {
+    final lastComma = raw.lastIndexOf(',');
+    final lastDot = raw.lastIndexOf('.');
+    if (lastDot > lastComma) {
+      // English format: 1,250.50
+      s = raw.replaceAll(',', '');
+    } else {
+      // Indonesian/European format: 1.250,50
+      s = raw.replaceAll('.', '').replaceAll(',', '.');
+    }
+  } else if (hasComma) {
+    final parts = raw.split(',');
+    if (parts.length > 2) {
+      s = parts.join();
+    } else if (parts.last.length == 3) {
+      s = parts.join();
+    } else {
+      s = raw.replaceAll(',', '.');
+    }
+  } else if (hasDot) {
+    final parts = raw.split('.');
+    if (parts.length > 2) {
+      s = parts.join();
+    } else if (parts.last.length == 3) {
+      s = parts.join();
+    }
   }
   return double.tryParse(s);
+}
+
+/// Detects an explicit currency symbol or code mentioned in [text], returning
+/// an ISO 4217 code (`USD`, `EUR`, `GBP`, `SGD`, `MYR`, `AUD`, `JPY`, `IDR`)
+/// or `null` when none was stated.
+String? parseCurrencyCode(String text) {
+  final lower = text.toLowerCase();
+  if (RegExp(r'(?:^|\s)s\$\s*\d|\bsgd\b').hasMatch(lower)) return 'SGD';
+  if (RegExp(r'(?:^|\s)a\$\s*\d|\baud\b').hasMatch(lower)) return 'AUD';
+  if (RegExp(r'\bmyr\b|(?:^|\s)rm\s*\d').hasMatch(lower)) return 'MYR';
+  if (RegExp(r'\$\s*\d|\busd\b|\bdollars?\b|\bbucks?\b').hasMatch(lower)) {
+    return 'USD';
+  }
+  if (RegExp(r'€|\beur\b|\beuros?\b').hasMatch(lower)) return 'EUR';
+  if (RegExp(r'£|\bgbp\b|\bpounds?\b').hasMatch(lower)) return 'GBP';
+  if (RegExp(r'¥|\bjpy\b|\byen\b').hasMatch(lower)) return 'JPY';
+  if (RegExp(
+    r'\brp\.?\b|\bidr\b|(?:\d\s*|\b)(?:rb|ribu|jt|juta|miliar|milyar)\b',
+  ).hasMatch(lower)) {
+    return 'IDR';
+  }
+  return null;
 }
 
 /// Extracts a monetary amount from free text.

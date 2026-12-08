@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -95,11 +97,11 @@ class _SplashScreenState extends State<SplashScreen>
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
             colors: [
               Theme.of(context).colorScheme.primary,
-              Theme.of(context).colorScheme.primary.withValues(alpha: 0.7),
+              Theme.of(context).colorScheme.secondary,
             ],
           ),
         ),
@@ -115,28 +117,8 @@ class _SplashScreenState extends State<SplashScreen>
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       // App Icon
-                      Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerLow,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 20,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          Icons.account_balance_wallet_rounded,
-                          size: 80,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 32),
+                      const CoinVloLogo.mark(size: 132, onBrandGradient: true),
+                      const SizedBox(height: 24),
 
                       // App Name
                       const Text(
@@ -152,9 +134,12 @@ class _SplashScreenState extends State<SplashScreen>
                       const SizedBox(height: 12),
 
                       // Tagline
-                      const Text(
-                        'Kelola keuangan dengan mudah',
-                        style: TextStyle(
+                      Text(
+                        tr(
+                          'Kelola keuangan dengan mudah',
+                          'Track money effortlessly',
+                        ),
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
                           letterSpacing: 0.5,

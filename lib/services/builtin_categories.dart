@@ -91,7 +91,17 @@ const List<Map<String, Object>> BUILTIN_CATEGORIES = [
     'type': 'expense',
   },
   {
-    'keywords': ['eating out', 'makan diluar', 'makan'],
+    'keywords': [
+      'eating out',
+      'makan diluar',
+      'makan',
+      'lunch',
+      'dinner',
+      'breakfast',
+      'coffee',
+      'cafe',
+      'restaurant',
+    ],
     'category': 'Eating Out',
     'type': 'expense',
   },

@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -5,9 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum MenuGroup { catat, uang, pengaturan }
 
 String menuGroupLabel(MenuGroup g) => switch (g) {
-  MenuGroup.catat => 'Catat',
-  MenuGroup.uang => 'Uang',
-  MenuGroup.pengaturan => 'Pengaturan',
+  MenuGroup.catat => tr('Catat', 'Track'),
+  MenuGroup.uang => tr('Uang', 'Money'),
+  MenuGroup.pengaturan => tr('Pengaturan', 'Settings'),
 };
 
 /// One thing the person can open from Beranda tiles or the Menu page.
@@ -16,12 +18,15 @@ class MenuItem {
 
   /// Full name, shown on the Menu page.
   final String title;
+  final String? titleEn;
 
   /// Short name under a Beranda tile.
   final String tile;
+  final String? tileEn;
 
   /// One line saying what is inside, in plain words.
   final String subtitle;
+  final String? subtitleEn;
   final MenuGroup group;
   final IconData icon;
   final Color color;
@@ -32,13 +37,20 @@ class MenuItem {
   const MenuItem({
     required this.id,
     required this.title,
+    this.titleEn,
     required this.tile,
+    this.tileEn,
     required this.subtitle,
+    this.subtitleEn,
     required this.group,
     required this.icon,
     required this.color,
     this.keywords = const [],
   });
+
+  String get localizedTitle => tr(title, titleEn ?? title);
+  String get localizedTile => tr(tile, tileEn ?? tile);
+  String get localizedSubtitle => tr(subtitle, subtitleEn ?? subtitle);
 }
 
 /// The id of the last Beranda tile, which opens the Menu page.
@@ -48,122 +60,183 @@ const menuItems = <MenuItem>[
   MenuItem(
     id: 'chat',
     title: 'Catat lewat Chat',
+    titleEn: 'AI Chat Log',
     tile: 'Catat Chat',
+    tileEn: 'AI Chat',
     subtitle: 'Ketik atau ucapkan, aplikasi yang mencatat',
+    subtitleEn: 'Type, speak, or scan receipts naturally',
     group: MenuGroup.catat,
     icon: Icons.chat_bubble_rounded,
-    color: Color(0xFF2E7D32),
-    keywords: ['suara', 'ngobrol', 'struk', 'scan'],
+    color: CoinVloBrand.tileEmerald,
+    keywords: ['suara', 'ngobrol', 'struk', 'scan', 'voice', 'receipt'],
   ),
   MenuItem(
     id: 'manual',
     title: 'Catat Manual',
+    titleEn: 'Manual Entry',
     tile: 'Catat Manual',
+    tileEn: 'Add Entry',
     subtitle: 'Isi sendiri: jumlah, kategori, tanggal',
+    subtitleEn: 'Fill in amount, category, account, and date',
     group: MenuGroup.catat,
     icon: Icons.edit_note_rounded,
-    color: Color(0xFF1565C0),
-    keywords: ['formulir', 'input', 'tambah'],
+    color: CoinVloBrand.tileOcean,
+    keywords: ['formulir', 'input', 'tambah', 'add', 'form'],
   ),
   MenuItem(
     id: 'history',
     title: 'Riwayat Transaksi',
+    titleEn: 'Transactions',
     tile: 'Riwayat',
+    tileEn: 'History',
     subtitle: 'Lihat, cari, dan ubah catatan yang sudah ada',
+    subtitleEn: 'Browse, filter, export, and edit entries',
     group: MenuGroup.catat,
     icon: Icons.receipt_long_rounded,
-    color: Color(0xFF3949AB),
-    keywords: ['transaksi', 'catatan', 'hapus', 'edit'],
+    color: CoinVloBrand.tileIndigo,
+    keywords: ['transaksi', 'catatan', 'hapus', 'edit', 'export', 'csv', 'pdf'],
   ),
   MenuItem(
     id: 'categories',
     title: 'Kategori',
+    titleEn: 'Categories',
     tile: 'Kategori',
+    tileEn: 'Categories',
     subtitle: 'Atur kelompok pengeluaran dan pemasukan',
+    subtitleEn: 'Organize expense and income groups',
     group: MenuGroup.catat,
     icon: Icons.category_rounded,
-    color: Color(0xFFEF6C00),
-    keywords: ['kelompok', 'label'],
+    color: CoinVloBrand.tileAmber,
+    keywords: ['kelompok', 'label', 'tags'],
   ),
   MenuItem(
     id: 'accounts',
     title: 'Akun & Dompet',
+    titleEn: 'Accounts & Wallets',
     tile: 'Akun',
+    tileEn: 'Wallets',
     subtitle: 'Rekening, tunai, dan dompet digital beserta saldonya',
+    subtitleEn: 'Bank accounts, cash, e-wallets, and balances',
     group: MenuGroup.uang,
     icon: Icons.account_balance_wallet_rounded,
-    color: Color(0xFF0277BD),
-    keywords: ['saldo', 'bank', 'rekening', 'dompet', 'tunai', 'reset'],
+    color: CoinVloBrand.tileTeal,
+    keywords: [
+      'saldo',
+      'bank',
+      'rekening',
+      'dompet',
+      'tunai',
+      'reset',
+      'balance',
+    ],
   ),
   MenuItem(
     id: 'goals',
     title: 'Target Tabungan',
+    titleEn: 'Savings Goals',
     tile: 'Target',
+    tileEn: 'Goals',
     subtitle: 'Menabung untuk tujuan, lihat sudah berapa persen',
+    subtitleEn: 'Track progress toward your savings targets',
     group: MenuGroup.uang,
     icon: Icons.flag_rounded,
-    color: Color(0xFF8E24AA),
-    keywords: ['goal', 'tabungan', 'dana darurat', 'menabung'],
+    color: CoinVloBrand.tileBerry,
+    keywords: ['goal', 'tabungan', 'dana darurat', 'menabung', 'savings'],
   ),
   MenuItem(
     id: 'budgets',
     title: 'Anggaran Bulanan',
+    titleEn: 'Monthly Budgets',
     tile: 'Anggaran',
+    tileEn: 'Budgets',
     subtitle: 'Batasi pengeluaran per kategori setiap bulan',
+    subtitleEn: 'Set monthly spending limits per category',
     group: MenuGroup.uang,
     icon: Icons.pie_chart_rounded,
-    color: Color(0xFF00897B),
-    keywords: ['budget', 'batas', 'hemat'],
+    color: CoinVloBrand.tileGreen,
+    keywords: ['budget', 'batas', 'hemat', 'limit'],
   ),
   MenuItem(
     id: 'recurring',
     title: 'Tagihan & Rutin',
+    titleEn: 'Bills & Recurring',
     tile: 'Tagihan',
+    tileEn: 'Bills',
     subtitle: 'Jadwalkan tagihan, langganan, dan pemasukan tetap',
+    subtitleEn: 'Schedule bills, subscriptions, and regular income',
     group: MenuGroup.uang,
     icon: Icons.event_repeat_rounded,
-    color: Color(0xFF5E35B1),
-    keywords: ['tagihan', 'rutin', 'langganan', 'listrik', 'gaji', 'jadwal'],
+    color: CoinVloBrand.tileViolet,
+    keywords: [
+      'tagihan',
+      'rutin',
+      'langganan',
+      'listrik',
+      'gaji',
+      'jadwal',
+      'bill',
+      'subscription',
+    ],
   ),
   MenuItem(
     id: 'gold',
     title: 'Tabungan Emas',
+    titleEn: 'Gold Savings',
     tile: 'Emas',
+    tileEn: 'Gold',
     subtitle: 'Catat emas yang kamu punya dan nilainya',
+    subtitleEn: 'Track your gold holdings and market value',
     group: MenuGroup.uang,
     icon: Icons.star_rounded,
-    color: Color(0xFFF9A825),
-    keywords: ['gram', 'investasi', 'antam'],
+    color: CoinVloBrand.tileGold,
+    keywords: ['gram', 'investasi', 'antam', 'gold'],
   ),
   MenuItem(
     id: 'notifications',
     title: 'Notifikasi',
+    titleEn: 'Notifications',
     tile: 'Notifikasi',
+    tileEn: 'Alerts',
     subtitle: 'Kabar dari grup, pengingat, dan saran',
+    subtitleEn: 'Group updates, reminders, and smart insights',
     group: MenuGroup.pengaturan,
     icon: Icons.notifications_rounded,
-    color: Color(0xFFD32F2F),
-    keywords: ['pengingat', 'pesan'],
+    color: CoinVloBrand.tileCoral,
+    keywords: ['pengingat', 'pesan', 'reminder', 'insights'],
   ),
   MenuItem(
     id: 'sync',
     title: 'Sinkronisasi',
+    titleEn: 'Cloud Sync',
     tile: 'Sinkron',
+    tileEn: 'Sync',
     subtitle: 'Kirim dan ambil data dari cloud',
+    subtitleEn: 'Upload and sync data across devices',
     group: MenuGroup.pengaturan,
     icon: Icons.sync_rounded,
-    color: Color(0xFF00796B),
+    color: CoinVloBrand.tileOcean,
     keywords: ['cloud', 'backup', 'cadangan', 'sync'],
   ),
   MenuItem(
     id: 'settings',
     title: 'Pengaturan',
+    titleEn: 'Settings',
     tile: 'Pengaturan',
+    tileEn: 'Settings',
     subtitle: 'Profil, kata sandi, cadangan data, hapus akun',
+    subtitleEn: 'Profile, language, currency, backup, security',
     group: MenuGroup.pengaturan,
     icon: Icons.settings_rounded,
-    color: Color(0xFF546E7A),
-    keywords: ['profil', 'password', 'sandi', 'akun', 'hapus'],
+    color: CoinVloBrand.tileSlate,
+    keywords: [
+      'profil',
+      'password',
+      'sandi',
+      'akun',
+      'hapus',
+      'language',
+      'currency',
+    ],
   ),
 ];
 
@@ -200,7 +273,9 @@ List<MenuItem> filterMenuItems({String query = '', MenuGroup? group}) {
       if ((group == null || m.group == group) &&
           (q.isEmpty ||
               m.title.toLowerCase().contains(q) ||
+              (m.titleEn?.toLowerCase().contains(q) ?? false) ||
               m.subtitle.toLowerCase().contains(q) ||
+              (m.subtitleEn?.toLowerCase().contains(q) ?? false) ||
               m.keywords.any((k) => k.toLowerCase().contains(q))))
         m,
   ];

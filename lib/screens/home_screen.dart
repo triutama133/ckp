@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
@@ -412,7 +413,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         CheckboxListTile(
                           value: chosen.contains(m.id),
                           secondary: IconBadge(m.icon, color: m.color),
-                          title: Text(m.title),
+                          title: Text(m.localizedTitle),
                           onChanged: (on) => setSheet(() {
                             if (on == true) {
                               if (chosen.length < maxFavorites) {
@@ -462,11 +463,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onChanged: (_) => setState(() {}),
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: 'Cari menu, misalnya "saldo" atau "emas"',
+            hintText: tr(
+              'Cari menu, misalnya "saldo" atau "emas"',
+              'Search menu, e.g. "wallet" or "budget"',
+            ),
             prefixIcon: const Icon(Icons.search),
             suffixIcon: searching
                 ? IconButton(
-                    tooltip: 'Hapus pencarian',
+                    tooltip: tr('Hapus pencarian', 'Clear search'),
                     icon: const Icon(Icons.close),
                     onPressed: () => setState(_menuSearch.clear),
                   )
@@ -479,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Row(
             children: [
               _MenuChip(
-                label: 'Semua',
+                label: tr('Semua', 'All'),
                 count: menuItems.length,
                 selected: _menuGroup == null,
                 onTap: () => setState(() => _menuGroup = null),
@@ -499,8 +503,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(height: 16),
         if (!searching && _menuGroup == null) ...[
           SectionHeader(
-            'Favorit di Beranda',
-            actionLabel: 'Ubah',
+            tr('Favorit di Beranda', 'Home Favorites'),
+            actionLabel: tr('Ubah', 'Edit'),
             onAction: _editFavorites,
           ),
           QuickTiles(onOpen: _openMenuItem, showMore: false),
@@ -508,14 +512,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
         SectionHeader(
           searching || _menuGroup != null
-              ? 'Hasil (${shown.length})'
-              : 'Semua menu',
+              ? '${tr('Hasil', 'Results')} (${shown.length})'
+              : tr('Semua menu', 'All features'),
         ),
         if (shown.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: Text(
-              'Tidak ada menu yang cocok. Coba kata lain, misalnya "akun" atau "target".',
+              tr(
+                'Tidak ada menu yang cocok. Coba kata lain, misalnya "akun" atau "target".',
+                'No matching menu items. Try another keyword like "wallet" or "goals".',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: cs.onSurfaceVariant),
             ),
@@ -523,11 +530,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         for (final m in shown) ...[
           _MenuCard(
             showcaseKey: _showcaseKeyFor(m.id),
-            showcaseTitle: m.title,
-            showcaseDescription: m.subtitle,
+            showcaseTitle: m.localizedTitle,
+            showcaseDescription: m.localizedSubtitle,
             icon: m.icon,
-            title: m.title,
-            subtitle: m.subtitle,
+            title: m.localizedTitle,
+            subtitle: m.localizedSubtitle,
             color: m.color,
             onTap: () => _openMenuItem(m.id),
           ),
@@ -841,7 +848,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   description:
                       'Tombol bulat ini untuk mencatat pengeluaran, pemasukan, atau lewat chat.',
                   child: FloatingActionButton(
-                    tooltip: 'Catat transaksi',
+                    tooltip: tr('Catat transaksi', 'Add transaction'),
                     shape: const CircleBorder(),
                     onPressed: _showQuickAdd,
                     child: const Icon(Icons.add_rounded, size: 34),
@@ -857,13 +864,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Expanded(
                   child: Showcase(
                     key: _dashboardTabShowcaseKey,
-                    title: 'Beranda',
-                    description:
-                        'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
+                    title: tr('Beranda', 'Home'),
+                    description: tr(
+                      'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
+                      'Start here: quick shortcuts and your financial overview.',
+                    ),
                     child: _NavItem(
                       icon: Icons.home_outlined,
                       selectedIcon: Icons.home_rounded,
-                      label: 'Beranda',
+                      label: tr('Beranda', 'Home'),
                       selected: _selected == 0,
                       onTap: () => _goToTab(0),
                     ),
@@ -873,8 +882,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Showcase(
                     key: _chatTabShowcaseKey,
                     title: 'Chat',
-                    description:
-                        'Input transaksi cepat lewat percakapan natural.',
+                    description: tr(
+                      'Input transaksi cepat lewat percakapan natural.',
+                      'Log expenses quickly using natural conversation.',
+                    ),
                     child: _NavItem(
                       icon: Icons.chat_bubble_outline_rounded,
                       selectedIcon: Icons.chat_bubble_rounded,
@@ -889,7 +900,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: _NavItem(
                     icon: Icons.receipt_long_outlined,
                     selectedIcon: Icons.receipt_long_rounded,
-                    label: 'Riwayat',
+                    label: tr('Riwayat', 'History'),
                     selected: _selected == 4,
                     onTap: () => _goToTab(4),
                   ),
@@ -898,8 +909,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Showcase(
                     key: _moreTabShowcaseKey,
                     title: 'Menu',
-                    description:
-                        'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
+                    description: tr(
+                      'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
+                      'All features live here. Search or customize your favorites.',
+                    ),
                     disposeOnTap: true,
                     onTargetClick: () {
                       if (mounted) {

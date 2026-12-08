@@ -2,14 +2,15 @@ import 'dart:async';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 class RecurringSnapshot {
@@ -259,11 +260,11 @@ class _RecurringScreenState extends State<RecurringScreen> {
     };
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Tagihan & Rutin')),
+      appBar: AppBar(title: Text(tr('Tagihan & Rutin', 'Bills & Recurring'))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(),
         icon: const Icon(Icons.add_rounded),
-        label: const Text('Tambah Rutin'),
+        label: Text(tr('Tambah Rutin', 'Add Recurring')),
       ),
       body: Column(
         children: [
@@ -289,10 +290,18 @@ class _RecurringScreenState extends State<RecurringScreen> {
                               const SizedBox(height: 48),
                               EmptyState(
                                 icon: Icons.event_repeat_rounded,
-                                title: 'Belum ada tagihan atau jadwal rutin',
-                                message:
-                                    'Catat tagihan bulanan, langganan, atau pemasukan tetap agar tidak terlewat.',
-                                actionLabel: 'Tambah Rutin',
+                                title: tr(
+                                  'Belum ada tagihan atau jadwal rutin',
+                                  'No bills or recurring rules yet',
+                                ),
+                                message: tr(
+                                  'Catat tagihan bulanan, langganan, atau pemasukan tetap agar tidak terlewat.',
+                                  'Track monthly bills, subscriptions, or regular income so nothing slips through.',
+                                ),
+                                actionLabel: tr(
+                                  'Tambah Rutin',
+                                  'Add Recurring',
+                                ),
                                 onAction: () => _openEditor(),
                               ),
                             ],
@@ -358,7 +367,7 @@ class _RecurringScreenState extends State<RecurringScreen> {
             const SizedBox(height: 10),
           ],
         if (inactive.isNotEmpty) ...[
-          const SectionHeader('Nonaktif'),
+          SectionHeader(tr('Nonaktif', 'Paused')),
           ...inactive.map(
             (rule) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -382,10 +391,10 @@ class _RecurringScreenState extends State<RecurringScreen> {
 
   static String _urgencyHeader(DueUrgency urgency) {
     return switch (urgency) {
-      DueUrgency.overdue => 'Terlambat',
-      DueUrgency.dueToday => 'Jatuh tempo hari ini',
-      DueUrgency.upcoming => 'Dalam 7 hari',
-      DueUrgency.scheduled => 'Terjadwal',
+      DueUrgency.overdue => tr('Terlambat', 'Overdue'),
+      DueUrgency.dueToday => tr('Jatuh tempo hari ini', 'Due today'),
+      DueUrgency.upcoming => tr('Dalam 7 hari', 'Due in 7 days'),
+      DueUrgency.scheduled => tr('Terjadwal', 'Scheduled'),
     };
   }
 }
@@ -413,7 +422,10 @@ class _RecurringSummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Estimasi tagihan 30 hari ke depan',
+            tr(
+              'Estimasi tagihan 30 hari ke depan',
+              'Estimated bills in the next 30 days',
+            ),
             style: tt.labelLarge?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 6),
@@ -428,19 +440,22 @@ class _RecurringSummaryCard extends StatelessWidget {
             runSpacing: 6,
             children: [
               _MiniBadge(
-                label: '$activeCount jadwal aktif',
+                label: tr('$activeCount jadwal aktif', '$activeCount active'),
                 background: cs.surfaceContainerHigh,
                 foreground: cs.onSurface,
               ),
               if (overdueCount > 0)
                 _MiniBadge(
-                  label: '$overdueCount terlambat',
+                  label: tr('$overdueCount terlambat', '$overdueCount overdue'),
                   background: cs.errorContainer,
                   foreground: cs.onErrorContainer,
                 ),
               if (dueTodayCount > 0)
                 _MiniBadge(
-                  label: '$dueTodayCount jatuh tempo hari ini',
+                  label: tr(
+                    '$dueTodayCount jatuh tempo hari ini',
+                    '$dueTodayCount due today',
+                  ),
                   background: context.finance.gold.withValues(alpha: 0.16),
                   foreground: context.finance.gold,
                 ),
@@ -471,13 +486,7 @@ class _RecurringRuleTile extends StatelessWidget {
     required this.onSkip,
   });
 
-  String _formatDate(DateTime d) {
-    try {
-      return DateFormat('d MMM yyyy', 'id').format(d);
-    } catch (_) {
-      return '${d.day}/${d.month}/${d.year}';
-    }
-  }
+  String _formatDate(DateTime d) => formatLocalizedDate(d, 'd MMM yyyy');
 
   @override
   Widget build(BuildContext context) {
@@ -583,7 +592,7 @@ class _RecurringRuleTile extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: busy ? null : onSkip,
                   icon: const Icon(Icons.skip_next_rounded, size: 18),
-                  label: const Text('Lewati'),
+                  label: Text(tr('Lewati', 'Skip')),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
@@ -592,7 +601,7 @@ class _RecurringRuleTile extends StatelessWidget {
                     Icons.check_circle_outline_rounded,
                     size: 18,
                   ),
-                  label: const Text('Catat'),
+                  label: Text(tr('Catat', 'Record')),
                 ),
               ],
             ),
@@ -605,26 +614,30 @@ class _RecurringRuleTile extends StatelessWidget {
   (String, Color, Color) _badgeInfo(BuildContext context, DueUrgency? u) {
     final cs = Theme.of(context).colorScheme;
     if (u == null) {
-      return ('Nonaktif', cs.surfaceContainerHigh, cs.onSurfaceVariant);
+      return (
+        tr('Nonaktif', 'Paused'),
+        cs.surfaceContainerHigh,
+        cs.onSurfaceVariant,
+      );
     }
     return switch (u) {
       DueUrgency.overdue => (
-        'Terlambat',
+        tr('Terlambat', 'Overdue'),
         cs.errorContainer,
         cs.onErrorContainer,
       ),
       DueUrgency.dueToday => (
-        'Hari ini',
+        tr('Hari ini', 'Today'),
         context.finance.gold.withValues(alpha: 0.16),
         context.finance.gold,
       ),
       DueUrgency.upcoming => (
-        'Segera',
+        tr('Segera', 'Soon'),
         cs.primaryContainer,
         cs.onPrimaryContainer,
       ),
       DueUrgency.scheduled => (
-        'Terjadwal',
+        tr('Terjadwal', 'Scheduled'),
         cs.surfaceContainerHigh,
         cs.onSurfaceVariant,
       ),
@@ -740,13 +753,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
     }
   }
 
-  String _formatDate(DateTime d) {
-    try {
-      return DateFormat('d MMM yyyy', 'id').format(d);
-    } catch (_) {
-      return '${d.day}/${d.month}/${d.year}';
-    }
-  }
+  String _formatDate(DateTime d) => formatLocalizedDate(d, 'd MMM yyyy');
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -835,24 +842,24 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
             children: [
               Text(
                 widget.existing == null
-                    ? 'Tambah Tagihan / Rutin'
-                    : 'Ubah Tagihan / Rutin',
+                    ? tr('Tambah Tagihan / Rutin', 'Add Bill / Recurring')
+                    : tr('Ubah Tagihan / Rutin', 'Edit Bill / Recurring'),
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 16),
               SegmentedButton<String>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: 'expense',
-                    label: Text('Pengeluaran'),
-                    icon: Icon(Icons.receipt_long_rounded),
+                    label: Text(tr('Pengeluaran', 'Expense')),
+                    icon: const Icon(Icons.receipt_long_rounded),
                   ),
                   ButtonSegment(
                     value: 'income',
-                    label: Text('Pemasukan'),
-                    icon: Icon(Icons.arrow_downward_rounded),
+                    label: Text(tr('Pemasukan', 'Income')),
+                    icon: const Icon(Icons.arrow_downward_rounded),
                   ),
                 ],
                 selected: {_type},
@@ -867,32 +874,51 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               const SizedBox(height: 14),
               TextFormField(
                 controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Nama tagihan / rutin',
-                  hintText: 'Misal: Listrik PLN, Kos, Gaji',
+                decoration: InputDecoration(
+                  labelText: tr('Nama tagihan / rutin', 'Bill / rule name'),
+                  hintText: tr(
+                    'Misal: Listrik PLN, Kos, Gaji',
+                    'e.g. Rent, Netflix, Salary',
+                  ),
                 ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? tr('Wajib diisi', 'Required')
+                    : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _amountController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Nominal (Rp)',
-                  hintText: '500000',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: tr(
+                    'Nominal (${CurrencyService.instance.code})',
+                    'Amount (${CurrencyService.instance.code})',
+                  ),
+                  hintText:
+                      CurrencyService.instance.spec.value.decimalDigits > 0
+                      ? '25.00'
+                      : '500000',
                 ),
                 validator: (v) {
                   final clean = (v ?? '').replaceAll(RegExp(r'[^0-9.]'), '');
                   final n = double.tryParse(clean) ?? 0;
-                  return n <= 0 ? 'Masukkan nominal lebih dari 0' : null;
+                  return n <= 0
+                      ? tr(
+                          'Masukkan nominal lebih dari 0',
+                          'Enter an amount > 0',
+                        )
+                      : null;
                 },
               ),
               const SizedBox(height: 12),
               if (cats.isNotEmpty)
                 DropdownButtonFormField<String>(
                   initialValue: _category,
-                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  decoration: InputDecoration(
+                    labelText: tr('Kategori', 'Category'),
+                  ),
                   items: cats
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
@@ -901,11 +927,15 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 initialValue: _accountId,
-                decoration: const InputDecoration(labelText: 'Akun (opsional)'),
+                decoration: InputDecoration(
+                  labelText: tr('Akun (opsional)', 'Account (optional)'),
+                ),
                 items: [
-                  const DropdownMenuItem<String?>(
+                  DropdownMenuItem<String?>(
                     value: null,
-                    child: Text('Tanpa akun spesifik'),
+                    child: Text(
+                      tr('Tanpa akun spesifik', 'No specific account'),
+                    ),
                   ),
                   ...widget.snapshot.accounts.map(
                     (a) => DropdownMenuItem<String?>(
@@ -919,11 +949,22 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _frequency,
-                decoration: const InputDecoration(labelText: 'Frekuensi'),
-                items: const [
-                  DropdownMenuItem(value: 'weekly', child: Text('Mingguan')),
-                  DropdownMenuItem(value: 'monthly', child: Text('Bulanan')),
-                  DropdownMenuItem(value: 'yearly', child: Text('Tahunan')),
+                decoration: InputDecoration(
+                  labelText: tr('Frekuensi', 'Frequency'),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'weekly',
+                    child: Text(tr('Mingguan', 'Weekly')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'monthly',
+                    child: Text(tr('Bulanan', 'Monthly')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'yearly',
+                    child: Text(tr('Tahunan', 'Yearly')),
+                  ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _frequency = v);
@@ -932,16 +973,24 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               const SizedBox(height: 8),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Jatuh tempo berikutnya'),
+                title: Text(tr('Jatuh tempo berikutnya', 'Next due date')),
                 subtitle: Text(_formatDate(_nextDueDate)),
                 trailing: const Icon(Icons.calendar_today_rounded),
                 onTap: _pickDate,
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Catat otomatis saat jatuh tempo'),
-                subtitle: const Text(
-                  'Buat transaksi otomatis saat aplikasi dibuka pada hari H',
+                title: Text(
+                  tr(
+                    'Catat otomatis saat jatuh tempo',
+                    'Auto-record on due date',
+                  ),
+                ),
+                subtitle: Text(
+                  tr(
+                    'Buat transaksi otomatis saat aplikasi dibuka pada hari H',
+                    'Create transaction automatically when opening the app on due date',
+                  ),
                 ),
                 value: _autoCreate,
                 onChanged: (v) => setState(() => _autoCreate = v),
@@ -949,7 +998,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               if (widget.existing != null)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Jadwal aktif'),
+                  title: Text(tr('Jadwal aktif', 'Active schedule')),
                   value: _isActive,
                   onChanged: (v) => setState(() => _isActive = v),
                 ),
@@ -960,7 +1009,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                     TextButton.icon(
                       onPressed: _saving ? null : _confirmDelete,
                       icon: const Icon(Icons.delete_outline_rounded),
-                      label: const Text('Hapus'),
+                      label: Text(tr('Hapus', 'Delete')),
                     ),
                     const Spacer(),
                   ],
@@ -968,7 +1017,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                     flex: widget.onDelete != null ? 0 : 1,
                     child: FilledButton(
                       onPressed: _saving ? null : _submit,
-                      child: const Text('Simpan'),
+                      child: Text(tr('Simpan', 'Save')),
                     ),
                   ),
                 ],

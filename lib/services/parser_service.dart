@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
@@ -268,6 +269,13 @@ class ParserService {
         'pemasukan',
         'income',
         'uang masuk',
+        'salary',
+        'paycheck',
+        'freelance',
+        'received',
+        'earned',
+        'allowance',
+        'reimbursement',
       ];
       final expenseKeywords = [
         'beli',
@@ -286,6 +294,20 @@ class ParserService {
         'langganan',
         'keluar uang',
         'pengeluaran',
+        'bought',
+        'buy',
+        'paid',
+        'pay',
+        'spent',
+        'spend',
+        'lunch',
+        'dinner',
+        'breakfast',
+        'coffee',
+        'uber',
+        'groceries',
+        'rent',
+        'subscription',
       ];
       final savingKeywords = [
         'tabungan',
@@ -295,6 +317,9 @@ class ParserService {
         'simpan',
         'setor',
         'menabung',
+        'save',
+        'saving',
+        'emergency fund',
       ];
       final investmentKeywords = [
         'investasi',
@@ -302,12 +327,59 @@ class ParserService {
         'saham',
         'obligasi',
         'deposito',
+        'invest',
+        'stocks',
+        'etf',
+        'crypto',
+        'bonds',
       ];
 
-      bool likelyIncome = incomeKeywords.any((k) => lower.contains(k));
-      bool likelyExpense = expenseKeywords.any((k) => lower.contains(k));
-      bool likelySaving = savingKeywords.any((k) => lower.contains(k));
-      bool likelyInvestment = investmentKeywords.any((k) => lower.contains(k));
+      // Indonesian words take prefixes ("diterima", "mendapatkan", "pembayaran"),
+      // so they match anywhere in the text. The English words are short and sit
+      // inside other words ("pay" in "payung", "rent" in "parent"), so they
+      // must match as whole words.
+      const englishKeywords = {
+        'salary',
+        'paycheck',
+        'freelance',
+        'received',
+        'earned',
+        'allowance',
+        'reimbursement',
+        'bought',
+        'buy',
+        'paid',
+        'pay',
+        'spent',
+        'spend',
+        'lunch',
+        'dinner',
+        'breakfast',
+        'coffee',
+        'uber',
+        'groceries',
+        'rent',
+        'subscription',
+        'save',
+        'saving',
+        'emergency fund',
+        'invest',
+        'stocks',
+        'etf',
+        'crypto',
+        'bonds',
+      };
+      bool matchesKeywordList(List<String> keys) => keys.any((k) {
+        if (englishKeywords.contains(k)) {
+          return RegExp(r'\b' + RegExp.escape(k) + r'\b').hasMatch(lower);
+        }
+        return lower.contains(k);
+      });
+
+      bool likelyIncome = matchesKeywordList(incomeKeywords);
+      bool likelyExpense = matchesKeywordList(expenseKeywords);
+      bool likelySaving = matchesKeywordList(savingKeywords);
+      bool likelyInvestment = matchesKeywordList(investmentKeywords);
 
       // Account detection variables
       String? accountName;
@@ -712,14 +784,14 @@ class ParserService {
 
         // Enhanced account/source detection with better patterns
         final accountPatterns = [
-          // Direct patterns: "dari [account]", "pakai [account]", "lewat [account]"
+          // Direct patterns: "dari [account]", "pakai [account]", "via [account]"
           RegExp(
-            r'(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            r'(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk|from|using|with|on|paid\s+with)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
-          // Account type patterns: "rekening [account]", "kartu [account]", "dompet [account]"
+          // Account type patterns: "rekening [account]", "card [account]", "wallet [account]"
           RegExp(
-            r'(?:rekening|kartu|dompet|e-wallet|ewallet)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            r'(?:rekening|kartu|dompet|e-wallet|ewallet|card|wallet|account)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
           // Bank patterns: "bank [bank_name]", "[bank_name] bank"
@@ -727,9 +799,9 @@ class ParserService {
             r'(?:bank\s+([a-zA-Z0-9\s\.\-\(\)]+?)|([a-zA-Z0-9\s\.\-\(\)]+?)\s+bank)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
-          // Digital wallet patterns: "gopay", "ovo", "dana", "shopeepay", "linkaja"
+          // Digital wallet & global bank patterns
           RegExp(
-            r'\b(gopay|ovo|dana|shopeepay|shopee\s*pay|linkaja|sakuku|jenius|bca|mandiri|bni|bri|cimb|danamon|permata|panin|uob|ocbc|dbs|hsbc|citibank|standard\s*chartered|maybank)\b',
+            r'\b(gopay|ovo|dana|shopeepay|shopee\s*pay|linkaja|sakuku|jenius|bca|mandiri|bni|bri|cimb|danamon|permata|panin|uob|ocbc|dbs|hsbc|citibank|standard\s*chartered|maybank|chase|amex|visa|mastercard|paypal|venmo|wise|revolut|apple\s*pay|google\s*pay|cash)\b',
             caseSensitive: false,
           ),
         ];
@@ -923,6 +995,9 @@ class ParserService {
           isIncome = likelyIncome && !likelyExpense;
         }
 
+        final detectedCurrency =
+            parseCurrencyCode(text) ?? CurrencyService.instance.code;
+
         // split bill: "patungan 3 orang" + "per orang"/"masing-masing" -> divide amount
         final splitCountMatch = RegExp(
           r'(?:patungan|split)\s*(\d{1,2})\s*(?:orang|org|pax)',
@@ -933,7 +1008,7 @@ class ParserService {
           if (n > 1) {
             return ParsedTransaction(
               amount: amount / n,
-              currency: 'IDR',
+              currency: detectedCurrency,
               category: category,
               description: text,
               isIncome: isIncome,
@@ -950,7 +1025,7 @@ class ParserService {
 
         return ParsedTransaction(
           amount: amount,
-          currency: 'IDR',
+          currency: detectedCurrency,
           category: category,
           description: text,
           isIncome: isIncome,

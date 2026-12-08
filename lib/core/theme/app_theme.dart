@@ -1,14 +1,16 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/design_system.dart';
+import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 
 /// Material Design 3 Theme Configuration
 /// Professional finance app theme with accessibility considerations
 class AppTheme {
   // Seed colors for color scheme generation
-  static const Color _primarySeedColor = Color(0xFF2E7D32); // Growth Green
-  static const Color _secondarySeedColor = Color(0xFF0061A8); // Trust Blue
+  static const Color _primarySeedColor = CoinVloBrand.seed; // emerald-teal
+  static const Color _secondarySeedColor = CoinVloBrand.ocean;
+  static const Color _tertiarySeedColor = CoinVloBrand.gold;
 
   /// Light Theme
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
@@ -23,6 +25,7 @@ class AppTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _primarySeedColor,
       secondary: _secondarySeedColor,
+      tertiary: _tertiarySeedColor,
       brightness: brightness,
       dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
     );

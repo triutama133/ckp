@@ -2,6 +2,8 @@ import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
@@ -92,6 +94,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
     if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _pickLanguage() async {
+    final selected = await showModalBottomSheet<AppLanguage>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            for (final lang in AppLanguage.values)
+              ListTile(
+                leading: Icon(
+                  LocaleService.instance.choice.value == lang
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text(appLanguageLabel(lang)),
+                onTap: () => Navigator.of(ctx).pop(lang),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) {
+      await LocaleService.instance.set(selected);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _pickCurrency() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const SizedBox(height: 8),
+            for (final s in CurrencySpec.supported)
+              ListTile(
+                leading: Icon(
+                  CurrencyService.instance.code == s.code
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text('${s.code} (${s.symbol.trim()})'),
+                subtitle: Text(s.name),
+                onTap: () => Navigator.of(ctx).pop(s.code),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) {
+      await CurrencyService.instance.setCurrency(selected);
+      if (mounted) setState(() {});
+    }
   }
 
   // Same code flow as "Lupa password", with the email already filled in.
@@ -475,162 +536,244 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Pengaturan')),
+      appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          section('Profil', [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _nameCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama lengkap',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _saveProfile,
-                      child: Text(
-                        _saving ? 'Menyimpan...' : 'Simpan perubahan',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              section(tr('Profil', 'Profile'), [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: tr('Nama lengkap', 'Full name'),
+                          prefixIcon: const Icon(Icons.person_outline),
+                        ),
                       ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: _saving ? null : _saveProfile,
+                          child: Text(
+                            _saving
+                                ? tr('Menyimpan...', 'Saving...')
+                                : tr('Simpan perubahan', 'Save changes'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+              section(tr('Tampilan & Bahasa', 'Display & Language'), [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: ValueListenableBuilder<ThemeMode>(
+                    valueListenable: ThemeService.instance.mode,
+                    builder: (context, mode, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('Tema', 'Theme'),
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          mode == ThemeMode.system
+                              ? tr(
+                                  'Mengikuti pengaturan HP kamu',
+                                  'Follows your device theme',
+                                )
+                              : '${tr('Selalu', 'Always')} ${themeModeLabel(mode).toLowerCase()}',
+                          style: TextStyle(color: cs.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<ThemeMode>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(
+                                value: ThemeMode.system,
+                                icon: const Icon(Icons.brightness_auto_rounded),
+                                label: Text(tr('Otomatis', 'Auto')),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.light,
+                                icon: const Icon(Icons.light_mode_rounded),
+                                label: Text(tr('Terang', 'Light')),
+                              ),
+                              ButtonSegment(
+                                value: ThemeMode.dark,
+                                icon: const Icon(Icons.dark_mode_rounded),
+                                label: Text(tr('Gelap', 'Dark')),
+                              ),
+                            ],
+                            selected: {mode},
+                            onSelectionChanged: (s) =>
+                                ThemeService.instance.set(s.first),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ]),
-          section('Tampilan', [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: ValueListenableBuilder<ThemeMode>(
-                valueListenable: ThemeService.instance.mode,
-                builder: (context, mode, _) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Tema', style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 4),
-                    Text(
-                      mode == ThemeMode.system
-                          ? 'Mengikuti pengaturan HP kamu'
-                          : 'Selalu ${themeModeLabel(mode).toLowerCase()}',
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<ThemeMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: ThemeMode.system,
-                            icon: Icon(Icons.brightness_auto_rounded),
-                            label: Text('Otomatis'),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      LocaleService.instance.choice,
+                      CurrencyService.instance.spec,
+                    ]),
+                    builder: (context, _) {
+                      final lang = LocaleService.instance.choice.value;
+                      final curr = CurrencyService.instance.spec.value;
+                      final langText = lang == AppLanguage.system
+                          ? tr('Bahasa: Auto', 'Lang: Auto')
+                          : appLanguageLabel(lang);
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: FilterPill(
+                              icon: Icons.translate_rounded,
+                              label: langText,
+                              onTap: _pickLanguage,
+                            ),
                           ),
-                          ButtonSegment(
-                            value: ThemeMode.light,
-                            icon: Icon(Icons.light_mode_rounded),
-                            label: Text('Terang'),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.dark,
-                            icon: Icon(Icons.dark_mode_rounded),
-                            label: Text('Gelap'),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilterPill(
+                              icon: Icons.payments_outlined,
+                              label: '${curr.code} (${curr.symbol.trim()})',
+                              onTap: _pickCurrency,
+                            ),
                           ),
                         ],
-                        selected: {mode},
-                        onSelectionChanged: (s) =>
-                            ThemeService.instance.set(s.first),
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ),
-          ]),
-          section('Preferensi', [
-            SwitchListTile(
-              secondary: IconBadge(Icons.mic_none, color: f.saving, size: 40),
-              title: const Text('Auto-save voice'),
-              subtitle: const Text(
-                'Simpan otomatis jika tidak ada konfirmasi 5 detik',
-              ),
-              value: _voiceAutoSave,
-              onChanged: _toggleVoiceAutoSave,
-            ),
-          ]),
-          section('Bantuan & tutorial', [
-            actionTile(
-              icon: Icons.help_outline,
-              color: f.saving,
-              title: 'Panduan aplikasi',
-              subtitle: 'Lihat panduan lengkap fitur aplikasi',
-              onTap: () => _showAppGuide(context),
-            ),
-            actionTile(
-              icon: Icons.play_circle_outline,
-              color: f.income,
-              title: 'Mulai tutorial interaktif',
-              subtitle: 'Jalankan tur panduan fitur dari beranda',
-              onTap: _startInteractiveTutorialNow,
-            ),
-            actionTile(
-              icon: Icons.refresh,
-              color: f.gold,
-              title: 'Reset tutorial',
-              subtitle: 'Tampilkan kembali tutorial untuk pengguna baru',
-              onTap: _resetTutorials,
-            ),
-          ]),
-          section('Cadangan data', [
-            actionTile(
-              icon: Icons.ios_share,
-              color: f.income,
-              title: 'Simpan cadangan (JSON)',
-              subtitle: 'Ekspor seluruh datamu ke file untuk disimpan',
-              onTap: _exportBackup,
-            ),
-            actionTile(
-              icon: Icons.restore_page_outlined,
-              color: f.saving,
-              title: _restoring
-                  ? 'Memulihkan cadangan...'
-                  : 'Pulihkan dari cadangan',
-              subtitle: 'Impor file cadangan JSON ke perangkat ini',
-              onTap: _restoring ? () {} : _restoreBackup,
-            ),
-          ]),
-          section('Keamanan', [
-            actionTile(
-              icon: Icons.lock_reset,
-              color: f.investment,
-              title: 'Reset password',
-              subtitle: 'Kami kirim kode verifikasi ke emailmu',
-              onTap: _resetPassword,
-            ),
-            actionTile(
-              icon: Icons.delete_forever_outlined,
-              color: cs.error,
-              title: _deleting ? 'Menghapus akun...' : 'Hapus akun',
-              subtitle: 'Hapus akun dan seluruh datamu secara permanen',
-              onTap: _deleting ? () {} : _confirmAndDeleteAccount,
-            ),
-          ]),
+              ]),
+              section(tr('Preferensi', 'Preferences'), [
+                SwitchListTile(
+                  secondary: IconBadge(
+                    Icons.mic_none,
+                    color: f.saving,
+                    size: 40,
+                  ),
+                  title: Text(tr('Auto-save voice', 'Auto-save voice')),
+                  subtitle: Text(
+                    tr(
+                      'Simpan otomatis jika tidak ada konfirmasi 5 detik',
+                      'Save automatically after 5 seconds without confirmation',
+                    ),
+                  ),
+                  value: _voiceAutoSave,
+                  onChanged: _toggleVoiceAutoSave,
+                ),
+              ]),
+              section(tr('Bantuan & tutorial', 'Help & tutorial'), [
+                actionTile(
+                  icon: Icons.help_outline,
+                  color: f.saving,
+                  title: tr('Panduan aplikasi', 'App guide'),
+                  subtitle: tr(
+                    'Lihat panduan lengkap fitur aplikasi',
+                    'Read the complete feature walkthrough',
+                  ),
+                  onTap: () => _showAppGuide(context),
+                ),
+                actionTile(
+                  icon: Icons.play_circle_outline,
+                  color: f.income,
+                  title: tr(
+                    'Mulai tutorial interaktif',
+                    'Start interactive tour',
+                  ),
+                  subtitle: tr(
+                    'Jalankan tur panduan fitur dari beranda',
+                    'Launch the guided tour from the home screen',
+                  ),
+                  onTap: _startInteractiveTutorialNow,
+                ),
+                actionTile(
+                  icon: Icons.refresh,
+                  color: f.gold,
+                  title: tr('Reset tutorial', 'Reset tutorials'),
+                  subtitle: tr(
+                    'Tampilkan kembali tutorial untuk pengguna baru',
+                    'Show first-time tutorials again',
+                  ),
+                  onTap: _resetTutorials,
+                ),
+              ]),
+              section(tr('Cadangan data', 'Data backup'), [
+                actionTile(
+                  icon: Icons.ios_share,
+                  color: f.income,
+                  title: tr('Simpan cadangan (JSON)', 'Export backup (JSON)'),
+                  subtitle: tr(
+                    'Ekspor seluruh datamu ke file untuk disimpan',
+                    'Export all your data to a backup file',
+                  ),
+                  onTap: _exportBackup,
+                ),
+                actionTile(
+                  icon: Icons.restore_page_outlined,
+                  color: f.saving,
+                  title: _restoring
+                      ? tr('Memulihkan cadangan...', 'Restoring backup...')
+                      : tr('Pulihkan dari cadangan', 'Restore from backup'),
+                  subtitle: tr(
+                    'Impor file cadangan JSON ke perangkat ini',
+                    'Import a JSON backup file onto this device',
+                  ),
+                  onTap: _restoring ? () {} : _restoreBackup,
+                ),
+              ]),
+              section(tr('Keamanan', 'Security'), [
+                actionTile(
+                  icon: Icons.lock_reset,
+                  color: f.investment,
+                  title: tr('Reset password', 'Reset password'),
+                  subtitle: tr(
+                    'Kami kirim kode verifikasi ke emailmu',
+                    'We will send a verification code to your email',
+                  ),
+                  onTap: _resetPassword,
+                ),
+                actionTile(
+                  icon: Icons.delete_forever_outlined,
+                  color: cs.error,
+                  title: _deleting
+                      ? tr('Menghapus akun...', 'Deleting account...')
+                      : tr('Hapus akun', 'Delete account'),
+                  subtitle: tr(
+                    'Hapus akun dan seluruh datamu secara permanen',
+                    'Permanently delete your account and all data',
+                  ),
+                  onTap: _deleting ? () {} : _confirmAndDeleteAccount,
+                ),
+              ]),
+            ],
+          ),
         ],
       ),
     );

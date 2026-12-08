@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +33,7 @@ ThemeMode themeModeFromName(String? name) {
 }
 
 String themeModeLabel(ThemeMode m) => switch (m) {
-  ThemeMode.system => 'Otomatis',
-  ThemeMode.light => 'Terang',
-  ThemeMode.dark => 'Gelap',
+  ThemeMode.system => tr('Otomatis', 'Auto'),
+  ThemeMode.light => tr('Terang', 'Light'),
+  ThemeMode.dark => tr('Gelap', 'Dark'),
 };
