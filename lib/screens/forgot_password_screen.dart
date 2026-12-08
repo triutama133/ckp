@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/password_reset_api.dart';
 
 /// Reset a forgotten password with a one-time code sent by email.
@@ -38,6 +39,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   _Step _step = _Step.email;
   bool _busy = false;
   bool _obscure = true;
+  bool _obscureConfirm = true;
   bool _finished = false;
   int _resendIn = 0;
   Timer? _timer;
@@ -61,7 +63,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message),
+          content: Text(
+            message,
+            style: error ? TextStyle(color: cs.onErrorContainer) : null,
+          ),
           backgroundColor: error ? cs.errorContainer : null,
         ),
       );
@@ -79,8 +84,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _sendCode({bool resend = false}) async {
     final email = _email.text.trim();
-    if (!email.contains('@') || !email.contains('.')) {
-      _toast('Masukkan email yang valid', error: true);
+    if (!isValidEmail(email)) {
+      _toast(
+        tr('Masukkan email yang valid', 'Enter a valid email address'),
+        error: true,
+      );
       return;
     }
     setState(() => _busy = true);
@@ -90,7 +98,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _startCooldown();
       _code.clear();
       setState(() => _step = _Step.code);
-      if (resend) _toast('Kode baru dikirim');
+      if (resend) _toast(tr('Kode baru dikirim', 'New code sent'));
     } catch (e) {
       _toast(friendlyAuthError(e), error: true);
     } finally {
@@ -117,11 +125,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Future<void> _savePassword() async {
     final pw = _password.text;
     if (pw.length < 6) {
-      _toast('Password minimal 6 karakter', error: true);
+      _toast(
+        tr(
+          'Password minimal 6 karakter',
+          'Password must be at least 6 characters',
+        ),
+        error: true,
+      );
       return;
     }
     if (pw != _confirm.text) {
-      _toast('Konfirmasi password tidak sama', error: true);
+      _toast(
+        tr(
+          'Konfirmasi password tidak sama',
+          'Password confirmation does not match',
+        ),
+        error: true,
+      );
       return;
     }
     setState(() => _busy = true);
@@ -129,11 +149,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       final mustLogin = await _api.setNewPassword(pw);
       _finished = true;
       if (!mounted) return;
-      _toast('Password berhasil diubah.');
+      _toast(tr('Password berhasil diubah.', 'Password updated.'));
       if (mustLogin) {
         context.go('/login');
       } else if (context.canPop()) {
         context.pop();
+      } else {
+        context.go('/home');
       }
     } catch (e) {
       _toast(friendlyAuthError(e), error: true);
@@ -160,25 +182,34 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final (IconData icon, String title, String subtitle) = switch (_step) {
       _Step.email => (
         Icons.lock_reset_rounded,
-        'Lupa password?',
-        'Masukkan email akunmu. Kami kirim kode 6 digit ke email itu.',
+        tr('Lupa password?', 'Forgot password?'),
+        tr(
+          'Masukkan email akunmu. Kami kirim kode 6 digit ke email itu.',
+          'Enter your account email. We will send a 6-digit verification code.',
+        ),
       ),
       _Step.code => (
         Icons.mark_email_read_outlined,
-        'Masukkan kode',
-        'Kode 6 digit dikirim ke ${_email.text.trim()}. Cek juga folder spam.',
+        tr('Masukkan kode', 'Enter code'),
+        tr(
+          'Kode 6 digit dikirim ke ${_email.text.trim()}. Cek juga folder spam.',
+          'A 6-digit code was sent to ${_email.text.trim()}. Check spam too.',
+        ),
       ),
       _Step.password => (
         Icons.password_rounded,
-        'Buat password baru',
-        'Kode benar. Pilih password baru untuk akunmu.',
+        tr('Buat password baru', 'Create new password'),
+        tr(
+          'Kode benar. Pilih password baru untuk akunmu.',
+          'Code verified. Choose a new password for your account.',
+        ),
       ),
     };
 
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: _busy ? null : _back),
-        title: const Text('Lupa password'),
+        title: Text(tr('Lupa password', 'Forgot password')),
       ),
       body: SafeArea(
         child: Center(
@@ -239,21 +270,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       children: [
         TextField(
           controller: _email,
+          enabled: !_busy,
           keyboardType: TextInputType.emailAddress,
           autofillHints: const [AutofillHints.email],
           autocorrect: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _busy ? null : _sendCode(),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Email',
-            hintText: 'nama@email.com',
-            prefixIcon: Icon(Icons.email_outlined),
+            hintText: tr('nama@email.com', 'name@email.com'),
+            prefixIcon: const Icon(Icons.email_outlined),
           ),
         ),
         const SizedBox(height: 20),
         FilledButton(
           onPressed: _busy ? null : _sendCode,
-          child: _busyChild('Kirim kode'),
+          child: _busyChild(tr('Kirim kode', 'Send code')),
         ),
       ],
     );
@@ -289,7 +321,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 20),
         FilledButton(
           onPressed: _busy || _code.text.length != _codeLength ? null : _verify,
-          child: _busyChild('Verifikasi'),
+          child: _busyChild(tr('Verifikasi', 'Verify')),
         ),
         const SizedBox(height: 8),
         TextButton(
@@ -298,13 +330,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               : () => _sendCode(resend: true),
           child: Text(
             _resendIn > 0
-                ? 'Kirim ulang kode ($_resendIn dtk)'
-                : 'Kirim ulang kode',
+                ? tr(
+                    'Kirim ulang kode ($_resendIn dtk)',
+                    'Resend code (${_resendIn}s)',
+                  )
+                : tr('Kirim ulang kode', 'Resend code'),
           ),
         ),
         TextButton(
           onPressed: _busy ? null : () => setState(() => _step = _Step.email),
-          child: const Text('Ganti email'),
+          child: Text(tr('Ganti email', 'Change email')),
         ),
       ],
     );
@@ -316,16 +351,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       children: [
         TextField(
           controller: _password,
+          enabled: !_busy,
           obscureText: _obscure,
           autofocus: true,
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.next,
           decoration: InputDecoration(
-            labelText: 'Password baru',
-            helperText: 'Minimal 6 karakter',
+            labelText: tr('Password baru', 'New password'),
+            helperText: tr('Minimal 6 karakter', 'Minimum 6 characters'),
             prefixIcon: const Icon(Icons.lock_outline),
             suffixIcon: IconButton(
-              tooltip: _obscure ? 'Tampilkan' : 'Sembunyikan',
+              tooltip: _obscure
+                  ? tr('Tampilkan', 'Show')
+                  : tr('Sembunyikan', 'Hide'),
               icon: Icon(
                 _obscure
                     ? Icons.visibility_outlined
@@ -338,19 +376,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 12),
         TextField(
           controller: _confirm,
-          obscureText: _obscure,
+          enabled: !_busy,
+          obscureText: _obscureConfirm,
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _busy ? null : _savePassword(),
-          decoration: const InputDecoration(
-            labelText: 'Ulangi password baru',
-            prefixIcon: Icon(Icons.lock_outline),
+          decoration: InputDecoration(
+            labelText: tr('Ulangi password baru', 'Repeat new password'),
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              tooltip: _obscureConfirm
+                  ? tr('Tampilkan', 'Show')
+                  : tr('Sembunyikan', 'Hide'),
+              icon: Icon(
+                _obscureConfirm
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () =>
+                  setState(() => _obscureConfirm = !_obscureConfirm),
+            ),
           ),
         ),
         const SizedBox(height: 20),
         FilledButton(
           onPressed: _busy ? null : _savePassword,
-          child: _busyChild('Simpan password'),
+          child: _busyChild(tr('Simpan password', 'Save password')),
         ),
       ],
     );

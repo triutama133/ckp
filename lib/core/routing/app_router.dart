@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/screens/splash_screen.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/screens/login_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/register_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/forgot_password_screen.dart';
@@ -160,19 +161,19 @@ class AppRouter {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.red),
             const SizedBox(height: 16),
-            const Text(
-              'Halaman tidak ditemukan',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Text(
+              tr('Halaman tidak ditemukan', 'Page not found'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Text(
               'Path: ${state.uri.path}',
-              style: const TextStyle(color: Colors.grey),
+              style: TextStyle(color: Theme.of(context).colorScheme.outline),
             ),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: () => context.go('/'),
-              child: const Text('Kembali ke Home'),
+              child: Text(tr('Kembali ke Home', 'Back to Home')),
             ),
           ],
         ),
@@ -180,32 +181,43 @@ class AppRouter {
     ),
 
     // Redirect logic (optional - can be used for auth guards)
-    redirect: (context, state) {
-      final isLoggedIn = AuthService.instance.isLoggedIn;
-      final location = state.matchedLocation;
-      final isAuthRoute =
-          location == '/login' ||
-          location == '/register' ||
-          location == '/forgot-password';
-
-      // Keep splash accessible while app decides initial state.
-      if (location == '/') return null;
-
-      if (!isLoggedIn && !isAuthRoute) return '/login';
-      // An invite link opened the app: show the join screen once the person
-      // is logged in and lands on Home.
-      if (isLoggedIn && location == '/home') {
-        final invite = PendingInvite.take();
-        if (invite != null) {
-          return '/accept-invite?token=${Uri.encodeQueryComponent(invite)}';
-        }
-      }
-      // A logged-in user may open the reset flow from Settings.
-      if (isLoggedIn && isAuthRoute && location != '/forgot-password') {
-        return '/home';
-      }
-
-      return null;
-    },
+    redirect: (context, state) => resolveRedirect(
+      isLoggedIn: AuthService.instance.isLoggedIn,
+      isGuest: AuthService.instance.isGuest,
+      location: state.matchedLocation,
+    ),
   );
+
+  /// Pure redirect decision helper used by [router].
+  static String? resolveRedirect({
+    required bool isLoggedIn,
+    required bool isGuest,
+    required String location,
+    String? Function()? takePendingInvite,
+  }) {
+    final canEnterApp = isLoggedIn || isGuest;
+    final isAuthRoute =
+        location == '/login' ||
+        location == '/register' ||
+        location == '/forgot-password';
+
+    // Keep splash accessible while app decides initial state.
+    if (location == '/') return null;
+
+    if (!canEnterApp && !isAuthRoute) return '/login';
+    // An invite link opened the app: show the join screen once the person
+    // is logged in and lands on Home.
+    if (isLoggedIn && location == '/home') {
+      final invite = (takePendingInvite ?? PendingInvite.take)();
+      if (invite != null) {
+        return '/accept-invite?token=${Uri.encodeQueryComponent(invite)}';
+      }
+    }
+    // A logged-in user may open the reset flow from Settings.
+    if (isLoggedIn && isAuthRoute && location != '/forgot-password') {
+      return '/home';
+    }
+
+    return null;
+  }
 }

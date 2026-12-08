@@ -1,6 +1,10 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -33,10 +37,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     if (!_agreeToTerms) {
+      final cs = Theme.of(context).colorScheme;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Anda harus menyetujui syarat dan ketentuan'),
-          backgroundColor: Colors.orange,
+        SnackBar(
+          content: Text(
+            tr(
+              'Anda harus menyetujui syarat dan ketentuan',
+              'You must agree to the Terms & Conditions',
+            ),
+            style: TextStyle(color: cs.onErrorContainer),
+          ),
+          backgroundColor: cs.errorContainer,
         ),
       );
       return;
@@ -45,28 +56,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await AuthService.instance.signUpWithEmail(
+      final response = await AuthService.instance.signUpWithEmail(
         email: _emailController.text.trim(),
         password: _passwordController.text,
         fullName: _nameController.text.trim(),
       );
 
-      if (mounted) {
-        // Email verification disabled - langsung ke home
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Registrasi berhasil! Selamat datang!'),
-            backgroundColor: Colors.green,
+      if (!mounted) return;
+      final hasSession =
+          response.session != null || AuthService.instance.isLoggedIn;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            hasSession
+                ? tr(
+                    'Registrasi berhasil! Selamat datang!',
+                    'Registration successful! Welcome!',
+                  )
+                : tr(
+                    'Akun dibuat. Cek email Anda untuk verifikasi lalu login.',
+                    'Account created. Check your email to verify, then sign in.',
+                  ),
           ),
-        );
-        context.go('/home');
-      }
+          backgroundColor: context.finance.income,
+        ),
+      );
+      context.go(hasSession ? '/home' : '/login');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Registrasi gagal: ${_getErrorMessage(e.toString())}',
+              '${tr('Registrasi gagal', 'Sign-up failed')}: ${_getErrorMessage(e)}',
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
@@ -85,8 +106,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final response = await AuthService.instance.signInWithGoogle();
 
       if (response == null) {
-        // User cancelled
-        if (mounted) setState(() => _isLoading = false);
         return;
       }
 
@@ -98,28 +117,69 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Registrasi Google gagal: ${_getErrorMessage(e.toString())}',
+              '${tr('Registrasi Google gagal', 'Google sign-up failed')}: ${_getErrorMessage(e)}',
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
-        setState(() => _isLoading = false);
       }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  String _getErrorMessage(String error) {
-    if (error.contains('User already registered') ||
-        error.contains('already been registered')) {
-      return 'Email sudah terdaftar. Silakan login atau reset password';
-    } else if (error.contains('Password should be at least')) {
-      return 'Password minimal 6 karakter';
-    } else if (error.contains('network')) {
-      return 'Tidak ada koneksi internet';
-    } else if (error.contains('Invalid email')) {
-      return 'Format email tidak valid';
+  void _showTermsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Syarat & Ketentuan', 'Terms & Conditions')),
+        content: SingleChildScrollView(
+          child: Text(
+            tr(
+              'Dengan membuat akun CoinVlo, data grup bersama Anda disinkronkan secara aman ke cloud, sementara transaksi pribadi tersimpan lokal di perangkat kecuali Anda mencadangkannya.',
+              'By creating a CoinVlo account, your shared group data syncs securely to the cloud while personal entries remain local to your device unless backed up.',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('Tutup', 'Close')),
+          ),
+          FilledButton(
+            onPressed: () {
+              setState(() => _agreeToTerms = true);
+              Navigator.of(ctx).pop();
+            },
+            child: Text(tr('Setuju', 'Agree')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _getErrorMessage(Object error) {
+    final msg = error.toString();
+    if (msg.contains('User already registered') ||
+        msg.contains('already been registered')) {
+      return tr(
+        'Email sudah terdaftar. Silakan login atau reset password',
+        'Email already registered. Please sign in or reset password',
+      );
+    } else if (msg.contains('Password should be at least')) {
+      return tr(
+        'Password minimal 6 karakter',
+        'Password must be at least 6 characters',
+      );
+    } else if (isNetworkError(error)) {
+      return tr('Tidak ada koneksi internet', 'No internet connection');
+    } else if (msg.contains('Invalid email')) {
+      return tr('Format email tidak valid', 'Invalid email format');
     }
-    return 'Terjadi kesalahan. Coba lagi';
+    return tr(
+      'Terjadi kesalahan. Coba lagi',
+      'Something went wrong. Try again',
+    );
   }
 
   @override
@@ -130,7 +190,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
         ),
-        title: const Text('Daftar Akun'),
+        title: Text(tr('Daftar Akun', 'Create Account')),
         centerTitle: true,
       ),
       body: SafeArea(
@@ -155,18 +215,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   TextFormField(
                     controller: _nameController,
                     keyboardType: TextInputType.name,
+                    autofillHints: const [AutofillHints.name],
+                    textInputAction: TextInputAction.next,
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
-                      labelText: 'Nama Lengkap',
-                      hintText: 'Masukkan nama lengkap',
+                      labelText: tr('Nama Lengkap', 'Full Name'),
+                      hintText: tr(
+                        'Masukkan nama lengkap',
+                        'Enter your full name',
+                      ),
                       prefixIcon: const Icon(Icons.person_outlined),
                     ),
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Nama harus diisi';
+                      final trimmed = value?.trim() ?? '';
+                      if (trimmed.isEmpty) {
+                        return tr('Nama harus diisi', 'Name is required');
                       }
-                      if (value.length < 3) {
-                        return 'Nama minimal 3 karakter';
+                      if (trimmed.length < 3) {
+                        return tr(
+                          'Nama minimal 3 karakter',
+                          'Name must be at least 3 characters',
+                        );
                       }
                       return null;
                     },
@@ -178,17 +247,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   TextFormField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: 'Email',
-                      hintText: 'nama@email.com',
+                      hintText: tr('nama@email.com', 'name@email.com'),
                       prefixIcon: const Icon(Icons.email_outlined),
                     ),
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Email harus diisi';
+                      final trimmed = value?.trim() ?? '';
+                      if (trimmed.isEmpty) {
+                        return tr('Email harus diisi', 'Email is required');
                       }
-                      if (!value.contains('@') || !value.contains('.')) {
-                        return 'Email tidak valid';
+                      if (!isValidEmail(trimmed)) {
+                        return tr('Email tidak valid', 'Invalid email address');
                       }
                       return null;
                     },
@@ -200,9 +272,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: 'Password',
-                      hintText: 'Minimal 6 karakter',
+                      hintText: tr(
+                        'Minimal 6 karakter',
+                        'Minimum 6 characters',
+                      ),
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
@@ -217,10 +294,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
-                        return 'Password harus diisi';
+                        return tr(
+                          'Password harus diisi',
+                          'Password is required',
+                        );
                       }
                       if (value.length < 6) {
-                        return 'Password minimal 6 karakter';
+                        return tr(
+                          'Password minimal 6 karakter',
+                          'Password must be at least 6 characters',
+                        );
                       }
                       return null;
                     },
@@ -232,9 +315,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   TextFormField(
                     controller: _confirmPasswordController,
                     obscureText: _obscureConfirmPassword,
+                    autofillHints: const [AutofillHints.newPassword],
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) =>
+                        _isLoading ? null : _signUpWithEmail(),
                     decoration: InputDecoration(
-                      labelText: 'Konfirmasi Password',
-                      hintText: 'Masukkan password lagi',
+                      labelText: tr('Konfirmasi Password', 'Confirm Password'),
+                      hintText: tr(
+                        'Masukkan password lagi',
+                        'Re-enter your password',
+                      ),
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
@@ -252,10 +342,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
-                        return 'Konfirmasi password harus diisi';
+                        return tr(
+                          'Konfirmasi password harus diisi',
+                          'Please confirm your password',
+                        );
                       }
                       if (value != _passwordController.text) {
-                        return 'Password tidak cocok';
+                        return tr(
+                          'Password tidak cocok',
+                          'Passwords do not match',
+                        );
                       }
                       return null;
                     },
@@ -285,7 +381,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 },
                           child: Text.rich(
                             TextSpan(
-                              text: 'Saya setuju dengan ',
+                              text: tr(
+                                'Saya setuju dengan ',
+                                'I agree to the ',
+                              ),
                               style: TextStyle(
                                 color: Theme.of(
                                   context,
@@ -293,12 +392,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ),
                               children: [
                                 TextSpan(
-                                  text: 'Syarat & Ketentuan',
+                                  text: tr(
+                                    'Syarat & Ketentuan',
+                                    'Terms & Conditions',
+                                  ),
+                                  recognizer: TapGestureRecognizer()
+                                    ..onTap = _isLoading
+                                        ? null
+                                        : _showTermsDialog,
                                   style: TextStyle(
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.primary,
                                     fontWeight: FontWeight.bold,
+                                    decoration: TextDecoration.underline,
                                   ),
                                 ),
                               ],
@@ -332,9 +439,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ),
                             ),
                           )
-                        : const Text(
-                            'Daftar',
-                            style: TextStyle(
+                        : Text(
+                            tr('Daftar', 'Sign Up'),
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
@@ -391,19 +498,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Sudah punya akun? ',
+                        tr('Sudah punya akun? ', 'Already have an account? '),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                       GestureDetector(
-                        onTap: _isLoading
-                            ? null
-                            : () {
-                                Navigator.of(context).pop();
-                              },
+                        onTap: _isLoading ? null : () => context.pop(),
                         child: Text(
-                          'Login',
+                          tr('Login', 'Sign In'),
                           style: TextStyle(
                             color: Theme.of(context).colorScheme.primary,
                             fontWeight: FontWeight.bold,

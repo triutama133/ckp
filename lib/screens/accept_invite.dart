@@ -5,6 +5,8 @@ import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/invite_link.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 
 class AcceptInviteScreen extends StatefulWidget {
@@ -23,36 +25,69 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
   );
   bool _loading = false;
 
+  String _extractToken(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      final extracted = inviteTokenFrom(uri);
+      if (extracted != null) return extracted;
+    }
+    return trimmed;
+  }
+
   Future<void> _accept() async {
-    final token = _controller.text.trim();
+    final token = _extractToken(_controller.text);
     if (token.isEmpty) return;
+    final userId = AuthService.instance.userId;
+    if (userId.isEmpty || userId == 'local_user') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'Masuk ke akun terlebih dahulu untuk bergabung ke grup.',
+                'Please sign in to an account before joining a group.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     setState(() => _loading = true);
     try {
-      final userId = AuthService.instance.userId;
-      print('🔑 Accept invite with userId: $userId');
       final member = await GroupService.instance.acceptInvite(token, userId);
       if (member == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Token invalid atau kadaluarsa')),
+            SnackBar(
+              content: Text(
+                tr(
+                  'Token invalid atau kadaluarsa',
+                  'Invite code is invalid or expired',
+                ),
+              ),
+            ),
           );
         }
       } else {
-        print(
-          '✅ Invite accepted! groupId: ${member.groupId}, status: ${member.status}',
-        );
-        // Save accepted member to local DB
         await DBService.instance.insertGroupMember(member);
 
-        // Trigger full sync to pull group data (name, accounts, etc.)
         try {
           await SyncService.instance.syncAll();
         } catch (_) {}
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Invite diterima. Anda sekarang anggota grup.'),
+            SnackBar(
+              content: Text(
+                tr(
+                  'Invite diterima. Anda sekarang anggota grup.',
+                  'Invite accepted. You are now a group member.',
+                ),
+              ),
             ),
           );
           if (Navigator.of(context).canPop()) {
@@ -63,11 +98,14 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
         }
       }
     } catch (e) {
-      print('❌ Accept invite error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal menerima invite: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr('Gagal menerima invite: $e', 'Failed to accept invite: $e'),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -78,7 +116,7 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text?.trim();
     if (text != null && text.isNotEmpty) {
-      setState(() => _controller.text = text);
+      setState(() => _controller.text = _extractToken(text));
     }
   }
 
@@ -93,7 +131,7 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Gabung grup')),
+      appBar: AppBar(title: Text(tr('Gabung grup', 'Join group'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -103,7 +141,10 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
               const SizedBox(width: 14),
               Expanded(
                 child: Text(
-                  'Masukkan kode undangan yang kamu terima untuk bergabung ke grup keuangan.',
+                  tr(
+                    'Masukkan kode undangan yang kamu terima untuk bergabung ke grup keuangan.',
+                    'Enter the invite code or link you received to join a shared group.',
+                  ),
                   style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
@@ -117,11 +158,11 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _loading ? null : _accept(),
             decoration: InputDecoration(
-              labelText: 'Kode undangan',
+              labelText: tr('Kode undangan', 'Invite code'),
               prefixIcon: const Icon(Icons.vpn_key_outlined),
               suffixIcon: TextButton(
                 onPressed: _paste,
-                child: const Text('Tempel'),
+                child: Text(tr('Tempel', 'Paste')),
               ),
             ),
           ),
@@ -137,7 +178,7 @@ class _AcceptInviteScreenState extends State<AcceptInviteScreen> {
                       color: cs.onSurface.withValues(alpha: 0.5),
                     ),
                   )
-                : const Text('Gabung'),
+                : Text(tr('Gabung', 'Join')),
           ),
         ],
       ),

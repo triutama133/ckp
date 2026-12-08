@@ -29,6 +29,19 @@ class AuthService {
   /// Check if user is logged in
   bool get isLoggedIn => currentUser != null;
 
+  bool _isGuest = false;
+
+  /// True when the user explicitly chose local-only Guest Mode for this session.
+  bool get isGuest => _isGuest && !isLoggedIn;
+
+  void enterGuestMode() {
+    _isGuest = true;
+  }
+
+  void exitGuestMode() {
+    _isGuest = false;
+  }
+
   /// Get current user ID (fallback to 'local_user' if not logged in)
   String get userId => currentUser?.id ?? 'local_user';
 
@@ -58,6 +71,7 @@ class AuthService {
       );
 
       if (response.user != null) {
+        _isGuest = false;
         await _saveUserIdLocally(response.user!.id);
         // Create a row in the public.users table so sync/queries work
         await _ensureUserProfile(response.user!.id, email, fullName);
@@ -93,6 +107,7 @@ class AuthService {
       );
 
       if (response.user != null) {
+        _isGuest = false;
         final newUserId = response.user!.id;
 
         // CRITICAL: Clear local DB if switching to different user
@@ -164,6 +179,7 @@ class AuthService {
       );
 
       if (response.user != null) {
+        _isGuest = false;
         final newUserId = response.user!.id;
 
         // CRITICAL: Clear local DB if switching to different user
@@ -222,6 +238,7 @@ class AuthService {
   /// if that save fails the sign out stops, so nothing is cleared unsaved.
   /// Without it, personal entries are deleted for good.
   Future<void> signOut({bool keepPersonalData = false}) async {
+    _isGuest = false;
     try {
       final userId = _supabase.auth.currentUser?.id ?? await getLocalUserId();
       if (userId != null) {

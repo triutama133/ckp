@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -43,7 +44,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Login gagal: ${_getErrorMessage(e.toString())}'),
+            content: Text(
+              '${tr('Login gagal', 'Sign-in failed')}: ${_getErrorMessage(e)}',
+            ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -61,8 +64,6 @@ class _LoginScreenState extends State<LoginScreen> {
       final response = await AuthService.instance.signInWithGoogle();
 
       if (response == null) {
-        // User cancelled
-        if (mounted) setState(() => _isLoading = false);
         return;
       }
 
@@ -74,25 +75,33 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Login Google gagal: ${_getErrorMessage(e.toString())}',
+              '${tr('Login Google gagal', 'Google sign-in failed')}: ${_getErrorMessage(e)}',
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
-        setState(() => _isLoading = false);
       }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  String _getErrorMessage(String error) {
-    if (error.contains('Invalid login credentials')) {
-      return 'Email atau password salah';
-    } else if (error.contains('Email not confirmed')) {
-      return 'Email belum diverifikasi. Cek inbox Anda';
-    } else if (error.contains('network')) {
-      return 'Tidak ada koneksi internet';
+  String _getErrorMessage(Object error) {
+    final msg = error.toString();
+    if (msg.contains('Invalid login credentials')) {
+      return tr('Email atau password salah', 'Invalid email or password');
+    } else if (msg.contains('Email not confirmed')) {
+      return tr(
+        'Email belum diverifikasi. Cek inbox Anda',
+        'Email not confirmed. Please check your inbox',
+      );
+    } else if (isNetworkError(error)) {
+      return tr('Tidak ada koneksi internet', 'No internet connection');
     }
-    return 'Terjadi kesalahan. Coba lagi';
+    return tr(
+      'Terjadi kesalahan. Coba lagi',
+      'Something went wrong. Try again',
+    );
   }
 
   @override
@@ -138,17 +147,20 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: 'Email',
                       hintText: tr('nama@email.com', 'name@email.com'),
                       prefixIcon: const Icon(Icons.email_outlined),
                     ),
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Email harus diisi';
+                      final trimmed = value?.trim() ?? '';
+                      if (trimmed.isEmpty) {
+                        return tr('Email harus diisi', 'Email is required');
                       }
-                      if (!value.contains('@')) {
-                        return 'Email tidak valid';
+                      if (!isValidEmail(trimmed)) {
+                        return tr('Email tidak valid', 'Invalid email address');
                       }
                       return null;
                     },
@@ -160,9 +172,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
+                    autofillHints: const [AutofillHints.password],
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) =>
+                        _isLoading ? null : _signInWithEmail(),
                     decoration: InputDecoration(
                       labelText: 'Password',
-                      hintText: 'Masukkan password',
+                      hintText: tr('Masukkan password', 'Enter your password'),
                       prefixIcon: const Icon(Icons.lock_outlined),
                       suffixIcon: IconButton(
                         icon: Icon(
@@ -177,10 +193,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
-                        return 'Password harus diisi';
+                        return tr(
+                          'Password harus diisi',
+                          'Password is required',
+                        );
                       }
                       if (value.length < 6) {
-                        return 'Password minimal 6 karakter';
+                        return tr(
+                          'Password minimal 6 karakter',
+                          'Password must be at least 6 characters',
+                        );
                       }
                       return null;
                     },
@@ -230,9 +252,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           )
-                        : const Text(
-                            'Login',
-                            style: TextStyle(
+                        : Text(
+                            tr('Login', 'Sign In'),
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
@@ -317,6 +339,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _isLoading
                         ? null
                         : () {
+                            AuthService.instance.enterGuestMode();
                             context.go('/home');
                           },
                     child: Text(
