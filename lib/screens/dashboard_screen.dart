@@ -1010,18 +1010,11 @@ class DashboardScreen extends HookWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // The things you do most, one tap away
-                      if (onOpenMenuItem != null) ...[
-                        QuickTiles(onOpen: onOpenMenuItem!),
-                        const SizedBox(height: 16),
-                      ],
                       // Whose money: Pribadi or a group (same choice as every tab)
                       SpaceSwitcher(label: tr('Lihat', 'Space')),
                       const SizedBox(height: 8),
-                      periodChips(),
-                      const SizedBox(height: 16),
 
-                      // 1. What you own now
+                      // 1. What you own now: the first thing to see
                       _buildAssetsCard(
                         context,
                         totalAssets,
@@ -1030,6 +1023,16 @@ class DashboardScreen extends HookWidget {
                         investedTotal,
                         totalGoldGrams,
                       ),
+                      const SizedBox(height: 12),
+
+                      // The things you do most, one tap away
+                      if (onOpenMenuItem != null) ...[
+                        QuickTiles(onOpen: onOpenMenuItem!),
+                        const SizedBox(height: 12),
+                      ],
+
+                      // Period for the sections below
+                      periodChips(),
                       const SizedBox(height: 16),
 
                       // Your accounts at a glance (colour = the account's colour)

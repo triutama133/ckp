@@ -4,6 +4,7 @@
 
 ### 📐 Compact Beranda tiles (1.0.26)
 - The icon tiles on Beranda and Menu are smaller and four across, so more of the page is visible without scrolling.
+- **Total aset** is now the first card on Beranda, under the Pribadi/group chooser; the tiles follow it.
 
 ### 🧠 Chat learns your habits (1.0.25)
 - **Personal memory, on the phone only.** Every saved entry, whether typed in Chat or entered by hand, teaches which words go with which category and which account. "pak joko" becomes Kebun, "makan siang" is paid from Tunai. After two similar entries Chat fills the category in for you; the account after three. Recent choices weigh more, so it follows when a habit changes. Nothing is uploaded.
