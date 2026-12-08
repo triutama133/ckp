@@ -503,7 +503,9 @@ class SyncService {
           AppLogger.info('  ✅ Upload complete');
         } catch (e) {
           var handled = false;
-          if (table == 'accounts' && e.toString().contains('opening_balance')) {
+          if (table == 'accounts' &&
+              (e.toString().contains('opening_balance') ||
+                  e.toString().contains('openingBalance'))) {
             await _supabase.from(table).upsert([
               for (final row in payload) {...row}..remove('opening_balance'),
             ]);
@@ -1168,6 +1170,7 @@ class SyncService {
       'purchasePrice': 'purchase_price',
       'imageUrl': 'image_url',
       'voiceUrl': 'voice_url',
+      'openingBalance': 'opening_balance',
     };
     return mapping[key] ?? key;
   }
@@ -1200,6 +1203,7 @@ class SyncService {
       'purchase_price': 'purchasePrice',
       'image_url': 'imageUrl',
       'voice_url': 'voiceUrl',
+      'opening_balance': 'openingBalance',
     };
     return mapping[key] ?? key;
   }

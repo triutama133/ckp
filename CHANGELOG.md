@@ -2,6 +2,9 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🔄 Sync fix (1.0.19)
+- Fixed: sync failed with "table accounts has no column named opening_balance". The cloud column for an account's starting balance was not mapped to the phone's `openingBalance`, in downloads, uploads and live updates.
+
 ### 🆔 New app ID (1.0.18)
 - The app is now `com.hanumapp.ckp` on Android and iOS (it was `com.example.*`). Phones treat it as a different app: install it next to the old one, move personal data with Pengaturan → Simpan cadangan (JSON) → Pulihkan dari cadangan, then remove the old app.
 - Firebase config files and `firebase_options.dart` point to the new app; the release key is unchanged.

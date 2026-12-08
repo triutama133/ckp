@@ -596,6 +596,7 @@ class RealtimeSyncService {
       'purchase_price': 'purchasePrice',
       'image_url': 'imageUrl',
       'voice_url': 'voiceUrl',
+      'opening_balance': 'openingBalance',
     };
     return mapping[key] ?? key;
   }
