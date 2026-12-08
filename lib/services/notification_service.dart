@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -242,6 +244,44 @@ class SmartNotificationService {
         );
       }
     }
+
+    // Insight 7b: Monthly category budget warnings
+    try {
+      final activeGroup = ActiveSpace.instance.groupId.value;
+      final budgets = await DBService.instance.getBudgets(groupId: activeGroup);
+      if (budgets.isNotEmpty) {
+        final scopedTxs = await DBService.instance.getTransactionsBetween(
+          startOfMonth,
+          endOfMonth,
+          groupId: activeGroup,
+        );
+        for (final p in computeBudgetProgress(budgets, scopedTxs)) {
+          if (p.status == BudgetStatus.exceeded) {
+            insights.add(
+              SmartInsight(
+                type: InsightType.warning,
+                title: 'Anggaran ${p.budget.category} Terlampaui',
+                message:
+                    'Sudah terpakai ${formatRupiah(p.spent)} dari batas ${formatRupiah(p.budget.limitAmount)} (${p.percentUsed}%).',
+                priority: InsightPriority.high,
+                source: 'Sumber: Anggaran kategori bulan ini',
+              ),
+            );
+          } else if (p.status == BudgetStatus.warning) {
+            insights.add(
+              SmartInsight(
+                type: InsightType.warning,
+                title: 'Anggaran ${p.budget.category} Hampir Habis',
+                message:
+                    'Terpakai ${p.percentUsed}% (${formatRupiah(p.spent)} dari ${formatRupiah(p.budget.limitAmount)}). Sisa ${formatRupiah(p.remaining)}.',
+                priority: InsightPriority.high,
+                source: 'Sumber: Anggaran kategori bulan ini',
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {}
 
     // Insight 8: Investment suggestion
     if (totalBalance > avgMonthlySalary * 3 && avgMonthlySalary > 0) {

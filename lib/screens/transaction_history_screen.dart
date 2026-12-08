@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:intl/intl.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -617,8 +618,77 @@ class TransactionHistoryScreen extends HookWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
+    Future<void> openExportSheet() async {
+      if (transactions.value.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak ada transaksi untuk diekspor pada filter ini'),
+          ),
+        );
+        return;
+      }
+      final format = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.table_chart_outlined),
+                title: const Text('Ekspor CSV (Excel / Sheets)'),
+                subtitle: Text(
+                  '${transactions.value.length} transaksi · $rangeText',
+                ),
+                onTap: () => Navigator.pop(sheetCtx, 'csv'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('Ekspor PDF (Laporan Cetak)'),
+                subtitle: const Text(
+                  'Ringkasan pemasukan, pengeluaran & daftar transaksi',
+                ),
+                onTap: () => Navigator.pop(sheetCtx, 'pdf'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+      if (format == null || !context.mounted) return;
+      try {
+        if (format == 'csv') {
+          await ReportExportService.instance.shareCsv(
+            context,
+            transactions.value,
+          );
+        } else {
+          await ReportExportService.instance.sharePdf(
+            context,
+            transactions.value,
+            periodLabel: rangeText,
+            spaceLabel: pocketLabel(),
+          );
+        }
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal mengekspor: $e')));
+      }
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat')),
+      appBar: AppBar(
+        title: const Text('Riwayat'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share),
+            tooltip: 'Ekspor CSV / PDF',
+            onPressed: openExportSheet,
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(

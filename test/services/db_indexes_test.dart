@@ -18,6 +18,9 @@ void main() {
         'CREATE TABLE goals (id TEXT PRIMARY KEY, groupId TEXT, deletedAt INTEGER)',
       );
       await db.execute(
+        'CREATE TABLE budgets (id TEXT PRIMARY KEY, groupId TEXT, deletedAt INTEGER)',
+      );
+      await db.execute(
         'CREATE TABLE messages (id TEXT PRIMARY KEY, groupId TEXT, createdAt INTEGER)',
       );
 
@@ -38,6 +41,7 @@ void main() {
           'idx_transactions_sync',
           'idx_accounts_group',
           'idx_goals_group',
+          'idx_budgets_group',
           'idx_messages_group_created',
         }),
       );

@@ -2,6 +2,7 @@
 /// This allows importing all models with a single import statement
 
 export 'account.dart';
+export 'budget.dart';
 export 'category.dart';
 export 'goal.dart';
 export 'gold_holding.dart';
@@ -11,4 +12,5 @@ export 'group.dart';
 export 'group_invite.dart';
 export 'group_member.dart';
 export 'message.dart';
+export 'recurring_rule.dart';
 export 'transaction.dart';

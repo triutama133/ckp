@@ -378,7 +378,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          26, // v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          27, // v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -546,6 +546,24 @@ class DBService {
             scope TEXT DEFAULT 'personal',
             groupId TEXT,
             deletedAt INTEGER
+          )
+        ''');
+
+        // monthly category budgets
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS budgets (
+            id TEXT PRIMARY KEY,
+            category TEXT NOT NULL,
+            limitAmount REAL NOT NULL,
+            period TEXT DEFAULT 'monthly',
+            alertThreshold REAL DEFAULT 0.8,
+            scope TEXT DEFAULT 'personal',
+            groupId TEXT,
+            userId TEXT,
+            createdAt INTEGER,
+            updatedAt INTEGER,
+            deletedAt INTEGER,
+            version INTEGER DEFAULT 1
           )
         ''');
 
@@ -1093,6 +1111,31 @@ class DBService {
         if (oldVersion < 26) {
           await createIndexes(db);
         }
+        if (oldVersion < 27) {
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS budgets (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                limitAmount REAL NOT NULL,
+                period TEXT DEFAULT 'monthly',
+                alertThreshold REAL DEFAULT 0.8,
+                scope TEXT DEFAULT 'personal',
+                groupId TEXT,
+                userId TEXT,
+                createdAt INTEGER,
+                updatedAt INTEGER,
+                deletedAt INTEGER,
+                version INTEGER DEFAULT 1
+              )
+            ''');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_budgets_group ON budgets(groupId, deletedAt)',
+            );
+          } catch (_) {}
+        }
       },
       onOpen: (db) async {
         // ensure builtin categories exist (idempotent)
@@ -1127,6 +1170,7 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_transactions_sync ON transactions(updatedAt, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_accounts_group ON accounts(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_goals_group ON goals(groupId, deletedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_budgets_group ON budgets(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
     ];
     for (final sql in statements) {
@@ -3429,6 +3473,7 @@ class DBService {
       await txn.delete('accounts');
       await txn.delete('categories');
       await txn.delete('goals');
+      await txn.delete('budgets');
       await txn.delete('groups');
       await txn.delete('group_members');
       await txn.delete('group_invites');
@@ -3780,5 +3825,116 @@ class DBService {
       'activeGoalsCount': goalsData.length,
       'goldSummary': goldSummary,
     };
+  }
+
+  // ---- Monthly Category Budgets ----
+
+  Future<List<Budget>> getBudgets({String? groupId}) async {
+    final db = await database;
+    final whereClauses = <String>['deletedAt IS NULL'];
+    final args = <Object?>[];
+
+    if (groupId == 'all') {
+      // no group filter
+    } else if (groupId == null || groupId.isEmpty) {
+      whereClauses.add("(groupId IS NULL OR groupId = '')");
+    } else {
+      whereClauses.add('groupId = ?');
+      args.add(groupId);
+    }
+
+    final rows = await db.query(
+      'budgets',
+      where: whereClauses.join(' AND '),
+      whereArgs: args,
+      orderBy: 'category ASC',
+    );
+    return rows.map((r) => Budget.fromMap(r)).toList();
+  }
+
+  Future<Budget?> getBudgetForCategory(
+    String category, {
+    String? groupId,
+  }) async {
+    final normalized = category.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    final budgets = await getBudgets(groupId: groupId);
+    for (final b in budgets) {
+      if (b.category.trim().toLowerCase() == normalized) return b;
+    }
+    return null;
+  }
+
+  Future<void> upsertBudget(Budget budget) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final map = budget.toMap();
+    map['updatedAt'] = now;
+    map['version'] = budget.version;
+    map['userId'] = budget.userId ?? AuthService.instance.userId;
+
+    await _runWithSqliteBusyRetry(() async {
+      await db.insert(
+        'budgets',
+        map,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    unawaited(
+      _upsertRemoteGroupBudget(
+        budget,
+      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+    );
+  }
+
+  Future<void> deleteBudget(String id) async {
+    final db = await database;
+    final existing = await db.query(
+      'budgets',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.rawUpdate(
+      'UPDATE budgets SET deletedAt = ?, updatedAt = ?, version = COALESCE(version, 0) + 1 WHERE id = ?',
+      [now, now, id],
+    );
+    if (existing.isNotEmpty) {
+      final b = Budget.fromMap(existing.first);
+      unawaited(
+        _upsertRemoteGroupBudget(
+          b,
+          deletedAtMs: now,
+        ).timeout(const Duration(seconds: 3), onTimeout: () {}),
+      );
+    }
+  }
+
+  Future<void> _upsertRemoteGroupBudget(
+    Budget budget, {
+    int? deletedAtMs,
+  }) async {
+    final groupId = budget.groupId;
+    if (groupId == null || groupId.isEmpty) return;
+    try {
+      await _supabase.from('budgets').upsert({
+        'id': budget.id,
+        'category': budget.category,
+        'limit_amount': budget.limitAmount,
+        'period': budget.period,
+        'alert_threshold': budget.alertThreshold,
+        'scope': budget.scope,
+        'group_id': groupId,
+        'user_id': budget.userId ?? AuthService.instance.userId,
+        'created_at': budget.createdAt.toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'version': budget.version,
+        if (deletedAtMs != null)
+          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
+            deletedAtMs,
+          ).toUtc().toIso8601String(),
+      });
+    } catch (_) {}
   }
 }

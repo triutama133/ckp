@@ -171,6 +171,14 @@ class SyncService {
       groupIds,
       strategy,
     );
+    await _syncTable(
+      'budgets',
+      groupDataLastSync,
+      nowMs,
+      userId,
+      groupIds,
+      strategy,
+    );
 
     // Phase 4: Master data (categories depends on accounts, gold types independent)
     await _syncTable(
@@ -540,8 +548,17 @@ class SyncService {
             handled = true;
           }
           if (!handled) {
-            // Handle RLS errors gracefully (don't crash app)
-            if (e.toString().contains('violates row-level security policy')) {
+            if (table == 'budgets' &&
+                (e.toString().contains('42P01') ||
+                    e.toString().contains('PGRST205') ||
+                    e.toString().contains('Could not find the table'))) {
+              AppLogger.info(
+                '  ⏭️  Cloud budgets table not migrated yet, skipping upload',
+              );
+              skipDownload = true;
+            } else if (e.toString().contains(
+              'violates row-level security policy',
+            )) {
               AppLogger.info(
                 '  ⚠️  RLS policy blocked upload for $table (${localRows.length} rows)',
               );
@@ -768,6 +785,7 @@ class SyncService {
       'accounts',
       'categories',
       'goals',
+      'budgets',
       'transactions',
       'gold_types',
       'gold_holdings',
@@ -794,6 +812,7 @@ class SyncService {
       'accounts',
       'categories',
       'goals',
+      'budgets',
       'transactions',
       'group_members',
       'groups',
@@ -809,6 +828,7 @@ class SyncService {
       'accounts',
       'categories',
       'goals',
+      'budgets',
       'transactions',
       'gold_types',
       'gold_holdings',

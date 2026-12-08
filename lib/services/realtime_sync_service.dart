@@ -53,6 +53,8 @@ class RealtimeSyncService {
     'accounts',
     'categories',
     'goals',
+    'budgets',
+    'recurring_rules',
     'messages',
     'gold_types',
     'gold_holdings',
@@ -547,7 +549,8 @@ class RealtimeSyncService {
         }
       } else if (localKey == 'isIncome' ||
           localKey == 'isSystem' ||
-          localKey == 'isActive') {
+          localKey == 'isActive' ||
+          localKey == 'autoCreate') {
         out[localKey] = (value == true) ? 1 : 0;
       } else {
         out[localKey] = value;
@@ -565,6 +568,7 @@ class RealtimeSyncService {
         key == 'usedAt' ||
         key == 'expiresAt' ||
         key == 'targetDate' ||
+        key == 'nextDueDate' ||
         key == 'date';
   }
 
@@ -597,6 +601,10 @@ class RealtimeSyncService {
       'image_url': 'imageUrl',
       'voice_url': 'voiceUrl',
       'opening_balance': 'openingBalance',
+      'limit_amount': 'limitAmount',
+      'alert_threshold': 'alertThreshold',
+      'next_due_date': 'nextDueDate',
+      'auto_create': 'autoCreate',
     };
     return mapping[key] ?? key;
   }

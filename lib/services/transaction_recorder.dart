@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
+import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 
 /// How a saved transaction moves its account: money in adds, money out takes
 /// away. Transfers need no special case, because the out leg is an expense
@@ -44,6 +48,56 @@ class TransactionRecorder {
       } catch (_) {}
     }
 
+    unawaited(_checkBudgetAlert(tx));
     unawaited(AutoSyncService.instance.syncTransaction(tx).catchError((_) {}));
+  }
+
+  static Future<void> _checkBudgetAlert(TransactionModel tx) async {
+    try {
+      if (!countsAsExpense(
+        isIncome: tx.isIncome,
+        type: tx.type,
+        goalId: tx.goalId,
+      )) {
+        return;
+      }
+      final cat = tx.category?.trim();
+      if (cat == null || cat.isEmpty) return;
+
+      final budget = await DBService.instance.getBudgetForCategory(
+        cat,
+        groupId: tx.groupId,
+      );
+      if (budget == null) return;
+
+      final start = DateTime(tx.date.year, tx.date.month, 1);
+      final end = DateTime(tx.date.year, tx.date.month + 1, 0, 23, 59, 59);
+      final monthTxs = await DBService.instance.getTransactionsBetween(
+        start,
+        end,
+        groupId: tx.groupId,
+      );
+      final progress = computeBudgetProgress([budget], monthTxs).first;
+      final alert = checkBudgetThresholdCrossed(
+        budget: budget,
+        spentBefore: (progress.spent - tx.amount).clamp(0.0, double.infinity),
+        spentAfter: progress.spent,
+      );
+      if (alert == null) return;
+
+      final pct = (alert.ratio * 100).round();
+      final title = alert.level == BudgetAlertLevel.exceeded
+          ? 'Anggaran ${budget.category} terlampaui!'
+          : 'Anggaran ${budget.category} hampir habis ($pct%)';
+      final body = alert.level == BudgetAlertLevel.exceeded
+          ? 'Pengeluaran ${formatRupiah(alert.spent)} sudah melewati batas ${formatRupiah(budget.limitAmount)}.'
+          : 'Terpakai ${formatRupiah(alert.spent)} dari batas ${formatRupiah(budget.limitAmount)} bulan ini.';
+
+      await SmartNotificationService.instance.showNotification(
+        id: budget.id.hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+      );
+    } catch (_) {}
   }
 }

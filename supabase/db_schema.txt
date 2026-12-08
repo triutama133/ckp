@@ -106,6 +106,22 @@ CREATE TABLE public.goals (
   CONSTRAINT goals_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id),
   CONSTRAINT goals_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id)
 );
+CREATE TABLE public.budgets (
+  id text NOT NULL,
+  category text NOT NULL,
+  limit_amount numeric NOT NULL,
+  period text DEFAULT 'monthly'::text,
+  alert_threshold numeric DEFAULT 0.8,
+  scope text DEFAULT 'personal'::text,
+  group_id text,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  deleted_at timestamp with time zone,
+  version integer DEFAULT 1,
+  user_id text,
+  CONSTRAINT budgets_pkey PRIMARY KEY (id),
+  CONSTRAINT budgets_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id)
+);
 CREATE TABLE public.transactions (
   id text NOT NULL,
   message_id text,
