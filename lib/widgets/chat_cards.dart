@@ -711,6 +711,9 @@ class _SavedView extends StatelessWidget {
                   : 'Tanpa kategori',
             ),
             chip(Icons.calendar_today_outlined, _dateLabel),
+            // Which account the money moved in or out of, so it is never a
+            // guess ("Bank" the category is not "BRI" the account).
+            _AccountChip(accountId: tx.accountId, chip: chip),
           ],
         ),
         if (footer.isNotEmpty) ...[
@@ -724,5 +727,54 @@ class _SavedView extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+/// The account an entry was saved to, looked up by id (so it also works for
+/// cards restored from history).
+class _AccountChip extends StatefulWidget {
+  final String? accountId;
+  final Widget Function(IconData icon, String label) chip;
+
+  const _AccountChip({required this.accountId, required this.chip});
+
+  @override
+  State<_AccountChip> createState() => _AccountChipState();
+}
+
+class _AccountChipState extends State<_AccountChip> {
+  String? _name;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AccountChip old) {
+    super.didUpdateWidget(old);
+    if (old.accountId != widget.accountId) _load();
+  }
+
+  Future<void> _load() async {
+    final id = widget.accountId;
+    if (id == null || id.isEmpty || id.startsWith('saving_')) {
+      if (mounted) setState(() => _name = null);
+      return;
+    }
+    try {
+      final account = await DBService.instance.getAccount(id);
+      if (mounted) setState(() => _name = account?.name);
+    } catch (_) {
+      // No database (for example in a widget test): show nothing extra.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _name;
+    if (name == null || name.isEmpty) return const SizedBox.shrink();
+    return widget.chip(Icons.account_balance_wallet_outlined, name);
   }
 }

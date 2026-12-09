@@ -427,13 +427,47 @@ class ParserService {
             ? 'investment'
             : (likelySaving ? 'saving' : 'expense');
 
+        // A bank or e-wallet named in the sentence says WHERE the money went
+        // ("makan siang pakai BRI"), not WHAT it was for, so it must not pick
+        // the category. It is only the last resort when nothing else fits.
+        const paymentNames = {
+          'gopay',
+          'ovo',
+          'dana',
+          'shopeepay',
+          'linkaja',
+          'sakuku',
+          'jenius',
+          'jago',
+          'bca',
+          'bri',
+          'bni',
+          'mandiri',
+          'cimb',
+          'danamon',
+          'permata',
+          'panin',
+          'uob',
+          'ocbc',
+          'dbs',
+          'hsbc',
+          'maybank',
+          'paypal',
+        };
+        String? paymentCategory;
         for (final entry in activeMerchantMap.entries) {
           // Short brand names ("air", "xl", "pln") also sit inside ordinary
           // words ("cair", "excel"), so they must match as whole words.
           final key = entry.key;
           final hit = key.length <= 3
               ? RegExp(r'\b' + RegExp.escape(key) + r'\b').hasMatch(lower)
-              : lower.contains(key);
+              : (paymentNames.contains(key)
+                    ? RegExp(r'\b' + RegExp.escape(key) + r'\b').hasMatch(lower)
+                    : lower.contains(key));
+          if (hit && paymentNames.contains(key)) {
+            paymentCategory ??= entry.value;
+            continue;
+          }
           if (hit) {
             foundCategory = entry.value;
             finalType = 'expense'; // merchants typically indicate expenses
@@ -830,6 +864,8 @@ class ParserService {
         if (finalType == 'investment' && category == null) {
           category = 'Investasi';
         }
+        // Last resort: nothing else fits, so the bank/wallet name is all we know.
+        category ??= paymentCategory;
 
         // Enhanced account/source detection with better patterns
         final accountPatterns = [
