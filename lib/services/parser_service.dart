@@ -276,6 +276,11 @@ class ParserService {
         'dikasi',
         'cair',
         'bunga',
+        'bunga bank',
+        'bunga tabungan',
+        'bunga deposito',
+        'kupon',
+        'imbal hasil',
         'got paid',
         'uang masuk',
         'salary',
@@ -337,7 +342,13 @@ class ParserService {
         'saham',
         'obligasi',
         'deposito',
+        'emas',
+        'antam',
+        'logam mulia',
         'invest',
+        'emas',
+        'antam',
+        'gold',
         'stocks',
         'etf',
         'crypto',
@@ -377,20 +388,33 @@ class ParserService {
         'saving',
         'emergency fund',
         'invest',
+        'emas',
+        'antam',
+        'gold',
         'stocks',
         'etf',
         'crypto',
         'bonds',
       };
-      bool matchesKeywordList(List<String> keys) => keys.any((k) {
-        if (englishKeywords.contains(k)) {
-          return RegExp(r'\b' + RegExp.escape(k) + r'\b').hasMatch(lower);
-        }
-        return lower.contains(k);
-      });
+      final lowerNoGotPaid = lower.replaceAll(
+        RegExp(r'\b(?:got|get|getting)\s+paid\b'),
+        '',
+      );
+      bool matchesKeywordList(List<String> keys, {String? source}) {
+        final target = source ?? lower;
+        return keys.any((k) {
+          if (englishKeywords.contains(k)) {
+            return RegExp(r'\b' + RegExp.escape(k) + r'\b').hasMatch(target);
+          }
+          return target.contains(k);
+        });
+      }
 
       bool likelyIncome = matchesKeywordList(incomeKeywords);
-      bool likelyExpense = matchesKeywordList(expenseKeywords);
+      bool likelyExpense = matchesKeywordList(
+        expenseKeywords,
+        source: lowerNoGotPaid,
+      );
       // "transfer", "kirim", "pakai" and "keluar" also appear in income
       // sentences ("dapat transferan dari ibu"), so on their own they must not
       // outvote a clear income word like "dapat" or "terima".
@@ -404,9 +428,23 @@ class ParserService {
       final likelyExpenseStrong = matchesKeywordList([
         for (final k in expenseKeywords)
           if (!weakExpenseWords.contains(k)) k,
-      ]);
+      ], source: lowerNoGotPaid);
       bool likelySaving = matchesKeywordList(savingKeywords);
-      bool likelyInvestment = matchesKeywordList(investmentKeywords);
+      final isSellingAsset = RegExp(
+        r'\b(?:jual|terjual|penjualan|gadai|sell|sold)\b',
+      ).hasMatch(lower);
+      final isInvestmentIncome =
+          !likelyExpenseStrong &&
+          RegExp(
+            r'\b(?:bunga|dividen|kupon|imbal\s+hasil|profit|cair|pencairan)\b',
+          ).hasMatch(lower);
+      if (isInvestmentIncome) {
+        likelyIncome = true;
+      }
+      bool likelyInvestment =
+          matchesKeywordList(investmentKeywords) &&
+          !isInvestmentIncome &&
+          !isSellingAsset;
 
       // Account detection variables
       String? accountName;
@@ -615,8 +653,12 @@ class ParserService {
                 // category that merely matched a word ("motor" in
                 // "bensin motor" must not turn a fuel expense into saving).
                 final won = categoryTypes[foundCategory];
-                if (won == 'income' || won == 'investment') {
-                  finalType = won!;
+                if (won == 'income') {
+                  finalType = 'income';
+                } else if (won == 'investment') {
+                  finalType = isInvestmentIncome
+                      ? 'income'
+                      : (isSellingAsset ? 'income' : 'investment');
                 } else if (won == 'saving') {
                   // A saving category (Motor, Haji...) only means "saving up"
                   // when the sentence says so; "bayar cicilan motor" is a
@@ -810,6 +852,9 @@ class ParserService {
           if (likelyInvestment) {
             finalType = 'investment';
           }
+          if (isInvestmentIncome && likelyIncome) {
+            finalType = 'income';
+          }
         } else {
           // Goal transaction: use income/expense based on deposit/withdrawal
           // Will be determined in isIncome logic below
@@ -850,12 +895,14 @@ class ParserService {
         String? category;
         if (foundCategory != null) {
           category = foundCategory;
+        } else if (finalType == 'investment') {
+          category = 'Investasi';
+        } else if (finalType == 'saving' || likelySaving) {
+          category = 'Tabungan';
         } else if (lower.contains('makan') ||
             lower.contains('beli') ||
             lower.contains('belanja')) {
           category = 'Belanja';
-        } else if (likelySaving) {
-          category = 'Saving';
         }
 
         if (finalType == 'saving' && category == null) {
@@ -1078,6 +1125,9 @@ class ParserService {
           // If we have strong income indicators, classify as income
           // unless there are also strong expense indicators
           isIncome = likelyIncome && !likelyExpenseStrong;
+          if (isIncome) {
+            finalType = 'income';
+          }
         }
 
         final detectedCurrency =
@@ -1323,6 +1373,38 @@ class ParserService {
           'periodKey': 'day',
         };
       }
+      if (input.contains('minggu ini') || input.contains('this week')) {
+        final weekdayOffset = now.weekday - 1;
+        final start = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(Duration(days: weekdayOffset));
+        final end = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': 'minggu ini',
+          'periodKey': 'week',
+        };
+      }
+      if (input.contains('bulan lalu') || input.contains('last month')) {
+        final prevMonth = DateTime(now.year, now.month - 1, 1);
+        final start = DateTime(prevMonth.year, prevMonth.month, 1);
+        final end = DateTime(
+          prevMonth.year,
+          prevMonth.month + 1,
+          1,
+        ).subtract(const Duration(milliseconds: 1));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': 'bulan lalu',
+          'periodKey': 'month',
+        };
+      }
       if (input.contains('bulan ini') || input.contains('this month')) {
         final start = DateTime(now.year, now.month, 1);
         final end = DateTime(
@@ -1368,6 +1450,22 @@ class ParserService {
     }
 
     final period = parsePeriod(lower);
+
+    // 3b) Conversational Q&A queries (budget, account balance, goal progress,
+    // month comparison, category/item spend) — only when not recording an amount.
+    if (parseAmount(text) == null) {
+      final query = _parseChatQuery(lower);
+      if (query != null) {
+        return {
+          'intent': 'query',
+          'confidence': 0.92,
+          'queryType': query['queryType'],
+          'target': query['target'],
+          'period': period,
+          'raw': text,
+        };
+      }
+    }
 
     // If the user explicitly asked for a list or summary, prioritize that intent
     if (wantsList || wantsSummary) {
@@ -1461,5 +1559,119 @@ class ParserService {
 
     // 6) fallback: return unknown with low confidence
     return {'intent': 'unknown', 'confidence': 0.3, 'raw': text};
+  }
+
+  Map<String, String?>? _parseChatQuery(String lower) {
+    final normalized = lower.replaceAll(RegExp(r'[?!.]'), '').trim();
+    if (normalized.isEmpty) return null;
+
+    // Month-over-month comparison
+    if (RegExp(
+      r'\b(banding\w*|dibanding\w*|vs\s+bulan\s+lalu|compare|last\s+month\s+vs)\b',
+    ).hasMatch(normalized)) {
+      return const {'queryType': 'compare', 'target': null};
+    }
+
+    // Remaining budget query: "sisa budget makan", "budget transportasi berapa", "remaining budget food"
+    final budgetMatch = RegExp(
+      r'(?:sisa\s+(?:budget|anggaran)|remaining\s+budget|budget\s+left|cek\s+(?:budget|anggaran)|(?:budget|anggaran))\s*(.*?)\s*(?:berapa|tinggal\s+berapa|bulan\s+ini|left)?$',
+    ).firstMatch(normalized);
+    if (budgetMatch != null &&
+        (normalized.contains('budget') || normalized.contains('anggaran'))) {
+      final rawTarget = (budgetMatch.group(1) ?? '')
+          .replaceAll(
+            RegExp(
+              r'\b(berapa|sisa|tinggal|left|this month|bulan ini|untuk|buat)\b',
+            ),
+            '',
+          )
+          .trim();
+      return {
+        'queryType': 'budget',
+        'target': rawTarget.isEmpty ? null : rawTarget,
+      };
+    }
+
+    // Goal progress query: "target rumah kurang berapa", "progress target umroh", "goal emergency fund"
+    if (RegExp(r'\b(target|goal)\b').hasMatch(normalized) &&
+        RegExp(
+          r'\b(berapa|kurang|progress|progres|sisa|left|how much|status|cek)\b',
+        ).hasMatch(normalized)) {
+      final cleaned = normalized
+          .replaceAll(
+            RegExp(
+              r'\b(berapa|kurang|tinggal|lagi|progress|progres|sisa|left|how much|status|cek|tabungan|target|goal)\b',
+            ),
+            '',
+          )
+          .trim();
+      return {'queryType': 'goal', 'target': cleaned.isEmpty ? null : cleaned};
+    }
+
+    // Specific account balance query: "saldo bca berapa", "cek saldo gopay", "balance of cash"
+    final accountMatch = RegExp(
+      r'^(?:cek\s+|berapa\s+)?(?:saldo|balance)\s+(?:di\s+|akun\s+|rekening\s+|of\s+|in\s+)?(.+?)(?:\s+(?:berapa|sekarang|now))?$',
+    ).firstMatch(normalized);
+    if (accountMatch != null) {
+      final candidate = (accountMatch.group(1) ?? '').trim();
+      const periodWords = {
+        'bulan ini',
+        'bulan lalu',
+        'hari ini',
+        'kemarin',
+        'minggu ini',
+        'this month',
+        'last month',
+        'today',
+        'yesterday',
+        'bersih',
+        'net',
+        'berapa',
+      };
+      if (candidate.isNotEmpty && !periodWords.contains(candidate)) {
+        return {'queryType': 'account', 'target': candidate};
+      }
+    }
+
+    // Category / topic spend query: "habis berapa buat kopi", "pengeluaran makan bulan ini", "spent on lunch"
+    final catMatch = RegExp(
+      r'(?:habis\s+berapa|keluar\s+berapa|berapa(?:\s+pengeluaran)?|pengeluaran|total|spent|spending)\s+(?:untuk|buat|on|for|di)?\s*([a-z0-9\s&\-]+?)(?:\s+(?:hari ini|kemarin|minggu ini|bulan ini|bulan lalu|today|yesterday|this week|this month|last month|berapa))*$',
+    ).firstMatch(normalized);
+    if (catMatch != null &&
+        RegExp(
+          r'\b(berapa|habis|spent|spending|total)\b',
+        ).hasMatch(normalized)) {
+      final rawTopic = (catMatch.group(1) ?? '').trim();
+      const genericTopics = {
+        '',
+        'pengeluaran',
+        'pemasukan',
+        'pendapatan',
+        'semua',
+        'total',
+        'uang',
+        'duid',
+        'duit',
+        'expenses',
+        'expense',
+        'income',
+        'all',
+        'bulan ini',
+        'bulan lalu',
+        'hari ini',
+        'kemarin',
+        'minggu ini',
+        'this month',
+        'last month',
+        'today',
+        'yesterday',
+        'this week',
+      };
+      if (!genericTopics.contains(rawTopic)) {
+        return {'queryType': 'category', 'target': rawTopic};
+      }
+    }
+
+    return null;
   }
 }

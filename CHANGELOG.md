@@ -5,6 +5,11 @@
 ### 🏦 History per account (1.0.27)
 - In **Accounts & Wallets**, tap an account to see only its entries (income and expenses), with its balance in the title. Savings envelopes show their goal's entries, and "not assigned" shows entries with no account.
 - Edit, adjust balance and delete moved behind the ⋮ button on each account.
+- **Reply from the notification** (Settings → Notifications → "Chat cepat di notifikasi", off by default): a WhatsApp-style reply box in the notification shade. Type "kopi 25rb" or "saldo bca?" and it is saved or answered without opening the app.
+- **Ask Chat questions**: "sisa budget makan", "saldo bca", "target umroh kurang berapa", "bandingin bulan lalu", "habis berapa buat kopi".
+- **Fix the last entry by typing**: "ubah jadi 35rb", "pakai BCA", "ganti kategori ke Transport", "kemarin", "catat lagi". Full new entries such as "ganti oli 50rb" or "dari pak joko 500rb" are never mistaken for a correction.
+- Chat shows summary/budget/compare/goal chips when the box is empty; a saved card gets an "Ubah nominal" button and stays in step after edits and Undo.
+- Parser: bank interest, dividends and selling gold or shares are income; "got paid" is income.
 - Chat no longer files "uang bonus ke BRI" under the category Bank; the saved-entry card now shows which account was used.
 
 ### 📐 Compact Beranda tiles (1.0.26)

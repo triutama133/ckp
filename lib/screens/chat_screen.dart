@@ -9,6 +9,7 @@ import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
+import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -72,6 +73,7 @@ class ChatScreen extends HookWidget {
     final pendingCategory = useRef<Map<String, dynamic>?>(null);
     final pendingAmount = useRef<Map<String, dynamic>?>(null);
     final pendingEditAmount = useRef<Map<String, dynamic>?>(null);
+    final lastSavedTxs = useRef<List<TransactionModel>>(<TransactionModel>[]);
     final richCards = useRef<Map<String, ChatCardData>>({});
     // Cards read back from stored JSON, decoded once per message.
     final cardCache = useRef<Map<String, ChatCardData?>>({});
@@ -314,15 +316,20 @@ class ChatScreen extends HookWidget {
       } catch (_) {}
     }
 
-    // iOS drops the realtime connection in the background: reconnect and
-    // catch up when the app comes back.
+    // Reconnect realtime and refresh local messages when coming back from background
+    // (including entries logged silently via Quick-Reply Notification).
     useOnAppLifecycleStateChange((previous, state) {
       if (state != AppLifecycleState.resumed) return;
       final gid = selectedGroupId.value;
-      if (gid == null) return;
       unawaited(() async {
-        await subscribeRealtime(gid);
-        await catchUpMessages();
+        final list = await DBService.instance.getMessagesForGroup(gid);
+        if (context.mounted && selectedGroupId.value == gid) {
+          setMessages(list);
+        }
+        if (gid != null) {
+          await subscribeRealtime(gid);
+          await catchUpMessages();
+        }
       }());
     });
 
@@ -507,8 +514,8 @@ class ChatScreen extends HookWidget {
     // Re-render bubbles after a card's data changed in place.
     void refreshMessages() => messagesState.value = [...messagesState.value];
 
-    // Re-read a transaction into every list card that shows it (or drop the
-    // row when it was deleted).
+    // Re-read a transaction into every list card AND saved-transaction bubble
+    // that shows it (or mark it removed when deleted).
     Future<void> refreshTx(String id) async {
       final fresh = await DBService.instance.getTransactionById(id);
       var changed = false;
@@ -523,7 +530,54 @@ class ChatScreen extends HookWidget {
         }
         changed = true;
       }
-      if (changed) refreshMessages();
+
+      if (fresh != null) {
+        final idxLast = lastSavedTxs.value.indexWhere((t) => t.id == id);
+        if (idxLast != -1) {
+          lastSavedTxs.value[idxLast] = fresh;
+        }
+      } else {
+        lastSavedTxs.value = lastSavedTxs.value
+            .where((t) => t.id != id)
+            .toList();
+      }
+
+      final msgs = [...messagesState.value];
+      for (var i = 0; i < msgs.length; i++) {
+        final m = msgs[i];
+        final existingCard = richCards.value[m.id] ?? storedCard(m);
+        final matchesTx =
+            m.parsedTransaction?.id == id ||
+            (existingCard is SavedCardData && existingCard.tx.id == id);
+        if (!matchesTx) continue;
+
+        if (fresh == null) {
+          final undoneCardJson = existingCard is SavedCardData ? null : m.card;
+          msgs[i] = m.copyWith(
+            text: tr('↩️ Transaksi dibatalkan.', '↩️ Transaction undone.'),
+            card: undoneCardJson,
+          );
+          richCards.value.remove(m.id);
+          cardCache.value.remove(m.id);
+          unawaited(DBService.instance.updateMessageCard(m.id, null));
+        } else {
+          final prevFooter = existingCard is SavedCardData
+              ? existingCard.footer
+              : m.text.split('\n').skip(1).join('\n').trim();
+          final updatedCard = SavedCardData(tx: fresh, footer: prevFooter);
+          final encoded = encodeCard(updatedCard);
+          msgs[i] = m.copyWith(parsedTransaction: fresh, card: encoded);
+          if (richCards.value.containsKey(m.id)) {
+            richCards.value[m.id] = updatedCard;
+          }
+          cardCache.value[m.id] = updatedCard;
+          unawaited(DBService.instance.updateMessageCard(m.id, encoded));
+        }
+        changed = true;
+      }
+      if (changed) {
+        messagesState.value = msgs;
+      }
     }
 
     // Shows the tapped option as the user's own message.
@@ -743,10 +797,15 @@ class ChatScreen extends HookWidget {
       ]);
     }
 
+    late Future<void> Function(TransactionModel tx) askNewAmountRef;
+
     List<QuickReply> afterSaveReplies(
       List<TransactionModel> txs,
       ParsedTransaction p,
     ) {
+      if (txs.isNotEmpty) {
+        lastSavedTxs.value = txs;
+      }
       final ids = txs.map((t) => t.id).toList();
       final canRecategorize =
           txs.length == 1 && (p.type == 'expense' || p.type == 'income');
@@ -757,6 +816,12 @@ class ChatScreen extends HookWidget {
             tr('Ganti kategori', 'Change category'),
             () => askChangeCategory(txs.first, p.description ?? ''),
             icon: Icons.sell_outlined,
+          ),
+        if (txs.length == 1)
+          quick(
+            tr('Ubah nominal', 'Edit amount'),
+            () => askNewAmountRef(txs.first),
+            icon: Icons.edit_outlined,
           ),
       ];
     }
@@ -1118,6 +1183,8 @@ class ChatScreen extends HookWidget {
         }, destructive: true),
       ]);
     }
+
+    askNewAmountRef = askNewAmount;
 
     Future<void> confirmDeleteOne(TransactionModel tx) async {
       pendingDelete.value = {
@@ -1556,8 +1623,159 @@ class ChatScreen extends HookWidget {
       await handleTextRef(text, id, timestamp);
     }
 
+    Future<TransactionModel?> resolveLastTx() async {
+      if (lastSavedTxs.value.isNotEmpty) {
+        final fresh = await DBService.instance.getTransactionById(
+          lastSavedTxs.value.first.id,
+        );
+        if (fresh != null) return fresh;
+      }
+      final recent = await DBService.instance.getRecentTransactions(
+        1,
+        groupId: selectedGroupId.value,
+      );
+      return recent.isEmpty ? null : recent.first;
+    }
+
+    DateTime? parseFollowUpDateToken(String token) {
+      final lower = token.trim().toLowerCase();
+      final now = DateTime.now();
+      if (lower == 'hari ini' || lower == 'today') {
+        return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+      }
+      if (lower == 'kemarin' || lower == 'yesterday') {
+        final y = now.subtract(const Duration(days: 1));
+        return DateTime(y.year, y.month, y.day, now.hour, now.minute);
+      }
+      if (lower == 'lusa') {
+        final a = now.subtract(const Duration(days: 2));
+        return DateTime(a.year, a.month, a.day, now.hour, now.minute);
+      }
+      final m = RegExp(
+        r'^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$',
+      ).firstMatch(lower);
+      if (m != null) {
+        final d = int.tryParse(m.group(1)!) ?? 0;
+        final mo = int.tryParse(m.group(2)!) ?? 0;
+        var y = int.tryParse(m.group(3) ?? '') ?? now.year;
+        if (y < 100) y += 2000;
+        if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
+          return DateTime(y, mo, d, now.hour, now.minute);
+        }
+      }
+      return null;
+    }
+
+    Future<bool> handleFollowUpEdit(String text) async {
+      final edit = parseFollowUpEdit(text);
+      if (edit == null) return false;
+      final tx = await resolveLastTx();
+      if (tx == null) {
+        await sendSystemReply(
+          tr(
+            'Belum ada transaksi terbaru untuk diubah.',
+            'No recent transaction found to update.',
+          ),
+          groupId: selectedGroupId.value,
+        );
+        return true;
+      }
+
+      switch (edit.kind) {
+        case FollowUpEditKind.amount:
+          final amount =
+              parseAmount(edit.value) ?? parseFlexibleAmount(edit.value);
+          if (amount == null || amount <= 0) return false;
+          await applyNewAmount(tx.id, amount);
+          return true;
+        case FollowUpEditKind.category:
+          final resolved = await resolveCategoryName(edit.value, tx.isIncome);
+          await changeCategoryTo(tx, tx.description ?? '', resolved);
+          return true;
+        case FollowUpEditKind.account:
+          final accounts = await DBService.instance.getAccounts();
+          final scoped = accounts.where((a) {
+            if (selectedGroupId.value != null) {
+              return a.scope == 'group' && a.groupId == selectedGroupId.value;
+            }
+            return a.scope == 'personal' || a.groupId == null;
+          }).toList();
+          final needle = edit.value.toLowerCase();
+          final matched = scoped
+              .where((a) => a.name.toLowerCase().contains(needle))
+              .firstOrNull;
+          if (matched == null) {
+            await sendSystemReply(
+              tr(
+                'Akun "${edit.value}" tidak ditemukan.',
+                'Account "${edit.value}" was not found.',
+              ),
+              groupId: selectedGroupId.value,
+            );
+            return true;
+          }
+          await DBService.instance.updateTransactionEdited(
+            tx,
+            tx.copyWith(accountId: matched.id),
+          );
+          await refreshTx(tx.id);
+          await sendSystemReply(
+            tr(
+              '✓ Akun diubah ke ${matched.name}.',
+              '✓ Account updated to ${matched.name}.',
+            ),
+            groupId: selectedGroupId.value,
+          );
+          return true;
+        case FollowUpEditKind.date:
+          final dt = parseFollowUpDateToken(edit.value);
+          if (dt == null) return false;
+          await DBService.instance.updateTransactionEdited(
+            tx,
+            tx.copyWith(date: dt),
+          );
+          await refreshTx(tx.id);
+          await sendSystemReply(
+            tr(
+              '✓ Tanggal diubah ke ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
+              '✓ Date updated to ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
+            ),
+            groupId: selectedGroupId.value,
+          );
+          return true;
+        case FollowUpEditKind.duplicate:
+          final now = DateTime.now();
+          final copy = TransactionModel(
+            id: uuid.v4(),
+            amount: tx.amount,
+            currency: tx.currency,
+            category: tx.category,
+            description: tx.description,
+            date: now,
+            createdAt: now,
+            isIncome: tx.isIncome,
+            type: tx.type,
+            scope: tx.scope,
+            groupId: selectedGroupId.value,
+            accountId: tx.accountId,
+            goalId: tx.goalId,
+          );
+          await TransactionRecorder.record(copy);
+          lastSavedTxs.value = [copy];
+          await sendSystemReply(
+            '${tr('✓ Dicatat lagi', '✓ Duplicated')}: ${transactionTitle(copy)} ${formatCurrency(copy.amount, currencyCode: copy.currency)}\n${await monthLine(now)}',
+            tx: copy,
+            groupId: selectedGroupId.value,
+          );
+          return true;
+      }
+    }
+
     // Parse and act on a message (not an answer to a pending question).
     Future<void> handleText(String text, String id, DateTime timestamp) async {
+      // Natural follow-up edit on the last transaction ("ubah jadi 35rb", "pakai BCA", etc.)
+      if (await handleFollowUpEdit(text)) return;
+
       // Parse as normal message using parseIntent to handle batch transactions and delete commands
       final intent = await ParserService.instance.parseIntent(text);
 
@@ -1659,9 +1877,40 @@ class ChatScreen extends HookWidget {
         return;
       }
 
+      // Handle conversational financial Q&A queries (budget, account, goal, compare, category)
+      if (intent['intent'] == 'query') {
+        final answer = await ChatQaService.answerQuery(
+          intent,
+          groupId: selectedGroupId.value,
+        );
+        final matchedTxs = answer.transactions;
+        if (matchedTxs != null && matchedTxs.isNotEmpty) {
+          await sendSystemReply(
+            answer.text,
+            card: TxListCardData(
+              title: tr('Transaksi terkait', 'Matching transactions'),
+              txs: matchedTxs,
+              onTap: (t) => openTxActions(t),
+              onOpenHistory: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => TransactionHistoryScreen(
+                      initialPocket: selectedGroupId.value ?? 'personal',
+                    ),
+                  ),
+                );
+              },
+            ),
+            groupId: selectedGroupId.value,
+          );
+        } else {
+          await sendSystemReply(answer.text, groupId: selectedGroupId.value);
+        }
+        return;
+      }
+
       // Handle summary/list query intents
-      if (intent != null &&
-          (intent['intent'] == 'summary' || intent['intent'] == 'list')) {
+      if ((intent['intent'] == 'summary' || intent['intent'] == 'list')) {
         final period = intent['period'] as Map<String, dynamic>?;
         DateTime start;
         DateTime end;
@@ -1920,7 +2169,7 @@ class ChatScreen extends HookWidget {
         }
       }
 
-      if (intent != null && intent['intent'] == 'create') {
+      if (intent['intent'] == 'create') {
         final transactions =
             (intent['transactions'] as List?)?.cast<ParsedTransaction>() ?? [];
 
@@ -3055,7 +3304,36 @@ class ChatScreen extends HookWidget {
               onFinish: finishVoice,
               onCancel: cancelVoice,
             ),
-          QuickReplyBar(replies: quickReplies.value),
+          QuickReplyBar(
+            replies: quickReplies.value.isNotEmpty || isListening.value
+                ? quickReplies.value
+                : [
+                    QuickReply(
+                      tr('📊 Ringkasan bulan ini', '📊 This month'),
+                      onTap: () => sendMessage(
+                        tr('ringkasan bulan ini', 'summary this month'),
+                      ),
+                    ),
+                    QuickReply(
+                      tr('💰 Sisa budget', '💰 Budgets'),
+                      onTap: () => sendMessage(
+                        tr('sisa budget bulan ini', 'remaining budget'),
+                      ),
+                    ),
+                    QuickReply(
+                      tr('📈 Bandingkan bulan lalu', '📈 Compare'),
+                      onTap: () => sendMessage(
+                        tr('bandingin bulan lalu', 'compare last month'),
+                      ),
+                    ),
+                    QuickReply(
+                      tr('🎯 Target', '🎯 Goals'),
+                      onTap: () => sendMessage(
+                        tr('progress target berapa', 'goal progress'),
+                      ),
+                    ),
+                  ],
+          ),
 
           // Input bar
           Container(

@@ -5,6 +5,7 @@ import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -24,6 +25,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _dailyInsights = false;
   bool _groupActivity = true;
+  bool _quickChatNotification = false;
   bool _loading = true;
   List<Map<String, dynamic>> _realtimeNotifs = [];
   RealtimeChannel? _channel;
@@ -50,11 +52,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    final quickEnabled = await QuickReplyNotificationService.instance
+        .isEnabled();
     if (!mounted) return;
     setState(() {
       _dailyInsights = prefs.getBool(_keyDailyInsights) ?? false;
       _groupActivity =
           prefs.getBool(RealtimeSyncService.prefNotifyGroupActivity) ?? true;
+      _quickChatNotification = quickEnabled;
     });
     await _loadRealtimeNotifs();
     _subscribeRealtime();
@@ -131,6 +136,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } else {
       await SmartNotificationService.instance.cancelDailyInsights();
     }
+  }
+
+  Future<void> _toggleQuickChatNotification(bool value) async {
+    setState(() => _quickChatNotification = value);
+    await QuickReplyNotificationService.instance.setEnabled(value);
   }
 
   Future<void> _sendTest() async {
@@ -419,6 +429,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
+                SwitchListTile(
+                  secondary: IconBadge(
+                    Icons.quickreply_outlined,
+                    color: cs.primary,
+                    size: 40,
+                  ),
+                  title: Text(
+                    tr(
+                      'Chat cepat di notifikasi',
+                      'Quick-reply chat notification',
+                    ),
+                  ),
+                  subtitle: Text(
+                    tr(
+                      'Balas notifikasi langsung seperti WhatsApp untuk mencatat transaksi atau tanya saldo',
+                      'Reply straight from the notification shade like WhatsApp to log or query',
+                    ),
+                  ),
+                  value: _quickChatNotification,
+                  onChanged: _toggleQuickChatNotification,
+                ),
                 SwitchListTile(
                   secondary: IconBadge(
                     Icons.groups_outlined,

@@ -185,3 +185,97 @@ bool looksLikeTransactionAttempt(String text) {
   if (RegExp(r'\d').hasMatch(text)) return true;
   return _letterWords(text).length >= 2;
 }
+
+enum FollowUpEditKind { amount, category, account, date, duplicate }
+
+class FollowUpEdit {
+  final FollowUpEditKind kind;
+  final String value;
+
+  const FollowUpEdit(this.kind, this.value);
+}
+
+/// Detects natural follow-up commands targeting the most recently saved
+/// transaction in Chat, such as:
+/// - "ubah jadi 35rb" / "ganti jadi 50000" / "change to 15"
+/// - "ganti kategori ke Makan" / "pindah ke Transport" / "change category to Food"
+/// - "pakai BCA" / "pake gopay" / "paid with cash"
+/// - "ubah tanggal kemarin" / "tanggalnya kemarin" / "kemarin"
+/// - "duplikat" / "catat lagi" / "repeat"
+FollowUpEdit? parseFollowUpEdit(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  final lower = trimmed.toLowerCase();
+
+  if (RegExp(
+    r'^(?:duplikat|catat\s+lagi|ulang|ulangi|repeat|same\s+again)$',
+  ).hasMatch(lower)) {
+    return const FollowUpEdit(FollowUpEditKind.duplicate, '');
+  }
+
+  // Date correction: only when short and clearly amending date, not a full new expense.
+  if (!RegExp(r'\d{3,}').hasMatch(lower) &&
+      RegExp(
+        r'^(?:(?:ubah|ganti|set|koreksi)\s+(?:tanggal|tgl|date)(?:\s+(?:ke|jadi|to))?\s+|tanggalnya\s+)?(hari\s+ini|kemarin|lusa|today|yesterday|\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?)$',
+      ).hasMatch(lower)) {
+    final m = RegExp(
+      r'(hari\s+ini|kemarin|lusa|today|yesterday|\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?)$',
+    ).firstMatch(lower);
+    if (m != null) {
+      return FollowUpEdit(FollowUpEditKind.date, m.group(1)!.trim());
+    }
+  }
+
+  // Category correction: explicit category change phrases.
+  final catMatch = RegExp(
+    r'^(?:ganti|ubah|pindah(?:kan)?|change|edit|move)(?:\s+kategori|\s+category)?\s+(?:ke|jadi|to)\s+(.+)$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (catMatch != null) {
+    final cat = catMatch.group(1)!.trim();
+    if (cat.isNotEmpty && !RegExp(r'\d').hasMatch(cat)) {
+      return FollowUpEdit(FollowUpEditKind.category, cat);
+    }
+  }
+  final directCatMatch = RegExp(
+    r'^(?:kategori|category)\s*[:=]?\s*(.+)$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (directCatMatch != null) {
+    final cat = directCatMatch.group(1)!.trim();
+    if (cat.isNotEmpty && !RegExp(r'\d').hasMatch(cat)) {
+      return FollowUpEdit(FollowUpEditKind.category, cat);
+    }
+  }
+
+  // Account correction: "pakai BCA", "pake gopay", "via ovo", "use bca", "paid with cash".
+  final accMatch = RegExp(
+    r'^(?:pakai|pake|via|lewat|dari|use|using|paid\s+with|with)\s+([a-z0-9\s\-]{2,30})$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (accMatch != null) {
+    final acc = accMatch.group(1)!.trim();
+    // "dari pak joko 500rb" is a new entry, not an account name.
+    if (acc.isNotEmpty && !RegExp(r'\d').hasMatch(acc)) {
+      return FollowUpEdit(FollowUpEditKind.account, acc);
+    }
+  }
+
+  // Amount correction: "ubah jadi 35rb", "revisi 25rb", "koreksi jadi 12.5".
+  final amtMatch = RegExp(
+    r'^(?:ubah|ganti|revisi|koreksi|edit|change)(?:\s+(?:nominal|jumlah|angka|amount))?(?:\s+(?:jadi|ke|to))?\s+(.+)$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (amtMatch != null) {
+    final rawAmt = amtMatch.group(1)!.trim();
+    // Only a bare amount: "ganti oli 50rb" is a new expense, not a correction.
+    if (RegExp(
+      r'^(?:rp\.?\s*)?[\d.,]+\s*(?:rb|ribu|k|jt|juta|m|miliar|thousand|million)?$',
+      caseSensitive: false,
+    ).hasMatch(rawAmt)) {
+      return FollowUpEdit(FollowUpEditKind.amount, rawAmt);
+    }
+  }
+
+  return null;
+}

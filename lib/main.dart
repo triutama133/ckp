@@ -17,6 +17,7 @@ import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/supabase_init.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
@@ -126,6 +127,10 @@ Future<void> main() async {
         // Tapping a notification opens the relevant screen.
         PushService.instance.setTapHandler((data) {
           final type = data['type']?.toString();
+          if (type == QuickReplyNotificationService.categoryId) {
+            AppRouter.router.push('/chat');
+            return;
+          }
           AppRouter.router.push(
             type == 'group_transaction' ? '/transactions' : '/notifications',
           );
@@ -169,6 +174,11 @@ Future<void> main() async {
         await ThemeService.instance.load();
         await LocaleService.instance.load();
         await CurrencyService.instance.load();
+        unawaited(
+          QuickReplyNotificationService.instance
+              .syncNotificationVisibilityIfEnabled()
+              .catchError((_) {}),
+        );
 
         try {
           await RecurringService.instance.processDueAutoEntries();

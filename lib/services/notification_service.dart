@@ -1,6 +1,7 @@
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:flutter/material.dart';
@@ -11,28 +12,14 @@ class SmartNotificationService {
   SmartNotificationService._();
   static final SmartNotificationService instance = SmartNotificationService._();
 
-  final FlutterLocalNotificationsPlugin _notifications =
-      FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationsPlugin get _notifications =>
+      QuickReplyNotificationService.instance.plugin;
   bool _isInitialized = false;
 
   Future<void> initialize() async {
     if (_isInitialized) return;
 
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
-    const iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
-
-    const settings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-    );
-
-    await _notifications.initialize(settings);
+    await QuickReplyNotificationService.instance.ensurePluginInitialized();
     await _notifications
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin

@@ -1,0 +1,227 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
+import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
+import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
+
+class _FakePaths extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  final String dir;
+  _FakePaths(this.dir);
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => dir;
+}
+
+void main() {
+  sqfliteFfiInit();
+
+  late Directory tmpDir;
+  late Database db;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      anonKey: 'test-anon-key',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+    );
+    tmpDir = await Directory.systemTemp.createTemp('ckp_chat_intel_');
+    PathProviderPlatform.instance = _FakePaths(tmpDir.path);
+    databaseFactory = databaseFactoryFfi;
+    db = await DBService.instance.database;
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    ChatMemoryStore.instance.resetForTest();
+    QuickReplyNotificationService.instance.resetForTest();
+    await LocaleService.instance.set(AppLanguage.id);
+    await CurrencyService.instance.setCurrency('IDR');
+    for (final table in [
+      'transactions',
+      'messages',
+      'accounts',
+      'goals',
+      'budgets',
+    ]) {
+      await db.delete(table);
+    }
+  });
+
+  tearDown(() async {
+    await LocaleService.instance.set(AppLanguage.id);
+    await CurrencyService.instance.setCurrency('IDR');
+  });
+
+  tearDownAll(() async {
+    await db.close();
+    if (await tmpDir.exists()) {
+      await tmpDir.delete(recursive: true);
+    }
+  });
+
+  test(
+    'parseFollowUpEdit detects edits without stealing full transactions',
+    () {
+      final amt = parseFollowUpEdit('ubah jadi 45rb');
+      expect(amt?.kind, FollowUpEditKind.amount);
+      expect(amt?.value, '45rb');
+
+      final cat = parseFollowUpEdit('ganti kategori ke Transportasi');
+      expect(cat?.kind, FollowUpEditKind.category);
+      expect(cat?.value, 'Transportasi');
+
+      final acc = parseFollowUpEdit('pakai BCA');
+      expect(acc?.kind, FollowUpEditKind.account);
+      expect(acc?.value, 'BCA');
+
+      final dt = parseFollowUpEdit('kemarin');
+      expect(dt?.kind, FollowUpEditKind.date);
+      expect(dt?.value, 'kemarin');
+
+      final dup = parseFollowUpEdit('duplikat');
+      expect(dup?.kind, FollowUpEditKind.duplicate);
+
+      // Full new transactions must NOT be treated as follow-up edits.
+      expect(parseFollowUpEdit('ganti oli 50rb'), isNull);
+      expect(parseFollowUpEdit('dari pak joko 500rb'), isNull);
+      expect(parseFollowUpEdit('ubah 35rb')?.kind, FollowUpEditKind.amount);
+      expect(parseFollowUpEdit('beli kopi 25rb kemarin'), isNull);
+      expect(parseFollowUpEdit('bayar bensin 50rb pakai BCA'), isNull);
+    },
+  );
+
+  test(
+    'ParserService.parseIntent classifies budget, account, goal, compare, and category queries',
+    () async {
+      final budget = await ParserService.instance.parseIntent(
+        'sisa budget makan bulan ini',
+      );
+      expect(budget['intent'], 'query');
+      expect(budget['queryType'], 'budget');
+      expect(budget['target'], 'makan');
+
+      final account = await ParserService.instance.parseIntent(
+        'saldo bca berapa',
+      );
+      expect(account['intent'], 'query');
+      expect(account['queryType'], 'account');
+      expect(account['target'], 'bca');
+
+      final goal = await ParserService.instance.parseIntent(
+        'target rumah kurang berapa',
+      );
+      expect(goal['intent'], 'query');
+      expect(goal['queryType'], 'goal');
+      expect(goal['target'], 'rumah');
+
+      final compare = await ParserService.instance.parseIntent(
+        'bandingin pengeluaran bulan lalu',
+      );
+      expect(compare['intent'], 'query');
+      expect(compare['queryType'], 'compare');
+
+      final category = await ParserService.instance.parseIntent(
+        'habis berapa buat kopi bulan ini',
+      );
+      expect(category['intent'], 'query');
+      expect(category['queryType'], 'category');
+      expect(category['target'], 'kopi');
+    },
+  );
+
+  test(
+    'QuickReplyNotificationService logs transactions, handles follow-up edits, and answers Q&A headlessly',
+    () async {
+      final now = DateTime.now();
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'acc_cash',
+          name: 'Cash',
+          type: 'cash',
+          balance: 500000,
+          openingBalance: 500000,
+          createdAt: now,
+        ),
+      );
+      await DBService.instance.upsertBudget(
+        Budget(
+          id: 'b_makan',
+          category: 'Makanan & Minuman',
+          limitAmount: 500000,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      // 1. Direct reply logs a transaction and deducts account balance.
+      final logRes = await QuickReplyNotificationService.instance
+          .processReplyText('makan siang 35rb pakai cash');
+      expect(logRes.saved, isTrue);
+      expect(logRes.savedCount, 1);
+      expect(logRes.replyText, contains('35.000'));
+
+      var acc = await DBService.instance.getAccount('acc_cash');
+      expect(acc?.balance, 465000);
+
+      // Messages (user + system) are saved so ChatScreen displays them on resume.
+      final msgs = await DBService.instance.getMessagesForGroup(null);
+      expect(msgs.length, greaterThanOrEqualTo(2));
+
+      // 2. Follow-up edits from notification update amount, category & account balance.
+      final editRes = await QuickReplyNotificationService.instance
+          .processReplyText('ubah jadi 50rb');
+      expect(editRes.saved, isTrue);
+      expect(editRes.replyText, contains('50.000'));
+      acc = await DBService.instance.getAccount('acc_cash');
+      expect(acc?.balance, 450000);
+
+      final catEditRes = await QuickReplyNotificationService.instance
+          .processReplyText('ganti kategori ke Makanan & Minuman');
+      expect(catEditRes.saved, isTrue);
+      expect(catEditRes.replyText, contains('Makanan & Minuman'));
+
+      // 3. Direct reply answers live account balance & budget headroom.
+      final balRes = await QuickReplyNotificationService.instance
+          .processReplyText('saldo cash berapa');
+      expect(balRes.saved, isFalse);
+      expect(balRes.replyText, contains('450.000'));
+
+      final budgetRes = await QuickReplyNotificationService.instance
+          .processReplyText('sisa budget makan');
+      expect(budgetRes.saved, isFalse);
+      expect(budgetRes.replyText, contains('50.000'));
+      expect(budgetRes.replyText, contains('450.000'));
+
+      // 4. Shared ChatQaService answers goal and comparison queries too.
+      await DBService.instance.insertGoal(
+        Goal(
+          id: 'g_rumah',
+          name: 'Rumah',
+          targetAmount: 10000000,
+          currentAmount: 2500000,
+          createdAt: now,
+        ),
+      );
+      final goalAnswer = await ChatQaService.answerQuery({
+        'queryType': 'goal',
+        'target': 'rumah',
+      });
+      expect(goalAnswer.text, contains('Rumah'));
+      expect(goalAnswer.text, contains('7.500.000'));
+    },
+  );
+}

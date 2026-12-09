@@ -1256,6 +1256,20 @@ class DBService {
     });
   }
 
+  /// Updates the serialized rich card payload of an existing chat message so
+  /// post-save edits (e.g., category, amount, account, undo) stay in sync.
+  Future<void> updateMessageCard(String messageId, String? cardJson) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _runWithSqliteBusyRetry(() async {
+      await db.rawUpdate(
+        'UPDATE messages SET card = ?, updatedAt = ?, '
+        'version = COALESCE(version, 0) + 1 WHERE id = ?',
+        [cardJson, now, messageId],
+      );
+    });
+  }
+
   Future<void> deleteMessage(String messageId) async {
     final db = await database;
     // Soft-delete associated transactions first so account balances, goals,
@@ -1623,7 +1637,7 @@ class DBService {
       end.millisecondsSinceEpoch,
     ];
     if (groupId == null) {
-      whereClause += ' AND (groupId IS NULL OR groupId = "")';
+      whereClause += " AND (groupId IS NULL OR groupId = '')";
     } else if (groupId != 'all') {
       whereClause += ' AND groupId = ?';
       args.add(groupId);
@@ -1645,7 +1659,7 @@ class DBService {
     String where = 'deletedAt IS NULL';
     final List<Object?> args = [];
     if (groupId == null) {
-      where += ' AND (groupId IS NULL OR groupId = "")';
+      where += " AND (groupId IS NULL OR groupId = '')";
     } else if (groupId != 'all') {
       where += ' AND groupId = ?';
       args.add(groupId);

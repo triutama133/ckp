@@ -1,4 +1,5 @@
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/foundation.dart';
@@ -10,8 +11,8 @@ class PushService {
   PushService._();
   static final PushService instance = PushService._();
 
-  final FlutterLocalNotificationsPlugin _local =
-      FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationsPlugin get _local =>
+      QuickReplyNotificationService.instance.plugin;
   final AndroidNotificationChannel _channel = const AndroidNotificationChannel(
     'push_notifications',
     'Push Notifications',
@@ -31,18 +32,10 @@ class PushService {
 
   Future<void> initialize() async {
     if (_initialized) return;
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
-    const iosSettings = DarwinInitializationSettings();
-    const settings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-    );
-    await _local.initialize(
-      settings,
-      onDidReceiveNotificationResponse: _onLocalNotificationTap,
-    );
+    QuickReplyNotificationService.instance.onNonReplyTap = (response) async {
+      _onLocalNotificationTap(response);
+    };
+    await QuickReplyNotificationService.instance.ensurePluginInitialized();
 
     await _local
         .resolvePlatformSpecificImplementation<
