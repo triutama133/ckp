@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/account_history.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -14,7 +15,14 @@ class TransactionHistoryScreen extends HookWidget {
   /// 'personal', 'all', or a group id. Defaults to every pocket.
   final String initialPocket;
 
-  const TransactionHistoryScreen({super.key, this.initialPocket = 'all'});
+  /// When set, only this account's entries are shown (opened from Accounts).
+  final Account? account;
+
+  const TransactionHistoryScreen({
+    super.key,
+    this.initialPocket = 'all',
+    this.account,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -92,11 +100,15 @@ class TransactionHistoryScreen extends HookWidget {
           end,
           groupId: 'all',
         );
-        final scopedTx = selectedGroupId.value == 'all'
+        final spaceTx = selectedGroupId.value == 'all'
             ? allTx
             : (groupFilter == null
                   ? allTx.where((t) => t.groupId == null).toList()
                   : allTx.where((t) => t.groupId == groupFilter).toList());
+        final acc = account;
+        final scopedTx = acc == null
+            ? spaceTx
+            : spaceTx.where((t) => txBelongsToAccount(t, acc)).toList();
 
         // Apply type filter aligned with ledger_rules.dart
         List<TransactionModel> filtered;
@@ -791,7 +803,20 @@ class TransactionHistoryScreen extends HookWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr('Riwayat', 'History')),
+        title: account == null
+            ? Text(tr('Riwayat', 'History'))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(account!.name),
+                  Text(
+                    '${tr('Saldo', 'Balance')} ${formatRupiah(account!.balance)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
         actions: [
           IconButton(
             icon: const Icon(Icons.ios_share),
@@ -839,12 +864,14 @@ class TransactionHistoryScreen extends HookWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
+                      // An account lives in one space, so there is nothing to
+                      // pick when looking at a single account.
                       child: _Pill(
                         icon: selectedGroupId.value == 'personal'
                             ? Icons.person_outline
                             : Icons.groups_outlined,
                         label: pocketLabel(),
-                        onTap: pickPocket,
+                        onTap: account == null ? pickPocket : null,
                       ),
                     ),
                   ],
@@ -1026,7 +1053,8 @@ class _Pill extends StatelessWidget {
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
               ),
-              Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
+              if (onTap != null)
+                Icon(Icons.expand_more, size: 18, color: cs.onSurfaceVariant),
             ],
           ),
         ),

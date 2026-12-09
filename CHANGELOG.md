@@ -2,6 +2,11 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🏦 History per account (1.0.27)
+- In **Accounts & Wallets**, tap an account to see only its entries (income and expenses), with its balance in the title. Savings envelopes show their goal's entries, and "not assigned" shows entries with no account.
+- Edit, adjust balance and delete moved behind the ⋮ button on each account.
+- Chat no longer files "uang bonus ke BRI" under the category Bank; the saved-entry card now shows which account was used.
+
 ### 📐 Compact Beranda tiles (1.0.26)
 - The icon tiles on Beranda and Menu are smaller and four across, so more of the page is visible without scrolling.
 - **Total aset** is now the first card on Beranda, under the Pribadi/group chooser; the tiles follow it.

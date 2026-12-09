@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
+import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
@@ -1160,11 +1161,21 @@ class AccountsScreen extends HookWidget {
                                                 tr('Grup', 'Group'))
                                           : tr('Pribadi', 'Personal'),
                                       isVirtual: isVirtual,
-                                      onTap: isVirtual
-                                          ? null
-                                          : () => _showAccountEditor(
-                                              account: account,
-                                            ),
+                                      // Tap: this account's entries. Edit,
+                                      // adjust and delete are behind the ⋮.
+                                      onTap: () => Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              TransactionHistoryScreen(
+                                                account: account,
+                                                initialPocket:
+                                                    account.scope == 'group' &&
+                                                        account.groupId != null
+                                                    ? account.groupId!
+                                                    : 'personal',
+                                              ),
+                                        ),
+                                      ),
                                       onLongPress: isVirtual
                                           ? null
                                           : () => _showAccountOptions(account),
@@ -1338,6 +1349,13 @@ class _AccountRow extends StatelessWidget {
             color: account.balance < 0 ? context.finance.expense : null,
             style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
+          if (onLongPress != null)
+            IconButton(
+              tooltip: tr('Opsi akun', 'Account options'),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
+              onPressed: onLongPress,
+            ),
         ],
       ),
     );
