@@ -141,6 +141,32 @@ void main() {
     });
   });
 
+  group('notes', () {
+    test('the stored note leaves out amount, date and account', () async {
+      Future<String?> note(String t) async => (await txs(t)).first.description;
+      expect(await note('makan siang 25rb'), 'makan siang');
+      expect(await note('bayar listrik 350rb kemarin'), 'bayar listrik');
+      expect(await note('belanja 2 hari lalu 120rb'), 'belanja');
+      expect(await note('beli bensin 50rb pakai gopay'), 'beli bensin');
+      expect(await note('iphone 15 case 20'), 'iphone 15 case');
+      // Nothing left: keep what the person typed.
+      expect(await note('25rb'), '25rb');
+    });
+
+    test('repeats of the same thing share one note', () async {
+      final a = (await txs('makan siang 25rb')).first.description;
+      final b = (await txs('makan siang 30rb')).first.description;
+      expect(a, b);
+    });
+
+    test('quantity words do not leak into the note', () async {
+      await LocaleService.instance.set(AppLanguage.en);
+      await CurrencyService.instance.setCurrency('USD');
+      expect((await txs('coffee 2x 5')).first.description, 'coffee');
+      expect((await txs('gas 30 yesterday')).first.description, 'gas');
+    });
+  });
+
   group('IOUs, withdrawals and family', () {
     test('English IOU phrases', () async {
       final owes = await parse('john owes me 50');

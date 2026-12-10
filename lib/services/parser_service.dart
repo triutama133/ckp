@@ -240,6 +240,67 @@ class ParserService {
 
   double? _parseAmount(String text) => parseAmount(text);
 
+  /// The words of an entry that describe it, without the amount, the date or
+  /// the account ("gas 30 yesterday" -> "gas"). It is what gets stored as the
+  /// note, so repeats ("makan siang 25rb", "makan siang 30rb") group together
+  /// in quick-repeat and read cleanly in History. Falls back to the original
+  /// text when nothing is left.
+  static String noteFrom(String text, {double? amount, String? accountName}) {
+    var s = ' $text ';
+    String strip(String pattern) {
+      s = s.replaceAll(RegExp(pattern, caseSensitive: false), ' ');
+      return s;
+    }
+
+    // Account clause: "pakai bca", "using visa", "via gopay".
+    if (accountName != null && accountName.trim().isNotEmpty) {
+      strip(
+        r'\b(?:pakai|pake|via|using|with|dari|from|lewat|di|at)\s+' +
+            RegExp.escape(accountName.trim()) +
+            r'\b',
+      );
+    }
+    // Dates.
+    strip(
+      r'\b(?:hari\s+ini|kemarin(?:\s+lusa)?|lusa|tadi(?:\s+(?:pagi|siang|sore|malam))?|barusan|today|yesterday|tomorrow|last\s+night|just\s+now)\b',
+    );
+    strip(
+      r'(?<![a-z0-9])(?:\d{1,3}\s*|an?\s+|se)(?:hari|minggu|bulan|days?|weeks?|months?)\s+(?:yang\s+)?(?:lalu|ago)\b',
+    );
+    strip(r'\b(?:tgl|tanggal|on\s+the)\s+\d{1,2}(?:st|nd|rd|th)?\b');
+    // Amounts: currency-marked, suffixed (25rb, 1,5jt, 3k), multipliers (2x).
+    strip(
+      r'(?:rp\.?|idr|usd|us\$|\$|€|£)\s*\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|m)?(?![a-z])',
+    );
+    strip(r'\b\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|rupiah|perak|dollars?|bucks)\b');
+    final hasMultiplier = RegExp(
+      r'\b\d+\s*x\b|\bx\s*\d+\b',
+      caseSensitive: false,
+    ).hasMatch(s);
+    strip(r'\b\d+\s*x\b|\bx\s*\d+\b');
+    // A bare number that is the amount itself.
+    if (hasMultiplier) {
+      s = s.replaceAll(RegExp(r'(?<![\w.,])\d[\d.,]*(?![\w])'), ' ');
+    } else if (amount != null) {
+      s = s.replaceAllMapped(RegExp(r'(?<![\w.,])\d[\d.,]*(?![\w])'), (m) {
+        final v = parseAmount(m.group(0)!);
+        return (v != null && (v - amount).abs() < 0.005) ? ' ' : m.group(0)!;
+      });
+    }
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // Dangling connectors left behind: "kopi di", "lunch at".
+    s = s
+        .replaceAll(
+          RegExp(
+            r'^(?:di|at|for|buat|untuk|sebesar|sebanyak|of)\s+|\s+(?:di|at|for|buat|untuk|sebesar|sebanyak|of|ke|to|from|dari)$',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .trim();
+    return s.isEmpty ? text.trim() : s;
+  }
+
   DateTime? _parseDate(String text) => parseDate(text);
 
   Future<ParsedTransaction?> parseText(String text, {String? groupId}) async {
@@ -1197,7 +1258,11 @@ class ParserService {
               amount: amount / n,
               currency: detectedCurrency,
               category: category,
-              description: text,
+              description: noteFrom(
+                text,
+                amount: amount,
+                accountName: accountName,
+              ),
               isIncome: isIncome,
               type: finalType,
               scope: finalScope,
@@ -1214,7 +1279,7 @@ class ParserService {
           amount: amount,
           currency: detectedCurrency,
           category: category,
-          description: text,
+          description: noteFrom(text, amount: amount, accountName: accountName),
           isIncome: isIncome,
           type: finalType,
           scope: finalScope,
