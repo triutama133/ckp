@@ -546,6 +546,9 @@ class ChatScreen extends HookWidget {
       final msgs = [...messagesState.value];
       for (var i = 0; i < msgs.length; i++) {
         final m = msgs[i];
+        // Only the bot's own card follows the entry; the user's bubble keeps
+        // what they typed.
+        if (!m.isSystem) continue;
         final existingCard = richCards.value[m.id] ?? storedCard(m);
         final matchesTx =
             m.parsedTransaction?.id == id ||
