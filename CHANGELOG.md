@@ -2,6 +2,15 @@
 
 ## [Unreleased] - 2026-11-01
 
+### ✨ Smarter, calmer (1.0.38)
+- **New built-in categories:** about 35 clear, generic ones (Food & Drinks, Groceries, Transport, Fuel, Bills, Phone & Data, Rent & Home, Health, Education, Salary, Bonus, Savings…) in both languages, each with its own icon and colour. The old very personal Indonesian list ("Bonus Anak Sekolah", "Kontrakan"…) is no longer added; unused old ones are cleaned out, and anything you already used keeps working and now shows an icon and a translated name. Deleted categories no longer come back on the next launch.
+- **Chat understands more:** "1,5jt" is one amount (it was split in two), "2 hari lalu" / "3 days ago" set the date (it used to read "2" as an amount), "isi gopay 100rb dari bca" becomes a transfer, "what is my balance" / "how much did I spend" work in English, "servis motor" is vehicle care (not a savings fund), "pendapatan freelance 2jt" is an entry, not a summary request, and "listrik" is no longer mistaken for the word "list". Many more English and Indonesian words are recognised.
+- **No more junk accounts:** a stray word like "bioskop" or "kantor" no longer creates a bank account.
+- **Every dropdown is searchable:** pickers with five or more choices open a sheet with a search box.
+- **Guided tour redone:** four short steps with a step count, Skip and Next. It shows once (not on every launch), taps on the dark area no longer skip steps, and Back closes it instead of leaving the app.
+- **Notification reader (Android):** the consent text now lists what is read, SMS is a separate switch (off by default), the original notification text is erased once you save or dismiss a suggestion, old suggestions are cleared automatically, lock-screen alerts no longer show amounts, and the background alert follows your language. "Hotpot" is no longer mistaken for an OTP.
+- **Android 16 KB pages:** native libraries are rebuilt and aligned for 16 KB memory pages (needed for Android 15+ devices and Google Play).
+
 ### 👋 First-run clean-up (1.0.37)
 - New users are no longer asked to "set up categories" and "set up accounts" (Indonesian-only, technical, and it created duplicates). Categories and the default accounts are simply there.
 - The welcome dialog follows the app language and no longer claims that all data syncs to the cloud: personal records stay on the phone, only Group records sync.
