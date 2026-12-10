@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:permission_handler/permission_handler.dart';
 
@@ -46,7 +47,10 @@ class VoiceService {
         _needsSettings =
             micStatus.isPermanentlyDenied || speechStatus.isPermanentlyDenied;
         _lastInitError = _needsSettings
-            ? 'Izin mikrofon atau pengenalan suara dimatikan. Aktifkan di Pengaturan.'
+            ? tr(
+                'Izin mikrofon atau pengenalan suara dimatikan. Aktifkan di Pengaturan.',
+                'Microphone or speech recognition is turned off. Enable it in Settings.',
+              )
             : 'Izin mikrofon dan pengenalan suara diperlukan untuk input suara.';
         print('Microphone/Speech permission denied');
         return false;
@@ -77,7 +81,10 @@ class VoiceService {
       return _isInitialized;
     } catch (e) {
       print('Error initializing speech recognition: $e');
-      _lastInitError = 'Gagal inisialisasi speech: $e';
+      _lastInitError = tr(
+        'Gagal inisialisasi speech: $e',
+        'Could not start speech recognition: $e',
+      );
       return false;
     }
   }

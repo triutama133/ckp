@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'dart:async';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
@@ -90,11 +91,23 @@ class TransactionRecorder {
 
       final pct = (alert.ratio * 100).round();
       final title = alert.level == BudgetAlertLevel.exceeded
-          ? 'Anggaran ${budget.category} terlampaui!'
-          : 'Anggaran ${budget.category} hampir habis ($pct%)';
+          ? tr(
+              'Anggaran ${budget.category} terlampaui!',
+              'Budget ${budget.category} exceeded!',
+            )
+          : tr(
+              'Anggaran ${budget.category} hampir habis ($pct%)',
+              'Budget ${budget.category} almost used up ($pct%)',
+            );
       final body = alert.level == BudgetAlertLevel.exceeded
-          ? 'Pengeluaran ${formatRupiah(alert.spent)} sudah melewati batas ${formatRupiah(budget.limitAmount)}.'
-          : 'Terpakai ${formatRupiah(alert.spent)} dari batas ${formatRupiah(budget.limitAmount)} bulan ini.';
+          ? tr(
+              'Pengeluaran ${formatRupiah(alert.spent)} sudah melewati batas ${formatRupiah(budget.limitAmount)}.',
+              'Spent ${formatRupiah(alert.spent)}, over the limit of ${formatRupiah(budget.limitAmount)}.',
+            )
+          : tr(
+              'Terpakai ${formatRupiah(alert.spent)} dari batas ${formatRupiah(budget.limitAmount)} bulan ini.',
+              'Used ${formatRupiah(alert.spent)} of the ${formatRupiah(budget.limitAmount)} limit this month.',
+            );
 
       await SmartNotificationService.instance.showNotification(
         id: budget.id.hashCode & 0x7fffffff,

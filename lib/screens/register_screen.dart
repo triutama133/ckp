@@ -483,7 +483,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       errorBuilder: (_, __, ___) => const Icon(Icons.login, size: 24),
                     ),
                     label: const Text(
-                      'Daftar dengan Google',
+                      tr('Daftar dengan Google', 'Sign up with Google'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w500,

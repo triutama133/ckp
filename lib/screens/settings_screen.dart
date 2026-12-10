@@ -84,14 +84,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pengaturan akun berhasil disimpan')),
+          SnackBar(
+            content: Text(
+              tr('Pengaturan akun berhasil disimpan', 'Account settings saved'),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tr('Gagal menyimpan: $e', 'Could not save: $e')),
+          ),
+        );
       }
     }
     if (mounted) setState(() => _saving = false);
@@ -243,13 +249,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset Tutorial'),
-        content: const Text(
-          'Apakah Anda yakin ingin menampilkan kembali semua tutorial?',
+        content: Text(
+          tr(
+            'Apakah Anda yakin ingin menampilkan kembali semua tutorial?',
+            'Show all tutorials again?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -263,9 +272,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await TutorialService.instance.resetAllTutorials();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Tutorial berhasil direset. Buka fitur untuk melihat tutorial kembali.',
+              tr(
+                'Tutorial berhasil direset. Buka fitur untuk melihat tutorial kembali.',
+                'Tutorials reset. Open a feature to see its tutorial again.',
+              ),
             ),
           ),
         );
@@ -286,9 +298,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Gagal membuat cadangan: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('Gagal membuat cadangan: $e', 'Could not create backup: $e'),
+          ),
+        ),
+      );
     }
   }
 
@@ -305,11 +321,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Pilih file'),
+            child: Text(tr('Pilih file', 'Choose file')),
           ),
         ],
       ),
@@ -339,9 +355,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Gagal memulihkan cadangan: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('Gagal memulihkan cadangan: $e', 'Could not restore backup: $e'),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _restoring = false);
     }
@@ -368,15 +388,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               color: cs.error,
               size: 32,
             ),
-            title: const Text('Hapus akun permanen?'),
+            title: Text(
+              tr('Hapus akun permanen?', 'Delete account permanently?'),
+            ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Akun, profil, data pribadi, dan keanggotaan grupmu akan '
-                  'dihapus permanen dari server dan perangkat ini. Tindakan ini '
-                  'tidak dapat dibatalkan.',
+                Text(
+                  tr(
+                    'Akun, profil, data pribadi, dan keanggotaan grupmu akan '
+                        'dihapus permanen dari server dan perangkat ini. Tindakan ini '
+                        'tidak dapat dibatalkan.',
+                    'Your account, profile, personal data and group memberships '
+                        'will be permanently deleted from the server and this device. '
+                        'This cannot be undone.',
+                  ),
                 ),
                 if (!summary.isEmpty) ...[
                   const SizedBox(height: 12),
@@ -397,11 +424,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 FilledButton.tonalIcon(
                   onPressed: () => Navigator.pop(ctx, 'backup'),
                   icon: const Icon(Icons.ios_share),
-                  label: const Text('Simpan cadangan dulu'),
+                  label: Text(
+                    tr('Simpan cadangan dulu', 'Save a backup first'),
+                  ),
                 ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'cancel'),
-                child: const Text('Batal'),
+                child: Text(tr('Batal', 'Cancel')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, 'delete'),
@@ -409,7 +438,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   backgroundColor: cs.error,
                   foregroundColor: cs.onError,
                 ),
-                child: const Text('Hapus akun permanen'),
+                child: Text(
+                  tr('Hapus akun permanen', 'Delete account permanently'),
+                ),
               ),
             ],
           );
@@ -429,7 +460,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backupNote =
             'Cadangan dibagikan. Pastikan file sudah tersimpan sebelum menghapus akun.';
       } catch (e) {
-        backupNote = 'Gagal membuat cadangan: $e';
+        backupNote = tr(
+          'Gagal membuat cadangan: $e',
+          'Could not create backup: $e',
+        );
       }
     }
 
@@ -440,14 +474,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           .call();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Akun berhasil dihapus permanen')),
+        SnackBar(
+          content: Text(
+            tr('Akun berhasil dihapus permanen', 'Account deleted permanently'),
+          ),
+        ),
       );
       context.go('/login');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Gagal menghapus akun: ${friendlyAuthError(e)}'),
+          content: Text(
+            tr(
+              'Gagal menghapus akun: ${friendlyAuthError(e)}',
+              'Could not delete account: ${friendlyAuthError(e)}',
+            ),
+          ),
         ),
       );
     } finally {
@@ -470,7 +513,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Pengaturan')),
+        appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           physics: const NeverScrollableScrollPhysics(),
@@ -485,13 +528,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (!_isLoggedIn) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Pengaturan')),
+        appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
         body: EmptyState(
           icon: Icons.person_outline,
           title: 'Mode tamu',
           message:
               'Login untuk mengubah nama atau email dan menyinkronkan data.',
-          actionLabel: 'Login / Daftar',
+          actionLabel: tr('Login / Daftar', 'Sign in / Sign up'),
           onAction: () => context.go('/login'),
         ),
       );
@@ -539,7 +582,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
+      appBar: AppBar(title: Text(tr(tr('Pengaturan', 'Settings'), 'Settings'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

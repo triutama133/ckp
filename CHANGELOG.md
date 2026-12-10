@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🌐 Language clean-up (1.0.32)
+- Settings messages and delete-account dialog, the log-out data warning, recurring-schedule delete dialog, budget alerts, the voice panel and voice errors, History row labels and the manual-entry screen now follow the app language.
+- Fixed: after tapping an account button in Chat, your own bubble ("lunch 15") turned into a copy of the saved card.
+
 ### 💳 Pick the account right after saving (1.0.31)
 - When Chat saves an entry and no account was named, the buttons under the confirmation now include your accounts (most used first, up to four). One tap puts the entry in that account; ignore them and it stays as saved. Nothing is asked before saving.
 

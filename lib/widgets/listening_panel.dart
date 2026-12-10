@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -45,7 +46,7 @@ class _ListeningPanelState extends State<ListeningPanel>
 
     return Semantics(
       liveRegion: true,
-      label: 'Sedang mendengarkan',
+      label: tr('Sedang mendengarkan', 'Listening'),
       child: Container(
         width: double.infinity,
         color: cs.surfaceContainer,
@@ -104,7 +105,7 @@ class _ListeningPanelState extends State<ListeningPanel>
                     minimumSize: const Size(88, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
-                  child: const Text('Selesai'),
+                  child: Text(tr('Selesai', 'Done')),
                 ),
                 TextButton(
                   onPressed: widget.onCancel,
@@ -112,7 +113,7 @@ class _ListeningPanelState extends State<ListeningPanel>
                     minimumSize: const Size(88, 32),
                     padding: EdgeInsets.zero,
                   ),
-                  child: const Text('Batal'),
+                  child: Text(tr('Batal', 'Cancel')),
                 ),
               ],
             ),

@@ -1180,18 +1180,18 @@ class _HistoryRow extends StatelessWidget {
   });
 
   String get _typeLabel {
-    if (tx.isIncome) return 'Pemasukan';
+    if (tx.isIncome) return tr('Pemasukan', 'Income');
     switch (tx.type) {
       case 'saving':
-        return 'Tabungan';
+        return tr('Tabungan', 'Savings');
       case 'saving_out':
-        return 'Tarik tabungan';
+        return tr('Tarik tabungan', 'Savings withdrawal');
       case 'investment':
-        return 'Investasi';
+        return tr('Investasi', 'Investment');
       case 'investment_out':
-        return 'Jual investasi';
+        return tr('Jual investasi', 'Investment sale');
       default:
-        return 'Pengeluaran';
+        return tr('Pengeluaran', 'Expense');
     }
   }
 
@@ -1215,7 +1215,7 @@ class _HistoryRow extends StatelessWidget {
     final color = f.forType(type, isIncome: tx.isIncome);
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
-        : (categoryName ?? 'Transaksi');
+        : (categoryName ?? tr('Transaksi', 'Transaction'));
     final subtitle = [
       _typeLabel,
       if (categoryName != null && categoryName != title) categoryName!,

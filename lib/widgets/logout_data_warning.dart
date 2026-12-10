@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 
@@ -19,7 +20,7 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
         final cs = Theme.of(ctx).colorScheme;
         return AlertDialog(
           icon: Icon(Icons.lock_person_outlined, color: cs.primary, size: 32),
-          title: const Text('Simpan data pribadi?'),
+          title: Text(tr('Simpan data pribadi?', 'Keep your personal data?')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -29,14 +30,22 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
                 'tidak diunggah ke cloud.',
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Simpan: data tetap di HP ini dan kembali otomatis saat kamu '
-                'login lagi dengan akun ini. Data hilang jika aplikasi '
-                'dihapus.',
+              Text(
+                tr(
+                  'Simpan: data tetap di HP ini dan kembali otomatis saat kamu '
+                      'login lagi dengan akun ini. Data hilang jika aplikasi '
+                      'dihapus.',
+                  'Keep: your data stays on this phone and comes back '
+                      'automatically when you sign in again with this account. '
+                      'It is lost if the app is deleted.',
+                ),
               ),
               const SizedBox(height: 8),
               Text(
-                'Hapus: data pribadi hilang selamanya.',
+                tr(
+                  'Hapus: data pribadi hilang selamanya.',
+                  'Delete: your personal data is gone for good.',
+                ),
                 style: TextStyle(color: cs.error),
               ),
               if (note != null) ...[
@@ -49,21 +58,21 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx, 'keep'),
-              child: const Text('Simpan & logout'),
+              child: Text(tr('Simpan & logout', 'Keep & log out')),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'discard'),
               style: TextButton.styleFrom(foregroundColor: cs.error),
-              child: const Text('Hapus data & logout'),
+              child: Text(tr('Hapus data & logout', 'Delete data & log out')),
             ),
             TextButton.icon(
               onPressed: () => Navigator.pop(ctx, 'share'),
               icon: const Icon(Icons.ios_share, size: 18),
-              label: const Text('Kirim file cadangan'),
+              label: Text(tr('Kirim file cadangan', 'Send backup file')),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'cancel'),
-              child: const Text('Batal'),
+              child: Text(tr('Batal', 'Cancel')),
             ),
           ],
         );
@@ -80,7 +89,10 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
           await BackupService.instance.shareBackup(context);
           note = 'File cadangan dibagikan.';
         } catch (e) {
-          note = 'Gagal membuat file cadangan: $e';
+          note = tr(
+            'Gagal membuat file cadangan: $e',
+            'Could not create backup file: $e',
+          );
         }
       default:
         return LogoutDataChoice.cancel;

@@ -806,16 +806,21 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus jadwal rutin?'),
-        content: Text('Hapus "${widget.existing?.title ?? ''}" dari daftar?'),
+        title: Text(tr('Hapus jadwal rutin?', 'Delete recurring schedule?')),
+        content: Text(
+          tr(
+            'Hapus "${widget.existing?.title ?? ''}" dari daftar?',
+            'Remove "${widget.existing?.title ?? ''}" from the list?',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
+            child: Text(tr('Batal', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Hapus'),
+            child: Text(tr('Hapus', 'Delete')),
           ),
         ],
       ),
@@ -1009,7 +1014,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                     TextButton.icon(
                       onPressed: _saving ? null : _confirmDelete,
                       icon: const Icon(Icons.delete_outline_rounded),
-                      label: Text(tr('Hapus', 'Delete')),
+                      label: Text(tr(tr('Hapus', 'Delete'), 'Delete')),
                     ),
                     const Spacer(),
                   ],

@@ -718,7 +718,7 @@ class ManualTransactionScreen extends HookWidget {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Gagal menyimpan: $e'),
+                content: Text(tr('Gagal menyimpan: $e', 'Could not save: $e')),
                 backgroundColor: Colors.red,
                 behavior: SnackBarBehavior.floating,
               ),
@@ -905,7 +905,10 @@ class ManualTransactionScreen extends HookWidget {
         ),
         items: [
           if (allowNone)
-            const DropdownMenuItem(value: null, child: Text('Tidak dipilih')),
+            DropdownMenuItem(
+              value: null,
+              child: Text(tr('Tidak dipilih', 'Not selected')),
+            ),
           ...availableAccounts
               .where((a) => a.id != exclude)
               .map(
@@ -1363,7 +1366,7 @@ class ManualTransactionScreen extends HookWidget {
                       const SizedBox(height: 12),
                       Showcase(
                         key: batchShowcaseKey,
-                        title: 'Batch Pengeluaran',
+                        title: tr('Batch Pengeluaran', 'Expense batch'),
                         description:
                             'Input banyak item sekaligus, termasuk parse cepat dari format seperti "telor 5rb, jajan 10rb".',
                         child: _SectionCard(
@@ -1374,7 +1377,7 @@ class ManualTransactionScreen extends HookWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Item Pengeluaran',
+                                      tr('Item Pengeluaran', 'Expense item'),
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
@@ -1481,7 +1484,10 @@ class ManualTransactionScreen extends HookWidget {
                                             const Spacer(),
                                             if (batchItems.value.length > 1)
                                               IconButton(
-                                                tooltip: 'Hapus item',
+                                                tooltip: tr(
+                                                  'Hapus item',
+                                                  'Remove item',
+                                                ),
                                                 onPressed: () {
                                                   final next =
                                                       List<
@@ -1549,7 +1555,10 @@ class ManualTransactionScreen extends HookWidget {
                                           initialValue: item.description,
                                           decoration: _fieldDecoration(
                                             context,
-                                            label: 'Catatan item (opsional)',
+                                            label: tr(
+                                              'Catatan item (opsional)',
+                                              'Item note (optional)',
+                                            ),
                                             prefix: const Icon(
                                               Icons.notes_outlined,
                                               size: 18,
@@ -1696,7 +1705,7 @@ class ManualTransactionScreen extends HookWidget {
                                   ];
                                 },
                                 icon: const Icon(Icons.add),
-                                label: const Text('Tambah Item'),
+                                label: Text(tr('Tambah Item', 'Add item')),
                               ),
                             ],
                           ),
@@ -1731,7 +1740,10 @@ class ManualTransactionScreen extends HookWidget {
                               if (transactionType.value != 'transfer') ...[
                                 accountDropdown(
                                   label: isExpenseBatch
-                                      ? 'Akun default (opsional)'
+                                      ? tr(
+                                          'Akun default (opsional)',
+                                          'Default account (optional)',
+                                        )
                                       : 'Dari akun (opsional)',
                                   value: selectedAccount.value,
                                   allowNone: true,
@@ -1752,10 +1764,13 @@ class ManualTransactionScreen extends HookWidget {
                                     ),
                                   ),
                                   items: [
-                                    const DropdownMenuItem(
+                                    DropdownMenuItem(
                                       value: null,
                                       child: Text(
-                                        'Tidak dihubungkan ke target',
+                                        tr(
+                                          'Tidak dihubungkan ke target',
+                                          'Not linked to a goal',
+                                        ),
                                       ),
                                     ),
                                     ...filteredGoals.map(
@@ -1774,7 +1789,10 @@ class ManualTransactionScreen extends HookWidget {
                                 maxLines: 2,
                                 decoration: _fieldDecoration(
                                   context,
-                                  label: 'Catatan (opsional)',
+                                  label: tr(
+                                    'Catatan (opsional)',
+                                    'Note (optional)',
+                                  ),
                                   hint: 'Contoh: beli kebutuhan dapur',
                                   prefix: const Icon(
                                     Icons.notes_outlined,
@@ -2042,7 +2060,7 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
   CategorySearchDelegate({required this.categories, this.selectedId});
 
   @override
-  String get searchFieldLabel => 'Cari kategori...';
+  String get searchFieldLabel => tr('Cari kategori...', 'Search category...');
 
   @override
   List<Widget> buildActions(BuildContext context) {
@@ -2087,7 +2105,7 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Kategori tidak ditemukan',
+              tr('Kategori tidak ditemukan', 'Category not found'),
               style: TextStyle(
                 fontSize: 16,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
