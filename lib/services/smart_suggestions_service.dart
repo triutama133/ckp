@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 class HabitQuickTemplate {
@@ -137,7 +138,11 @@ class SmartSuggestionsService {
         goalId: latest.goalId,
       );
       final chatPhrase = isInc ? 'terima $topic $amtStr' : '$topic $amtStr';
-      final label = '$topic · $amtStr';
+      // A category name is shown in the app language; a typed note is not.
+      final labelTopic = desc.isNotEmpty
+          ? desc
+          : (cat.isNotEmpty ? CategoryCatalog.displayName(cat) : topic);
+      final label = '$labelTopic · $amtStr';
 
       final recencyHours = math.max(
         1.0,
