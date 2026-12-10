@@ -286,8 +286,7 @@ class CashflowService {
           spendableRemaining = cashCap;
         }
       }
-    } else if (realAccounts.isNotEmpty &&
-        (liquidCash > 0 || cycleIncome == 0)) {
+    } else if (realAccounts.isNotEmpty && liquidCash > 0) {
       basis = realAccounts.isEmpty && liquidCash == 0
           ? SafeSpendBasis.empty
           : SafeSpendBasis.cashBalance;

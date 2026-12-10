@@ -194,6 +194,41 @@ void main() {
     },
   );
 
+  test(
+    'a first-time user with only an expense gets no "hold spending" warning',
+    () {
+      final w = CashflowService.windowForDay(1, now: DateTime(2026, 12, 10));
+      final snapshot = CashflowService.computeSnapshot(
+        window: w,
+        now: DateTime(2026, 12, 10),
+        accounts: [
+          Account(
+            id: 'cash',
+            name: 'Cash',
+            type: 'cash',
+            balance: -20,
+            createdAt: DateTime(2026, 12, 1),
+          ),
+        ],
+        budgets: const [],
+        cycleTxs: [
+          TransactionModel(
+            id: 't1',
+            amount: 20,
+            currency: 'USD',
+            category: 'Food',
+            date: DateTime(2026, 12, 9),
+            createdAt: DateTime(2026, 12, 9),
+            isIncome: false,
+            type: 'expense',
+          ),
+        ],
+        recurringRules: const [],
+      );
+      expect(snapshot.basis, SafeSpendBasis.empty);
+    },
+  );
+
   test('CashflowService computes payday windows, safe-to-spend, and alerts', () {
     // 1. Custom payday cycle day 25 on Dec 10 -> Nov 25..Dec 24, next Dec 25 (15 days remaining)
     final w = CashflowService.windowForDay(25, now: DateTime(2026, 12, 10));

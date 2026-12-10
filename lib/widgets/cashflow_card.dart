@@ -141,8 +141,8 @@ class SafeToSpendCard extends StatelessWidget {
     String subtitle;
     if (empty) {
       subtitle = tr(
-        'Tambahkan akun kas/dompet atau buat budget agar batas harianmu terhitung otomatis.',
-        'Add an account or budget so CoinVlo calculates your daily limit automatically.',
+        'Catat pemasukan atau saldo awal, atau buat budget, agar batas harianmu terhitung otomatis.',
+        'Record your income or opening balance, or set a budget, so CoinVlo can work out your daily limit.',
       );
     } else if (s.spendableRemaining <= 0) {
       subtitle = s.upcomingBillsBeforePayday > 0
