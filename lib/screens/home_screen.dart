@@ -71,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final GlobalKey _accountsShowcaseKey = GlobalKey();
   final GlobalKey _categoriesShowcaseKey = GlobalKey();
   final GlobalKey _historyShowcaseKey = GlobalKey();
+  final GlobalKey _historyTabShowcaseKey = GlobalKey();
   final GlobalKey _goldShowcaseKey = GlobalKey();
   final GlobalKey _notificationsShowcaseKey = GlobalKey();
   final GlobalKey _syncShowcaseKey = GlobalKey();
@@ -196,7 +197,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ShowCaseWidget.of(ctx).startShowCase([
         _chatTabShowcaseKey,
         _manualTabShowcaseKey,
-        _historyShowcaseKey,
+        _historyTabShowcaseKey,
         _moreTabShowcaseKey,
       ]);
     });
@@ -1124,7 +1125,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     Expanded(
                       child: TourStep(
-                        showcaseKey: _historyShowcaseKey,
+                        showcaseKey: _historyTabShowcaseKey,
                         index: 3,
                         total: 4,
                         onNext: _tourNext,
