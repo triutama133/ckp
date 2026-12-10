@@ -342,7 +342,7 @@ class QuickReplyNotificationService {
             1,
           ).subtract(const Duration(milliseconds: 1));
       final label = (period?['label'] as String?)?.isNotEmpty == true
-          ? period!['label'] as String
+          ? localizedPeriodLabel(period!['label'] as String)
           : tr('bulan ini', 'this month');
       final totals = await DBService.instance.getTotalsBetween(
         start,

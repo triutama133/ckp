@@ -64,6 +64,26 @@ class LocaleService {
 String tr(String idText, String enText) =>
     LocaleService.instance.tr(idText, enText);
 
+/// The parser names periods in Indonesian ("bulan ini"); show them in the
+/// language the app is set to. Anything else (a date such as 09/12/2026) is
+/// returned as it is.
+String localizedPeriodLabel(String label) {
+  switch (label.trim().toLowerCase()) {
+    case 'hari ini':
+      return tr('hari ini', 'today');
+    case 'kemarin':
+      return tr('kemarin', 'yesterday');
+    case 'minggu ini':
+      return tr('minggu ini', 'this week');
+    case 'bulan ini':
+      return tr('bulan ini', 'this month');
+    case 'bulan lalu':
+      return tr('bulan lalu', 'last month');
+    default:
+      return label;
+  }
+}
+
 /// Formats [date] using [pattern] in the active app locale, falling back cleanly
 /// if date symbol data has not been initialized in an isolated unit test.
 String formatLocalizedDate(DateTime date, String pattern) {

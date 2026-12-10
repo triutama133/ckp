@@ -2,7 +2,8 @@
 
 ## [Unreleased] - 2026-11-01
 
-### 🌐 Chat follows the app language (1.0.29)
+### 🌐 Chat follows the app language (1.0.29, 1.0.30)
+- Period names in summaries and lists ("bulan ini", "hari ini", ...) are shown in the app language too.
 - Chat cards (saved entry, summary, lists, delete confirmation) and labels such as "Sistem"/"Anggota" now follow the app language instead of always showing Indonesian.
 
 ### ✏️ Move an entry between accounts (1.0.28)

@@ -1921,7 +1921,9 @@ class ChatScreen extends HookWidget {
             period['end'] != null) {
           start = period['start'] as DateTime;
           end = period['end'] as DateTime;
-          periodLabel = (period['label'] as String?) ?? '';
+          periodLabel = localizedPeriodLabel(
+            (period['label'] as String?) ?? '',
+          );
         } else {
           // default to current month
           final now = DateTime.now();

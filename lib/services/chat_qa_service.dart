@@ -35,7 +35,7 @@ class ChatQaService {
           1,
         ).subtract(const Duration(milliseconds: 1));
     final periodLabel = (period?['label'] as String?)?.trim().isNotEmpty == true
-        ? period!['label'] as String
+        ? localizedPeriodLabel(period!['label'] as String)
         : tr('bulan ini', 'this month');
 
     switch (queryType) {
