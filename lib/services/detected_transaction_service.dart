@@ -26,6 +26,8 @@ class DetectedTransactionService {
       DetectedTransactionService._();
 
   static const String prefEnabledKey = 'notif_tx_reader_enabled';
+  /// Reading bank SMS notifications is a separate, explicit opt-in.
+  static const String prefSmsKey = 'notif_tx_reader_sms_enabled';
   static const String saveActionId = 'save_detected_tx';
   static const String dismissActionId = 'dismiss_detected_tx';
   static const String suggestionChannelId = 'tx_suggestions';
@@ -56,10 +58,25 @@ class DetectedTransactionService {
       }
     });
 
+    try {
+      await DBService.instance.pruneDetectedTransactions();
+    } catch (_) {}
     await refreshPending();
     if (await isEnabled()) {
       await syncFromNativeQueue();
     }
+  }
+
+  Future<bool> isSmsEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(prefSmsKey) ?? false;
+  }
+
+  /// The native listener reads this same preference file, so no channel call
+  /// is needed.
+  Future<void> setSmsEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(prefSmsKey, enabled);
   }
 
   Future<void> refreshPending() async {
@@ -153,9 +170,9 @@ class DetectedTransactionService {
         final txParsed = await ParserService.instance.parseText(hintText);
         suggestedCategory = txParsed?.category;
       }
-      suggestedCategory ??= parsed.isIncome
-          ? tr('Pemasukan', 'Income')
-          : tr('Belanja', 'Shopping');
+      // Stored names are the catalog's language-neutral ones; the UI
+      // translates them.
+      suggestedCategory ??= parsed.isIncome ? 'Other Income' : 'Other';
 
       final accounts = await DBService.instance.getAccounts();
       final activeGroup = ActiveSpace.instance.groupId.value;
@@ -297,6 +314,8 @@ class DetectedTransactionService {
       ),
       importance: Importance.high,
       priority: Priority.high,
+      // Amounts and merchants stay off the lock screen.
+      visibility: NotificationVisibility.private,
       styleInformation: BigTextStyleInformation(body),
       actions: [
         AndroidNotificationAction(

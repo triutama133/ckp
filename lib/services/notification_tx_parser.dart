@@ -79,7 +79,6 @@ ParsedNotificationTx? parseBankNotification({
     'gratis ongkir',
     'cashback hingga',
     'cashback s/d',
-    'up to',
     'menangkan',
     'undian',
     'bunga 0%',
@@ -89,7 +88,11 @@ ParsedNotificationTx? parseBankNotification({
     'jangan lupa bayar',
     'tagihan jatuh tempo',
   ];
-  if (rejectCues.any(lower.contains)) return null;
+  // Whole-word match, so "otp" cannot reject "Hotpot" and "up to" cannot
+  // reject "Top up to GoPay".
+  bool has(String cue) =>
+      RegExp('(?<![a-z0-9])${RegExp.escape(cue)}(?![a-z0-9])').hasMatch(lower);
+  if (rejectCues.any(has)) return null;
 
   // Stage 2: Require an explicit completed transaction confirmation cue.
   const txCues = [
@@ -150,7 +153,7 @@ ParsedNotificationTx? parseBankNotification({
     'top up berhasil',
     'topup berhasil',
     'isi saldo berhasil',
-    'kredit',
+    'dikredit',
     'credited',
     'received',
     'refund',

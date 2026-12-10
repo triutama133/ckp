@@ -31,6 +31,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _quickChatNotification = false;
   bool _txReaderEnabled = false;
   bool _txReaderPermission = false;
+  bool _txReaderSms = false;
   bool _loading = true;
   List<Map<String, dynamic>> _realtimeNotifs = [];
   RealtimeChannel? _channel;
@@ -63,6 +64,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         .isEnabled();
     final txReaderPerm = await DetectedTransactionService.instance
         .isPermissionGranted();
+    final txReaderSms = await DetectedTransactionService.instance
+        .isSmsEnabled();
     await DetectedTransactionService.instance.syncFromNativeQueue();
     if (!mounted) return;
     setState(() {
@@ -72,6 +75,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _quickChatNotification = quickEnabled;
       _txReaderEnabled = txReaderEnabled;
       _txReaderPermission = txReaderPerm;
+      _txReaderSms = txReaderSms;
     });
     await _loadRealtimeNotifs();
     _subscribeRealtime();
@@ -165,12 +169,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           content: Text(
             tr(
-              'CoinVlo hanya membaca notifikasi dari aplikasi bank & e-wallet terdaftar '
-                  '100% secara lokal di perangkat untuk memberi saran pencatatan. '
-                  'OTP dan promo diabaikan, dan isi notifikasi tidak pernah diunggah.',
-              'CoinVlo reads notifications from recognized banking and e-wallet apps '
-                  '100% locally on your device to suggest transaction entries. '
-                  'OTPs and promos are ignored, and notification text is never uploaded.',
+              'CoinVlo membaca notifikasi dari aplikasi bank dan e-wallet yang dikenal '
+                  '(mis. BCA, BRImo, Livin, GoPay, OVO, DANA) untuk menyarankan pencatatan. '
+                  'Notifikasi aplikasi lain tidak dibaca.\n\n'
+                  '• Semuanya diproses di HP ini, tidak pernah diunggah.\n'
+                  '• OTP, kode verifikasi, dan promo diabaikan.\n'
+                  '• Kamu yang memutuskan: tiap saran baru dicatat setelah kamu ketuk Simpan.\n'
+                  '• Teks asli notifikasi dihapus setelah saran disimpan atau diabaikan.\n'
+                  '• Bisa dimatikan kapan saja di sini atau di pengaturan Android.',
+              'CoinVlo reads notifications from recognized bank and e-wallet apps '
+                  '(e.g. BCA, BRImo, Livin, GoPay, OVO, DANA) to suggest entries. '
+                  'Notifications from other apps are not read.\n\n'
+                  '• Everything is processed on this phone and never uploaded.\n'
+                  '• OTPs, verification codes and promos are ignored.\n'
+                  '• You stay in control: a suggestion is only recorded after you tap Save.\n'
+                  '• The original notification text is deleted once you save or dismiss a suggestion.\n'
+                  '• You can turn it off any time here or in Android settings.',
             ),
           ),
           actions: [
@@ -537,6 +551,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       onTap: () async {
                         await DetectedTransactionService.instance
                             .openPermissionSettings();
+                      },
+                    ),
+                  if (_txReaderEnabled)
+                    SwitchListTile(
+                      secondary: const SizedBox(width: 40),
+                      title: Text(tr('Termasuk SMS bank', 'Include bank SMS')),
+                      subtitle: Text(
+                        tr(
+                          'Baca juga notifikasi SMS yang berisi nominal transaksi. Mati secara bawaan.',
+                          'Also read SMS notifications that contain a transaction amount. Off by default.',
+                        ),
+                      ),
+                      value: _txReaderSms,
+                      onChanged: (v) async {
+                        setState(() => _txReaderSms = v);
+                        await DetectedTransactionService.instance
+                            .setSmsEnabled(v);
                       },
                     ),
                   ValueListenableBuilder<List<DetectedTransaction>>(

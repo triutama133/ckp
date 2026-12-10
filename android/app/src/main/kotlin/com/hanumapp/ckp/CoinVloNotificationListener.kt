@@ -21,6 +21,8 @@ class CoinVloNotificationListener : NotificationListenerService() {
 	companion object {
 		private const val FLUTTER_PREFS = "FlutterSharedPreferences"
 		private const val KEY_ENABLED = "flutter.notif_tx_reader_enabled"
+		private const val KEY_SMS_ENABLED = "flutter.notif_tx_reader_sms_enabled"
+		private const val KEY_LANGUAGE = "flutter.app_language"
 		private const val QUEUE_PREFS = "CoinVloPendingNotifs"
 		private const val KEY_ITEMS = "items"
 		private const val SUGGESTION_CHANNEL_ID = "tx_suggestions"
@@ -101,7 +103,9 @@ class CoinVloNotificationListener : NotificationListenerService() {
 		if (!flutterPrefs.getBoolean(KEY_ENABLED, false)) return
 
 		val isFinanceApp = FINANCE_PACKAGES.containsKey(pkg)
-		val isSmsApp = SMS_PACKAGES.contains(pkg)
+		// Messaging apps are only read when the user turned on SMS detection.
+		val isSmsApp = SMS_PACKAGES.contains(pkg) &&
+			flutterPrefs.getBoolean(KEY_SMS_ENABLED, false)
 		if (!isFinanceApp && !isSmsApp) return
 
 		val extras = notification.extras ?: return
@@ -163,7 +167,7 @@ class CoinVloNotificationListener : NotificationListenerService() {
 		// App process isn't attached to a FlutterEngine: store into native queue
 		// for drain on next open, and post a non-intrusive tap-to-review notification.
 		appendToQueue(itemId, pkg, appName, title, body, timestamp)
-		showColdBackgroundAlert(appName, title.ifEmpty { body }, body)
+		showColdBackgroundAlert(appName, flutterPrefs.getString(KEY_LANGUAGE, null))
 	}
 
 	private fun resolveAppLabel(pkg: String): String {
@@ -204,15 +208,21 @@ class CoinVloNotificationListener : NotificationListenerService() {
 		prefs.edit().putString(KEY_ITEMS, trimmed.toString()).apply()
 	}
 
-	private fun showColdBackgroundAlert(appName: String, headline: String, body: String) {
+	// The alert never repeats the bank's text: lock screens would show amounts.
+	private fun showColdBackgroundAlert(appName: String, language: String?) {
+		val indonesian = (language ?: java.util.Locale.getDefault().language) == "id"
 		val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 			val channel = NotificationChannel(
 				SUGGESTION_CHANNEL_ID,
-				"Transaction Suggestions",
+				if (indonesian) "Saran Transaksi" else "Transaction Suggestions",
 				NotificationManager.IMPORTANCE_DEFAULT
 			).apply {
-				description = "Prompts to review and log detected bank/e-wallet transactions"
+				description = if (indonesian) {
+					"Ajakan untuk meninjau dan mencatat transaksi bank/e-wallet yang terdeteksi"
+				} else {
+					"Prompts to review and log detected bank/e-wallet transactions"
+				}
 			}
 			nm.createNotificationChannel(channel)
 		}
@@ -227,9 +237,9 @@ class CoinVloNotificationListener : NotificationListenerService() {
 		)
 		val notif = NotificationCompat.Builder(this, SUGGESTION_CHANNEL_ID)
 			.setSmallIcon(R.drawable.ic_stat_coinvlo)
-			.setContentTitle("CoinVlo · Catat dari $appName?")
-			.setContentText(body.ifEmpty { headline })
-			.setStyle(NotificationCompat.BigTextStyle().bigText(body.ifEmpty { headline }))
+			.setContentTitle(if (indonesian) "CoinVlo · Catat dari $appName?" else "CoinVlo · Log from $appName?")
+			.setContentText(if (indonesian) "Ketuk untuk meninjau transaksi ini" else "Tap to review this transaction")
+			.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 			.setAutoCancel(true)
 			.setContentIntent(pi)
 			.build()

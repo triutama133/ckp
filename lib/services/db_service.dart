@@ -4511,6 +4511,10 @@ class DBService {
         'status': 'saved',
         'savedTxId': savedTxId,
         'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+        // The original alert text may hold account numbers; once the entry is
+        // saved we only need the parsed fields.
+        'rawTitle': '',
+        'rawBody': '',
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -4524,9 +4528,37 @@ class DBService {
       {
         'status': 'dismissed',
         'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+        'rawTitle': '',
+        'rawBody': '',
       },
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  /// Keeps the detection inbox small and private: suggestions nobody acted on
+  /// for a week are dismissed, and resolved ones are deleted after a month.
+  Future<void> pruneDetectedTransactions() async {
+    final db = await database;
+    final now = DateTime.now();
+    final weekAgo = now.subtract(const Duration(days: 7)).millisecondsSinceEpoch;
+    final monthAgo =
+        now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+    await db.update(
+      'detected_transactions',
+      {
+        'status': 'dismissed',
+        'resolvedAt': now.millisecondsSinceEpoch,
+        'rawTitle': '',
+        'rawBody': '',
+      },
+      where: "status = 'pending' AND detectedAt < ?",
+      whereArgs: [weekAgo],
+    );
+    await db.delete(
+      'detected_transactions',
+      where: "status != 'pending' AND resolvedAt IS NOT NULL AND resolvedAt < ?",
+      whereArgs: [monthAgo],
     );
   }
 
@@ -4535,6 +4567,8 @@ class DBService {
     await db.update('detected_transactions', {
       'status': 'dismissed',
       'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+      'rawTitle': '',
+      'rawBody': '',
     }, where: "status = 'pending'");
   }
 }
