@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/widgets/tour_step.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
@@ -61,8 +62,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   BuildContext? _showcaseContext;
   bool _interactiveTourPending = false;
   bool _interactiveTourStarted = false;
+  bool _tourActive = false;
 
-  final GlobalKey _dashboardTabShowcaseKey = GlobalKey();
   final GlobalKey _chatTabShowcaseKey = GlobalKey();
   final GlobalKey _manualTabShowcaseKey = GlobalKey();
   final GlobalKey _moreTabShowcaseKey = GlobalKey();
@@ -184,25 +185,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (ctx == null) return;
 
       _interactiveTourStarted = true;
+      _tourActive = true;
       _selected = 0;
       setState(() {});
+      // Shown once: counted as seen the moment it starts, so quitting the
+      // app mid-way never brings it back on every launch. Settings can
+      // replay it.
+      unawaited(TutorialService.instance.markInteractiveAppTourCompleted());
 
-      final on = FeatureVisibility.instance.isOn;
       ShowCaseWidget.of(ctx).startShowCase([
-        _dashboardTabShowcaseKey,
         _chatTabShowcaseKey,
         _manualTabShowcaseKey,
-        _moreTabShowcaseKey,
-        if (on('goals')) _goalsShowcaseKey,
-        _accountsShowcaseKey,
-        if (on('categories')) _categoriesShowcaseKey,
         _historyShowcaseKey,
-        if (on('gold')) _goldShowcaseKey,
-        _notificationsShowcaseKey,
-        _syncShowcaseKey,
-        _settingsShowcaseKey,
+        _moreTabShowcaseKey,
       ]);
     });
+  }
+
+  void _tourNext() {
+    final ctx = _showcaseContext;
+    if (ctx != null) ShowCaseWidget.of(ctx).next();
+  }
+
+  void _endTour() {
+    final ctx = _showcaseContext;
+    if (ctx != null) ShowCaseWidget.of(ctx).dismiss();
+    _interactiveTourPending = false;
+    if (mounted && _tourActive) setState(() => _tourActive = false);
   }
 
   @override
@@ -1006,43 +1015,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
 
     return ShowCaseWidget(
-      onFinish: () async {
+      // A stray tap on the dark area must not skip a step; use the buttons.
+      disableBarrierInteraction: true,
+      onFinish: () {
         _interactiveTourPending = false;
-        await TutorialService.instance.markInteractiveAppTourCompleted();
+        if (mounted) setState(() => _tourActive = false);
       },
       builder: (showcaseContext) {
         _showcaseContext = showcaseContext;
         _scheduleInteractiveTourStart();
         final cs = Theme.of(showcaseContext).colorScheme;
-        return Scaffold(
-          body: SafeArea(
-            child: IndexedStack(index: _selected, children: pages),
-          ),
-          bottomNavigationBar: Container(
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(
-                top: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.45),
-                  width: 0.8,
+        return PopScope(
+          // While the tour is showing, Back closes it instead of leaving the app.
+          canPop: !_tourActive,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _tourActive) _endTour();
+          },
+          child: Scaffold(
+            body: SafeArea(
+              child: IndexedStack(index: _selected, children: pages),
+            ),
+            bottomNavigationBar: Container(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(
+                  top: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.45),
+                    width: 0.8,
+                  ),
                 ),
               ),
-            ),
-            child: BottomAppBar(
-              color: cs.surface,
-              elevation: 0,
-              padding: EdgeInsets.zero,
-              height: 68,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Showcase(
-                      key: _dashboardTabShowcaseKey,
-                      title: tr('Beranda', 'Home'),
-                      description: tr(
-                        'Mulai dari sini: tombol cepat dan ringkasan kondisi keuanganmu.',
-                        'Start here: quick shortcuts and your financial overview.',
-                      ),
+              child: BottomAppBar(
+                color: cs.surface,
+                elevation: 0,
+                padding: EdgeInsets.zero,
+                height: 68,
+                child: Row(
+                  children: [
+                    Expanded(
                       child: _NavItem(
                         kind: CoinVloIconKind.home,
                         label: tr('Beranda', 'Home'),
@@ -1050,52 +1060,60 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         onTap: () => _goToTab(0),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Showcase(
-                      key: _chatTabShowcaseKey,
-                      title: 'Chat',
-                      description: tr(
-                        'Input transaksi cepat lewat percakapan natural.',
-                        'Log expenses quickly using natural conversation.',
-                      ),
-                      child: _NavItem(
-                        kind: CoinVloIconKind.chat,
-                        label: 'Chat',
-                        selected: _selected == 1,
-                        onTap: () => _goToTab(1),
+                    Expanded(
+                      child: TourStep(
+                        showcaseKey: _chatTabShowcaseKey,
+                        index: 1,
+                        total: 4,
+                        onNext: _tourNext,
+                        onSkip: _endTour,
+                        title: tr('Cukup ketik seperti chat', 'Just type it'),
+                        description: tr(
+                          'Tulis "makan siang 25rb" dan CoinVlo memilihkan kategori serta akunnya. Bisa juga bertanya: "pengeluaran terbesar bulan ini?"',
+                          'Type "lunch 25k" and CoinVlo picks the category and account. You can also ask: "biggest expense this month?"',
+                        ),
+                        child: _NavItem(
+                          kind: CoinVloIconKind.chat,
+                          label: 'Chat',
+                          selected: _selected == 1,
+                          onTap: () => _goToTab(1),
+                        ),
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Showcase(
-                      key: _manualTabShowcaseKey,
-                      title: tr('Catat', 'Add'),
-                      description: tr(
-                        'Tombol bulat ini untuk mencatat pengeluaran, pemasukan, atau lewat chat.',
-                        'Tap this button to record an expense, income, or via chat.',
-                      ),
-                      child: Tooltip(
-                        message: tr('Catat transaksi', 'Add transaction'),
-                        child: Semantics(
-                          button: true,
-                          label: tr('Catat transaksi', 'Add transaction'),
-                          child: Material(
-                            color: cs.primary,
-                            shape: const CircleBorder(),
-                            elevation: 2,
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              onTap: _showQuickAdd,
-                              child: SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: Center(
-                                  child: CoinVloIcon(
-                                    CoinVloIconKind.add,
-                                    size: 24,
-                                    color: cs.onPrimary,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: TourStep(
+                        showcaseKey: _manualTabShowcaseKey,
+                        index: 2,
+                        total: 4,
+                        onNext: _tourNext,
+                        onSkip: _endTour,
+                        title: tr('Atau isi lewat formulir', 'Or use the form'),
+                        description: tr(
+                          'Ketuk tombol + untuk mencatat pengeluaran, pemasukan, atau transfer langkah demi langkah.',
+                          'Tap + to record an expense, income or transfer step by step.',
+                        ),
+                        child: Tooltip(
+                          message: tr('Catat transaksi', 'Add transaction'),
+                          child: Semantics(
+                            button: true,
+                            label: tr('Catat transaksi', 'Add transaction'),
+                            child: Material(
+                              color: cs.primary,
+                              shape: const CircleBorder(),
+                              elevation: 2,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: _showQuickAdd,
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: CoinVloIcon(
+                                      CoinVloIconKind.add,
+                                      size: 24,
+                                      color: cs.onPrimary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1104,38 +1122,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: _NavItem(
-                      kind: CoinVloIconKind.history,
-                      label: tr('Riwayat', 'History'),
-                      selected: _selected == 4,
-                      onTap: () => _goToTab(4),
-                    ),
-                  ),
-                  Expanded(
-                    child: Showcase(
-                      key: _moreTabShowcaseKey,
-                      title: 'Menu',
-                      description: tr(
-                        'Semua fitur ada di sini. Cari dengan kotak pencarian atau pilih favoritmu.',
-                        'All features live here. Search or customize your favorites.',
-                      ),
-                      disposeOnTap: true,
-                      onTargetClick: () {
-                        if (mounted) {
-                          setState(() => _selected = 3);
-                        }
-                      },
-                      child: _NavItem(
-                        kind: CoinVloIconKind.menu,
-                        label: 'Menu',
-                        selected: _selected == 3,
-                        onTap: () => _goToTab(3),
+                    Expanded(
+                      child: TourStep(
+                        showcaseKey: _historyShowcaseKey,
+                        index: 3,
+                        total: 4,
+                        onNext: _tourNext,
+                        onSkip: _endTour,
+                        title: tr('Semua catatanmu', 'All your records'),
+                        description: tr(
+                          'Ketuk untuk mengubah, geser ke kiri untuk menghapus. Cari dan filter kapan saja.',
+                          'Tap to edit, swipe left to delete. Search and filter any time.',
+                        ),
+                        child: _NavItem(
+                          kind: CoinVloIconKind.history,
+                          label: tr('Riwayat', 'History'),
+                          selected: _selected == 4,
+                          onTap: () => _goToTab(4),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: TourStep(
+                        showcaseKey: _moreTabShowcaseKey,
+                        index: 4,
+                        total: 4,
+                        onNext: _tourNext,
+                        onSkip: _endTour,
+                        title: tr('Fitur lainnya', 'More features'),
+                        description: tr(
+                          'Anggaran, target, tagihan rutin, dan lainnya ada di Menu. Cari atau pilih favoritmu.',
+                          'Budgets, goals, recurring bills and more live in Menu. Search or pick your favourites.',
+                        ),
+                        child: _NavItem(
+                          kind: CoinVloIconKind.menu,
+                          label: 'Menu',
+                          selected: _selected == 3,
+                          onTap: () => _goToTab(3),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
