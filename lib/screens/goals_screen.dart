@@ -83,7 +83,9 @@ class GoalsScreen extends HookWidget {
             } catch (_) {}
           }
           final avgMonthly = count > 0 ? totalIncome / count : 0.0;
-          final target = avgMonthly * 6 > 0 ? avgMonthly * 6 : 18000000.0;
+          final target = avgMonthly * 6 > 0
+              ? avgMonthly * 6
+              : CurrencyService.instance.spec.value.starterEmergencyTarget;
           await DBService.instance.insertGoalIfNameMissing(
             Goal(
               id: uuid.v4(),

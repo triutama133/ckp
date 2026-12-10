@@ -683,8 +683,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             icon: Icons.tune_rounded,
             title: tr('Atur fitur', 'Features'),
             subtitle: tr(
-              '${FeatureVisibility.instance.enabledCount} dari ${optionalFeatureIds.length} fitur tambahan aktif: Target, Anggaran, Tagihan, Emas, Kategori',
-              '${FeatureVisibility.instance.enabledCount} of ${optionalFeatureIds.length} extra features on: Goals, Budgets, Bills, Gold, Categories',
+              '${FeatureVisibility.instance.enabledCount} dari ${optionalFeatureIds.length} fitur tambahan aktif · ketuk untuk memilih',
+              '${FeatureVisibility.instance.enabledCount} of ${optionalFeatureIds.length} extra features on · tap to choose',
             ),
             color: CoinVloBrand.tileSlate,
             onTap: _editFeatures,

@@ -2,6 +2,12 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🔧 Audit fixes (1.0.36)
+- **Fixed on Android:** "Sync now" failed with a database error ("Cannot bind argument … 0 parameters") because of how chat messages were queried. Syncing now works; as a guest it tells you to sign in instead of showing an error.
+- Chat understands "biggest expense this month" / "pengeluaran terbesar" and answers with your top categories.
+- The starter Emergency Fund target now fits your currency (it was 18,000,000 in every currency).
+- The "Dicatat ke / Record to" label and the Features card follow the app language and read clearly.
+
 ### 🧩 Icons, cash-flow and transaction detection (1.0.35)
 - New CoinVlo icon set and badges (History, Chat, Home tiles), a new app and notification-bar icon.
 - **Cash-flow:** a "safe to spend" card and proactive cash-flow alerts based on your payday window; reports can be asked for in Chat ("laporan PDF bulan lalu") and come back as a PDF/CSV card.

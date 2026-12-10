@@ -378,9 +378,14 @@ class SyncService {
         '(updatedAt IS NULL OR updatedAt >= ? OR (deletedAt IS NOT NULL AND deletedAt >= ?))';
     // Chat messages are uploaded one by one when typed (AutoSyncService);
     // this pass only downloads what the others wrote.
-    if (table == 'messages') localWhere = '1 = 0';
-    final localWhereArgs = <Object?>[lastSyncMs, lastSyncMs];
-    if (_isGroupScopedCloudTable(table)) {
+    // No placeholders in that clause, so no bind arguments either: Android's
+    // SQLite throws "Cannot bind argument ... 0 parameters" otherwise.
+    final skipLocalUpload = table == 'messages';
+    if (skipLocalUpload) localWhere = '1 = 0';
+    final localWhereArgs = skipLocalUpload
+        ? <Object?>[]
+        : <Object?>[lastSyncMs, lastSyncMs];
+    if (!skipLocalUpload && _isGroupScopedCloudTable(table)) {
       localWhere += ' AND groupId IS NOT NULL';
     }
     final localRows = await db.query(

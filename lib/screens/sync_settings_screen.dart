@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
@@ -80,6 +81,19 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
   }
 
   Future<void> _syncNow() async {
+    if (!AuthService.instance.isLoggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Masuk dulu untuk sinkronisasi. Data di HP ini tetap aman.',
+              'Sign in first to sync. Your data on this phone is safe.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _syncing = true);
     try {
       await SyncService.instance.syncAll();

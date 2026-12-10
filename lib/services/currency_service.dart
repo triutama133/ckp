@@ -93,6 +93,19 @@ class CurrencySpec {
     jpy,
   ];
 
+  /// A believable first "emergency fund" target for a brand-new user whose
+  /// income history isn't known yet (about 3 months of a modest budget).
+  double get starterEmergencyTarget {
+    switch (code) {
+      case 'IDR':
+        return 18000000;
+      case 'JPY':
+        return 600000;
+      default:
+        return 3000;
+    }
+  }
+
   static CurrencySpec byCode(String? code) {
     final normalized = code?.trim().toUpperCase();
     for (final s in supported) {
