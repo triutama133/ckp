@@ -302,11 +302,10 @@ DateTime? parseDate(String text, {DateTime? now}) {
   }
   // "3 hari lalu", "2 minggu lalu", "3 days ago", "a week ago"
   final ago = RegExp(
-    r'(\d{1,3}|an?|se)\s*(hari|minggu|bulan|days?|weeks?|months?)\s+(?:yang\s+)?(?:lalu|ago|kemarin)',
+    r'(?<![a-z0-9])(\d{1,3}\s*|an?\s+|se)(hari|minggu|bulan|days?|weeks?|months?)\s+(?:yang\s+)?(?:lalu|ago)\b',
   ).firstMatch(lower);
   if (ago != null) {
-    final raw = ago.group(1)!;
-    final n = int.tryParse(raw) ?? 1;
+    final n = int.tryParse(ago.group(1)!.trim()) ?? 1;
     final unit = ago.group(2)!;
     if (unit.startsWith('hari') || unit.startsWith('day')) {
       return today.subtract(Duration(days: n));

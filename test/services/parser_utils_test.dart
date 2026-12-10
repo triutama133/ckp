@@ -74,6 +74,18 @@ void main() {
       expect(parseDate('belanja minggu lalu', now: now), isNull);
     });
 
+    test('"N hari/minggu lalu" and "N days ago" count back from today', () {
+      final today = DateTime(now.year, now.month, now.day);
+      expect(parseDate('beli buku 2 hari lalu', now: now),
+          today.subtract(const Duration(days: 2)));
+      expect(parseDate('makan 2 minggu lalu', now: now),
+          today.subtract(const Duration(days: 14)));
+      expect(parseDate('lunch 3 days ago', now: now),
+          today.subtract(const Duration(days: 3)));
+      expect(parseDate('rent a week ago', now: now),
+          today.subtract(const Duration(days: 7)));
+    });
+
     test('numeric and named dates', () {
       expect(parseDate('makan 15/10', now: now), DateTime(2026, 10, 15));
       expect(parseDate('makan 15-10-2024', now: now), DateTime(2024, 10, 15));
