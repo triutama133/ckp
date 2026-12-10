@@ -105,6 +105,36 @@ String buildTransactionsCsv(
   return '${lines.join('\r\n')}\r\n';
 }
 
+class GeneratedReportResult {
+  final File file;
+  final String format;
+  final String title;
+  final String periodLabel;
+  final String spaceLabel;
+  final double income;
+  final double expense;
+  final int txCount;
+  final DateTime start;
+  final DateTime end;
+  final String? categoryFilter;
+  final String? groupId;
+
+  const GeneratedReportResult({
+    required this.file,
+    required this.format,
+    required this.title,
+    required this.periodLabel,
+    required this.spaceLabel,
+    required this.income,
+    required this.expense,
+    required this.txCount,
+    required this.start,
+    required this.end,
+    this.categoryFilter,
+    this.groupId,
+  });
+}
+
 /// Builds a printable multi-page PDF statement for [transactions].
 Future<Uint8List> buildTransactionsPdfBytes(
   List<TransactionModel> transactions, {
@@ -112,6 +142,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
   required String periodLabel,
   required String spaceLabel,
   Map<String, String> accountNames = const {},
+  List<Account> accounts = const [],
   DateTime? generatedAt,
 }) async {
   final doc = pw.Document();
@@ -119,6 +150,8 @@ Future<Uint8List> buildTransactionsPdfBytes(
   final nowStr = DateFormat(
     'dd/MM/yyyy HH:mm',
   ).format(generatedAt ?? DateTime.now());
+  const brandEmerald = PdfColor.fromInt(0xFF0B673E);
+  const brandGold = PdfColor.fromInt(0xFFF6BD32);
 
   double totalIncome = 0;
   double totalExpense = 0;
@@ -148,6 +181,8 @@ Future<Uint8List> buildTransactionsPdfBytes(
     ..sort((a, b) => b.value.compareTo(a.value));
 
   final net = totalIncome - totalExpense;
+  final pageFooterLabel = tr('Halaman', 'Page');
+  final ofLabel = tr('dari', 'of');
 
   doc.addPage(
     pw.MultiPage(
@@ -156,21 +191,64 @@ Future<Uint8List> buildTransactionsPdfBytes(
       footer: (ctx) => pw.Align(
         alignment: pw.Alignment.centerRight,
         child: pw.Text(
-          'Halaman ${ctx.pageNumber} dari ${ctx.pagesCount}',
+          '$pageFooterLabel ${ctx.pageNumber} $ofLabel ${ctx.pagesCount}',
           style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
         ),
       ),
       build: (ctx) => [
-        pw.Text(
-          _pdfSafe(title),
-          style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-        ),
-        pw.SizedBox(height: 4),
-        pw.Text(
-          _pdfSafe(
-            'Ruang: $spaceLabel  |  Periode: $periodLabel  |  Dicetak: $nowStr',
+        pw.Container(
+          width: double.infinity,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: const pw.BoxDecoration(
+            color: brandEmerald,
+            borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
           ),
-          style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    _pdfSafe(title),
+                    style: pw.TextStyle(
+                      fontSize: 17,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.white,
+                    ),
+                  ),
+                  pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: const pw.BoxDecoration(
+                      color: brandGold,
+                      borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
+                    ),
+                    child: pw.Text(
+                      'CoinVlo',
+                      style: pw.TextStyle(
+                        fontSize: 9,
+                        fontWeight: pw.FontWeight.bold,
+                        color: brandEmerald,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              pw.SizedBox(height: 6),
+              pw.Text(
+                _pdfSafe(
+                  '${tr('Kantong', 'Space')}: $spaceLabel  |  ${tr('Periode', 'Period')}: $periodLabel  |  ${tr('Dicetak', 'Generated')}: $nowStr',
+                ),
+                style: const pw.TextStyle(
+                  fontSize: 9.5,
+                  color: PdfColors.grey100,
+                ),
+              ),
+            ],
+          ),
         ),
         pw.SizedBox(height: 14),
         pw.Container(
@@ -195,6 +273,35 @@ Future<Uint8List> buildTransactionsPdfBytes(
             ],
           ),
         ),
+        if (accounts.isNotEmpty) ...[
+          pw.SizedBox(height: 14),
+          pw.Text(
+            tr('Posisi Saldo Akun', 'Account Balances Snapshot'),
+            style: pw.TextStyle(fontSize: 11.5, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headerStyle: pw.TextStyle(
+              fontSize: 9,
+              fontWeight: pw.FontWeight.bold,
+            ),
+            cellStyle: const pw.TextStyle(fontSize: 9),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            headers: [
+              tr('Akun', 'Account'),
+              tr('Jenis', 'Type'),
+              tr('Saldo', 'Balance'),
+            ],
+            data: [
+              for (final acc in accounts.take(12))
+                [
+                  _pdfSafe(acc.name),
+                  _pdfSafe(acc.type),
+                  formatRupiah(acc.balance),
+                ],
+            ],
+          ),
+        ],
         if (topExpenseCats.isNotEmpty) ...[
           pw.SizedBox(height: 16),
           pw.Text(
@@ -354,7 +461,7 @@ class ReportExportService {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'text/csv')],
-        subject: 'Laporan Transaksi CSV',
+        subject: tr('Laporan Transaksi CSV', 'Transactions report (CSV)'),
         sharePositionOrigin: origin,
       ),
     );
@@ -382,7 +489,167 @@ class ReportExportService {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path, mimeType: 'application/pdf')],
-        subject: 'Laporan Keuangan PDF',
+        subject: tr('Laporan Keuangan PDF', 'Financial report (PDF)'),
+        sharePositionOrigin: origin,
+      ),
+    );
+  }
+
+  Future<GeneratedReportResult> generateReportForPeriod({
+    required DateTime start,
+    required DateTime end,
+    required String periodLabel,
+    String? groupId,
+    String format = 'pdf',
+    String? categoryFilter,
+    Directory? outputDirOverride,
+  }) async {
+    final normalizedFormat = format == 'csv' ? 'csv' : 'pdf';
+    final rawTxs = await DBService.instance.getTransactionsBetween(
+      start,
+      end,
+      groupId: groupId,
+    );
+    final filterNeedle = categoryFilter?.trim().toLowerCase();
+    final txs = (filterNeedle != null && filterNeedle.isNotEmpty)
+        ? rawTxs.where((t) {
+            final cat = (t.category ?? '').toLowerCase();
+            final desc = (t.description ?? '').toLowerCase();
+            return cat.contains(filterNeedle) || desc.contains(filterNeedle);
+          }).toList()
+        : rawTxs;
+
+    double income = 0;
+    double expense = 0;
+    for (final tx in txs) {
+      if (countsAsIncome(
+        isIncome: tx.isIncome,
+        type: tx.type,
+        goalId: tx.goalId,
+      )) {
+        income += tx.amount;
+      }
+      if (countsAsExpense(
+        isIncome: tx.isIncome,
+        type: tx.type,
+        goalId: tx.goalId,
+      )) {
+        expense += tx.amount;
+      }
+    }
+
+    final (accountsMap, groupsMap) = await _lookupNames();
+    final allAccounts = await DBService.instance.getAccounts();
+    final scopedAccounts = allAccounts.where((a) {
+      if (groupId != null && groupId.isNotEmpty && groupId != 'all') {
+        return a.scope == 'group' && a.groupId == groupId;
+      }
+      return a.scope == 'personal' || a.groupId == null;
+    }).toList();
+
+    final spaceLabel =
+        (groupId == null || groupId.isEmpty || groupId == 'personal')
+        ? tr('Pribadi', 'Personal')
+        : (groupsMap[groupId] ?? tr('Ruang Bersama', 'Shared Space'));
+
+    final baseTitle = tr(
+      'Laporan Keuangan CoinVlo',
+      'CoinVlo Financial Report',
+    );
+    final fullTitle =
+        (categoryFilter != null && categoryFilter.trim().isNotEmpty)
+        ? '$baseTitle · ${categoryFilter.trim()}'
+        : baseTitle;
+
+    Directory baseDir;
+    if (outputDirOverride != null) {
+      baseDir = outputDirOverride;
+    } else {
+      try {
+        final appDocs = await getApplicationDocumentsDirectory();
+        baseDir = Directory('${appDocs.path}/reports');
+        if (!await baseDir.exists()) {
+          await baseDir.create(recursive: true);
+        }
+      } catch (_) {
+        baseDir = await getTemporaryDirectory();
+      }
+    }
+
+    final ext = normalizedFormat == 'csv' ? 'csv' : 'pdf';
+    final file = File('${baseDir.path}/coinvlo-report-${_fileStamp()}.$ext');
+
+    if (normalizedFormat == 'csv') {
+      final csv = buildTransactionsCsv(
+        txs,
+        accountNames: accountsMap,
+        groupNames: groupsMap,
+      );
+      await file.writeAsBytes([
+        ...utf8.encode('\uFEFF'),
+        ...utf8.encode(csv),
+      ], flush: true);
+    } else {
+      final bytes = await buildTransactionsPdfBytes(
+        txs,
+        title: fullTitle,
+        periodLabel: periodLabel,
+        spaceLabel: spaceLabel,
+        accountNames: accountsMap,
+        accounts: scopedAccounts,
+      );
+      await file.writeAsBytes(bytes, flush: true);
+    }
+
+    return GeneratedReportResult(
+      file: file,
+      format: normalizedFormat,
+      title: fullTitle,
+      periodLabel: periodLabel,
+      spaceLabel: spaceLabel,
+      income: income,
+      expense: expense,
+      txCount: txs.length,
+      start: start,
+      end: end,
+      categoryFilter: categoryFilter,
+      groupId: groupId,
+    );
+  }
+
+  Future<void> shareGeneratedReport(
+    BuildContext context, {
+    required String filePath,
+    String format = 'pdf',
+    DateTime? start,
+    DateTime? end,
+    String? periodLabel,
+    String? groupId,
+    String? categoryFilter,
+  }) async {
+    final origin = _shareOrigin(context);
+    var file = File(filePath);
+    if (!await file.exists() && start != null && end != null) {
+      final regenerated = await generateReportForPeriod(
+        start: start,
+        end: end,
+        periodLabel: periodLabel ?? tr('periode', 'period'),
+        groupId: groupId,
+        format: format,
+        categoryFilter: categoryFilter,
+      );
+      file = regenerated.file;
+    }
+    if (!await file.exists()) return;
+
+    final mimeType = format == 'csv' ? 'text/csv' : 'application/pdf';
+    final subject = format == 'csv'
+        ? tr('Laporan Keuangan CSV CoinVlo', 'CoinVlo CSV Report')
+        : tr('Laporan Keuangan PDF CoinVlo', 'CoinVlo PDF Report');
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: mimeType)],
+        subject: subject,
         sharePositionOrigin: origin,
       ),
     );

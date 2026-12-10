@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -52,6 +53,20 @@ class ChatQaService {
         return _answerGoal(target: target, groupId: groupId);
       case 'compare':
         return _answerCompare(groupId: groupId);
+      case 'safe_spend':
+        final snap = await CashflowService.instance.loadSnapshot(
+          groupId: groupId,
+        );
+        return ChatQueryAnswer(
+          text: CashflowService.formatSafeSpendReply(snap),
+        );
+      case 'cashflow':
+        final snap = await CashflowService.instance.loadSnapshot(
+          groupId: groupId,
+        );
+        return ChatQueryAnswer(
+          text: CashflowService.formatCashflowForecastReply(snap),
+        );
       case 'category':
         return _answerCategorySpend(
           target: target ?? '',

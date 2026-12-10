@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -97,16 +98,7 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Theme.of(context).colorScheme.primary,
-              Theme.of(context).colorScheme.secondary,
-            ],
-          ),
-        ),
+        color: CoinVloBrand.emerald,
         child: Center(
           child: AnimatedBuilder(
             animation: _animationController,

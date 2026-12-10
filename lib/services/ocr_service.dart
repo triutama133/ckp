@@ -42,6 +42,10 @@ class OCRService {
     }
   }
 
+  /// Scans an already saved image file (e.g., from OS Share-Sheet).
+  Future<ReceiptData> scanFilePath(String imagePath) =>
+      _processImage(imagePath);
+
   /// Process image and extract receipt data
   Future<ReceiptData> _processImage(String imagePath) async {
     final inputImage = InputImage.fromFilePath(imagePath);
@@ -58,11 +62,11 @@ class OCRService {
     }
 
     // Parse receipt data
-    return await _parseReceiptLines(lines, imagePath);
+    return parseReceiptLines(lines, imagePath);
   }
 
-  /// Parse text lines to extract receipt information
-  Future<ReceiptData> _parseReceiptLines(
+  /// Parses OCR text lines (supports retail receipts and QRIS / transfer screenshots).
+  Future<ReceiptData> parseReceiptLines(
     List<String> lines,
     String imagePath,
   ) async {
@@ -73,27 +77,85 @@ class OCRService {
 
     // Common patterns
     final amountPattern = RegExp(
-      r'(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)',
+      r'(?:Rp\.?\s*|IDR\s*)?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)',
+      caseSensitive: false,
+    );
+    final explicitRpPattern = RegExp(
+      r'(?:Rp\.?\s*|IDR\s*)(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?|\d+)',
+      caseSensitive: false,
     );
     final datePattern = RegExp(r'(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})');
 
-    // Keywords for identifying total
-    final totalKeywords = [
-      'total',
+    // Keywords for identifying total (retail + QRIS / transfer screens)
+    const totalKeywords = [
       'grand total',
+      'total bayar',
+      'total pembayaran',
+      'total transaksi',
       'sub total',
+      'total',
+      'nominal',
       'jumlah',
+      'dibayar',
       'amount',
     ];
 
-    for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].toLowerCase();
-      final originalLine = lines[i];
+    const ignoreHeaderPhrases = [
+      'pembayaran berhasil',
+      'transaksi berhasil',
+      'transfer berhasil',
+      'payment successful',
+      'qris',
+      'detail transaksi',
+      'bukti transaksi',
+      'struk transaksi',
+    ];
 
-      // Extract merchant name (usually first non-empty line)
+    const recipientLabelPatterns = [
+      'penerima',
+      'kepada',
+      'merchant',
+      'diterima oleh',
+      'bayar ke',
+      'tujuan',
+    ];
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i].toLowerCase().trim();
+      final originalLine = lines[i].trim();
+      if (originalLine.isEmpty) continue;
+
+      // Explicit QRIS/transfer recipient label: inline ("Penerima: Kopi Kenangan") or next line
+      for (final label in recipientLabelPatterns) {
+        if (line.startsWith(label)) {
+          final inline = originalLine
+              .replaceFirst(
+                RegExp('^$label[:\\s\\-]*', caseSensitive: false),
+                '',
+              )
+              .trim();
+          if (inline.length >= 2 && !_isNumericLine(inline)) {
+            merchantName = inline;
+            break;
+          }
+          if (i + 1 < lines.length) {
+            final nextLine = lines[i + 1].trim();
+            if (nextLine.length >= 2 &&
+                !_isNumericLine(nextLine) &&
+                !explicitRpPattern.hasMatch(nextLine)) {
+              merchantName = nextLine;
+              break;
+            }
+          }
+        }
+      }
+
+      // Generic first non-numeric, non-status line fallback for retail receipts
       if (merchantName == null &&
           originalLine.length > 3 &&
-          !_isNumericLine(originalLine)) {
+          !_isNumericLine(originalLine) &&
+          !ignoreHeaderPhrases.any((p) => line.contains(p)) &&
+          !RegExp(r'^\d{1,2}[:.]\d{2}$').hasMatch(originalLine)) {
         merchantName = originalLine;
       }
 
@@ -105,15 +167,31 @@ class OCRService {
         }
       }
 
-      // Extract total amount
+      // Extract total amount (same line OR immediately following line in QRIS UIs)
       if (totalAmount == null) {
         for (final keyword in totalKeywords) {
           if (line.contains(keyword)) {
             final amountMatch = amountPattern.firstMatch(originalLine);
             if (amountMatch != null) {
               totalAmount = _parseAmountText(amountMatch.group(1)!);
-              break;
+            } else if (i + 1 < lines.length) {
+              final nextMatch = amountPattern.firstMatch(lines[i + 1].trim());
+              if (nextMatch != null) {
+                totalAmount = _parseAmountText(nextMatch.group(1)!);
+              }
             }
+            if (totalAmount != null) break;
+          }
+        }
+      }
+
+      // Explicit "Rp 35.000" standalone hero line in QRIS/e-wallet confirmations
+      if (totalAmount == null && explicitRpPattern.hasMatch(originalLine)) {
+        final m = explicitRpPattern.firstMatch(originalLine);
+        if (m != null) {
+          final parsedRp = _parseAmountText(m.group(1)!);
+          if (parsedRp != null && parsedRp >= 500) {
+            totalAmount = parsedRp;
           }
         }
       }

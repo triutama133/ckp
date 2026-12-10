@@ -8,6 +8,8 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart'
     show ParsedTransaction;
+import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 /// Rich content for a chat reply. The reply's plain text is always stored
@@ -102,6 +104,36 @@ class SavingsCardData extends ChatCardData {
   SavingsCardData({required this.rows});
 }
 
+class PdfReportCardData extends ChatCardData {
+  final String title;
+  final String periodLabel;
+  final String spaceLabel;
+  final String filePath;
+  final String format;
+  final int txCount;
+  final double income;
+  final double expense;
+  final String? categoryFilter;
+  final String? startIso;
+  final String? endIso;
+  final String? groupId;
+
+  PdfReportCardData({
+    required this.title,
+    required this.periodLabel,
+    required this.spaceLabel,
+    required this.filePath,
+    this.format = 'pdf',
+    required this.txCount,
+    required this.income,
+    required this.expense,
+    this.categoryFilter,
+    this.startIso,
+    this.endIso,
+    this.groupId,
+  });
+}
+
 /// One-line title for a transaction row.
 String transactionTitle(TransactionModel t) {
   final cat = t.category?.trim() ?? '';
@@ -128,6 +160,7 @@ class ChatCardView extends StatelessWidget {
         DeleteCardData d => _DeleteView(d),
         SavingsCardData d => _SavingsView(d),
         SavedCardData d => _SavedView(tx: d.tx, footer: d.footer),
+        PdfReportCardData d => _PdfReportView(d),
       },
     );
   }
@@ -139,6 +172,7 @@ Widget _header(
   BuildContext context,
   IconData icon,
   String title, {
+  CoinVloIconKind? customIcon,
   Color? color,
   String? trailing,
 }) {
@@ -147,7 +181,10 @@ Widget _header(
   final c = color ?? cs.onSurface;
   return Row(
     children: [
-      Icon(icon, size: 20, color: c),
+      if (customIcon != null)
+        CoinVloIcon(customIcon, size: 20, color: c)
+      else
+        Icon(icon, size: 20, color: c),
       const SizedBox(width: 8),
       Expanded(
         child: Text(
@@ -164,14 +201,6 @@ Widget _header(
         ),
     ],
   );
-}
-
-IconData _iconForTx(TransactionModel t) {
-  final type = (t.type ?? '').replaceAll('_out', '');
-  if (t.isIncome) return Icons.south_west_rounded;
-  if (type == 'saving') return Icons.savings_outlined;
-  if (type == 'investment') return Icons.trending_up_rounded;
-  return Icons.north_east_rounded;
 }
 
 Color _colorForTx(BuildContext context, TransactionModel t) => context.finance
@@ -288,8 +317,8 @@ class _ListView extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 7),
               child: Row(
                 children: [
-                  IconBadge(
-                    _iconForTx(t),
+                  CoinVloBadge(
+                    coinVloIconForTxType(t.type, isIncome: t.isIncome),
                     color: _colorForTx(context, t),
                     size: 32,
                   ),
@@ -575,6 +604,7 @@ class _SavingsView extends StatelessWidget {
           context,
           Icons.savings_outlined,
           tr('Tabungan per kategori', 'Savings by category'),
+          customIcon: CoinVloIconKind.saving,
           color: f.saving,
         ),
         const SizedBox(height: 6),
@@ -709,7 +739,11 @@ class _SavedView extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle, size: 18, color: color),
+            CoinVloIcon(
+              coinVloIconForTxType(tx.type, isIncome: tx.isIncome),
+              size: 18,
+              color: color,
+            ),
             const SizedBox(width: 6),
             Text(
               '${tr('Tercatat', 'Saved')} · $_typeLabel',
@@ -804,5 +838,156 @@ class _AccountChipState extends State<_AccountChip> {
     final name = _name;
     if (name == null || name.isEmpty) return const SizedBox.shrink();
     return widget.chip(Icons.account_balance_wallet_outlined, name);
+  }
+}
+
+class _PdfReportView extends StatefulWidget {
+  final PdfReportCardData d;
+
+  const _PdfReportView(this.d);
+
+  @override
+  State<_PdfReportView> createState() => _PdfReportViewState();
+}
+
+class _PdfReportViewState extends State<_PdfReportView> {
+  bool _sharing = false;
+
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await ReportExportService.instance.shareGeneratedReport(
+        context,
+        filePath: widget.d.filePath,
+        format: widget.d.format,
+        start: widget.d.startIso != null
+            ? DateTime.tryParse(widget.d.startIso!)
+            : null,
+        end: widget.d.endIso != null
+            ? DateTime.tryParse(widget.d.endIso!)
+            : null,
+        periodLabel: widget.d.periodLabel,
+        groupId: widget.d.groupId,
+        categoryFilter: widget.d.categoryFilter,
+      );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final f = context.finance;
+    final d = widget.d;
+    final isCsv = d.format == 'csv';
+    final formatBadge = isCsv ? 'CSV' : 'PDF';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(
+          context,
+          isCsv ? Icons.table_chart_outlined : Icons.picture_as_pdf_outlined,
+          d.title,
+          color: cs.primary,
+          trailing: formatBadge,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${d.periodLabel} · ${d.spaceLabel}',
+          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Masuk', 'In'),
+                      style: tt.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    MoneyText(
+                      d.income,
+                      color: f.income,
+                      style: tt.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr('Keluar', 'Out'),
+                      style: tt.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    MoneyText(
+                      d.expense,
+                      color: f.expense,
+                      style: tt.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    tr('Data', 'Items'),
+                    style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  Text(
+                    '${d.txCount}',
+                    style: tt.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _sharing ? null : _share,
+            icon: _sharing
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.ios_share_rounded, size: 17),
+            label: Text(
+              isCsv
+                  ? tr('Bagikan / Simpan CSV', 'Share / Save CSV')
+                  : tr('Bagikan / Simpan PDF', 'Share / Save PDF'),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

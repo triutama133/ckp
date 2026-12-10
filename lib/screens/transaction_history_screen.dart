@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:intl/intl.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 
@@ -1195,17 +1196,6 @@ class _HistoryRow extends StatelessWidget {
     }
   }
 
-  IconData get _icon {
-    if (tx.isIncome) return Icons.south_west_rounded;
-    if (tx.type == 'saving' || tx.type == 'saving_out') {
-      return Icons.savings_outlined;
-    }
-    if (tx.type == 'investment' || tx.type == 'investment_out') {
-      return Icons.trending_up_rounded;
-    }
-    return Icons.north_east_rounded;
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -1213,6 +1203,7 @@ class _HistoryRow extends StatelessWidget {
     final f = context.finance;
     final type = (tx.type ?? '').replaceAll('_out', '');
     final color = f.forType(type, isIncome: tx.isIncome);
+    final customKind = coinVloIconForTxType(tx.type, isIncome: tx.isIncome);
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
         : (categoryName ?? tr('Transaksi', 'Transaction'));
@@ -1246,7 +1237,7 @@ class _HistoryRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              IconBadge(_icon, color: color, size: 40),
+              CoinVloBadge(customKind, color: color, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

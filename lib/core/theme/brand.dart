@@ -1,22 +1,21 @@
 import 'package:flutter/material.dart';
 
-/// CoinVlo's colours, taken from the app icon: a deep emerald that fades to
-/// ocean blue, with one small gold accent. Everything else in the app derives
-/// from these so the icon, the screens and the tiles look like one product.
+/// CoinVlo's core two-color identity: a bold deep emerald green paired with
+/// warm gold (and pure white on dark/emerald surfaces).
 abstract final class CoinVloBrand {
   static const Color emerald = Color(0xFF0B673E);
-  static const Color teal = Color(0xFF066061);
+  static const Color teal = Color(0xFF0B673E);
   static const Color ocean = Color(0xFF015A83);
   static const Color gold = Color(0xFFF6BD32);
 
-  /// The colour the whole Material scheme grows from (between emerald and teal).
-  static const Color seed = Color(0xFF0A6559);
+  /// The colour the whole Material scheme grows from.
+  static const Color seed = Color(0xFF0B673E);
 
-  /// The icon's own gradient, for splash/login headers.
+  /// Kept for backwards compatibility; splash now uses flat [emerald].
   static const LinearGradient gradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [emerald, teal, ocean],
+    colors: [emerald, emerald],
   );
 
   // Tile colours: same depth and softness so a row of tiles looks like a

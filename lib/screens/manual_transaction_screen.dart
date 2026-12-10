@@ -15,6 +15,7 @@ import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:showcaseview/showcaseview.dart';
@@ -1028,7 +1029,7 @@ class ManualTransactionScreen extends HookWidget {
                               Expanded(
                                 child: _TypeButton(
                                   label: tr('Pengeluaran', 'Expense'),
-                                  icon: Icons.north_east_rounded,
+                                  iconKind: CoinVloIconKind.expense,
                                   color: const Color(0xFFB42318),
                                   selected: transactionType.value == 'expense',
                                   onTap: () => selectType('expense'),
@@ -1038,7 +1039,7 @@ class ManualTransactionScreen extends HookWidget {
                               Expanded(
                                 child: _TypeButton(
                                   label: tr('Pemasukan', 'Income'),
-                                  icon: Icons.south_west_rounded,
+                                  iconKind: CoinVloIconKind.income,
                                   color: const Color(0xFF16803A),
                                   selected: transactionType.value == 'income',
                                   onTap: () => selectType('income'),
@@ -1059,11 +1060,30 @@ class ManualTransactionScreen extends HookWidget {
                                 ),
                               ),
                               for (final other in [
-                                ('saving', tr('Tabungan', 'Savings')),
-                                ('investment', tr('Investasi', 'Investment')),
-                                ('transfer', 'Transfer'),
+                                (
+                                  'saving',
+                                  tr('Tabungan', 'Savings'),
+                                  CoinVloIconKind.saving,
+                                ),
+                                (
+                                  'investment',
+                                  tr('Investasi', 'Investment'),
+                                  CoinVloIconKind.investment,
+                                ),
+                                (
+                                  'transfer',
+                                  'Transfer',
+                                  CoinVloIconKind.transfer,
+                                ),
                               ])
                                 ChoiceChip(
+                                  avatar: CoinVloIcon(
+                                    other.$3,
+                                    size: 16,
+                                    color: transactionType.value == other.$1
+                                        ? cs.onSecondaryContainer
+                                        : cs.onSurfaceVariant,
+                                  ),
                                   label: Text(other.$2),
                                   visualDensity: VisualDensity.compact,
                                   selected: transactionType.value == other.$1,
@@ -1956,14 +1976,14 @@ class _SectionCard extends StatelessWidget {
 /// One of the two big buttons for the most common kinds of entry.
 class _TypeButton extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final CoinVloIconKind iconKind;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
 
   const _TypeButton({
     required this.label,
-    required this.icon,
+    required this.iconKind,
     required this.color,
     required this.selected,
     required this.onTap,
@@ -1993,8 +2013,8 @@ class _TypeButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
+              CoinVloIcon(
+                iconKind,
                 size: 20,
                 color: selected ? accent : cs.onSurfaceVariant,
               ),

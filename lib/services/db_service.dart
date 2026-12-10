@@ -383,7 +383,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          28, // v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          30, // v30 adds top-up pair columns on detected_transactions; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -631,6 +631,29 @@ class DBService {
             scope TEXT DEFAULT 'personal',
             groupId TEXT,
             deletedAt INTEGER
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE detected_transactions (
+            id TEXT PRIMARY KEY,
+            sourcePackage TEXT NOT NULL,
+            sourceApp TEXT NOT NULL,
+            rawTitle TEXT,
+            rawBody TEXT,
+            amount REAL NOT NULL,
+            currency TEXT NOT NULL,
+            isIncome INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            suggestedCategory TEXT,
+            suggestedAccountId TEXT,
+            pairAccountId TEXT,
+            pairSourceApp TEXT,
+            merchant TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            detectedAt INTEGER NOT NULL,
+            resolvedAt INTEGER,
+            savedTxId TEXT
           )
         ''');
 
@@ -1194,6 +1217,47 @@ class DBService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 29) {
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS detected_transactions (
+                id TEXT PRIMARY KEY,
+                sourcePackage TEXT NOT NULL,
+                sourceApp TEXT NOT NULL,
+                rawTitle TEXT,
+                rawBody TEXT,
+                amount REAL NOT NULL,
+                currency TEXT NOT NULL,
+                isIncome INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                suggestedCategory TEXT,
+                suggestedAccountId TEXT,
+                merchant TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                detectedAt INTEGER NOT NULL,
+                resolvedAt INTEGER,
+                savedTxId TEXT
+              )
+            ''');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_detected_tx_status ON detected_transactions(status, detectedAt DESC)',
+            );
+          } catch (_) {}
+        }
+        if (oldVersion < 30) {
+          try {
+            await db.execute(
+              'ALTER TABLE detected_transactions ADD COLUMN pairAccountId TEXT',
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'ALTER TABLE detected_transactions ADD COLUMN pairSourceApp TEXT',
+            );
+          } catch (_) {}
+        }
       },
       onOpen: (db) async {
         // ensure builtin categories exist (idempotent)
@@ -1231,6 +1295,7 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_budgets_group ON budgets(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_recurring_group ON recurring_rules(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
+      'CREATE INDEX IF NOT EXISTS idx_detected_tx_status ON detected_transactions(status, detectedAt DESC)',
     ];
     for (final sql in statements) {
       try {
@@ -4302,5 +4367,117 @@ class DBService {
           ).toUtc().toIso8601String(),
       });
     } catch (_) {}
+  }
+
+  // ---- Notification-Detected Transaction Suggestions ----
+
+  Future<void> insertDetectedTransaction(DetectedTransaction item) async {
+    final db = await database;
+    await db.insert(
+      'detected_transactions',
+      item.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<DetectedTransaction>> getPendingDetectedTransactions({
+    int limit = 30,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      'detected_transactions',
+      where: "status = 'pending'",
+      orderBy: 'detectedAt DESC',
+      limit: limit,
+    );
+    return rows.map((r) => DetectedTransaction.fromMap(r)).toList();
+  }
+
+  Future<DetectedTransaction?> getDetectedTransactionById(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'detected_transactions',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : DetectedTransaction.fromMap(rows.first);
+  }
+
+  Future<DetectedTransaction?> findPairablePendingDetectedTransaction({
+    required double amount,
+    required bool incomingIsIncome,
+    required String sourceApp,
+    required DateTime around,
+    Duration window = const Duration(minutes: 5),
+  }) async {
+    final db = await database;
+    final minMs = around.subtract(window).millisecondsSinceEpoch;
+    final maxMs = around.add(window).millisecondsSinceEpoch;
+    final oppositeIncome = incomingIsIncome ? 0 : 1;
+    final rows = await db.query(
+      'detected_transactions',
+      where:
+          "status = 'pending' AND type != 'transfer' AND isIncome = ? AND ABS(amount - ?) < 0.01 AND LOWER(sourceApp) != LOWER(?) AND detectedAt BETWEEN ? AND ?",
+      whereArgs: [oppositeIncome, amount, sourceApp.trim(), minMs, maxMs],
+      orderBy: 'detectedAt DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : DetectedTransaction.fromMap(rows.first);
+  }
+
+  Future<bool> hasRecentDetectedOrSavedDuplicate({
+    required double amount,
+    required DateTime around,
+    Duration window = const Duration(minutes: 3),
+  }) async {
+    final db = await database;
+    final minMs = around.subtract(window).millisecondsSinceEpoch;
+    final maxMs = around.add(window).millisecondsSinceEpoch;
+    final pendingHit = await db.rawQuery(
+      'SELECT 1 FROM detected_transactions WHERE ABS(amount - ?) < 0.01 AND detectedAt BETWEEN ? AND ? LIMIT 1',
+      [amount, minMs, maxMs],
+    );
+    if (pendingHit.isNotEmpty) return true;
+    final txHit = await db.rawQuery(
+      'SELECT 1 FROM transactions WHERE deletedAt IS NULL AND ABS(amount - ?) < 0.01 AND createdAt BETWEEN ? AND ? LIMIT 1',
+      [amount, minMs, maxMs],
+    );
+    return txHit.isNotEmpty;
+  }
+
+  Future<void> markDetectedTransactionSaved(String id, String savedTxId) async {
+    final db = await database;
+    await db.update(
+      'detected_transactions',
+      {
+        'status': 'saved',
+        'savedTxId': savedTxId,
+        'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> markDetectedTransactionDismissed(String id) async {
+    final db = await database;
+    await db.update(
+      'detected_transactions',
+      {
+        'status': 'dismissed',
+        'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> dismissAllDetectedTransactions() async {
+    final db = await database;
+    await db.update('detected_transactions', {
+      'status': 'dismissed',
+      'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+    }, where: "status = 'pending'");
   }
 }

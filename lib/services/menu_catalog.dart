@@ -1,6 +1,7 @@
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -30,6 +31,7 @@ class MenuItem {
   final String? subtitleEn;
   final MenuGroup group;
   final IconData icon;
+  final CoinVloIconKind? customIcon;
   final Color color;
 
   /// Extra words the search also matches.
@@ -45,6 +47,7 @@ class MenuItem {
     this.subtitleEn,
     required this.group,
     required this.icon,
+    this.customIcon,
     required this.color,
     this.keywords = const [],
   });
@@ -68,6 +71,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Type, speak, or scan receipts naturally',
     group: MenuGroup.catat,
     icon: Icons.chat_bubble_rounded,
+    customIcon: CoinVloIconKind.chat,
     color: CoinVloBrand.tileEmerald,
     keywords: ['suara', 'ngobrol', 'struk', 'scan', 'voice', 'receipt'],
   ),
@@ -81,6 +85,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Fill in amount, category, account, and date',
     group: MenuGroup.catat,
     icon: Icons.edit_note_rounded,
+    customIcon: CoinVloIconKind.manualEdit,
     color: CoinVloBrand.tileOcean,
     keywords: ['formulir', 'input', 'tambah', 'add', 'form'],
   ),
@@ -94,6 +99,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Browse, filter, export, and edit entries',
     group: MenuGroup.catat,
     icon: Icons.receipt_long_rounded,
+    customIcon: CoinVloIconKind.history,
     color: CoinVloBrand.tileIndigo,
     keywords: ['transaksi', 'catatan', 'hapus', 'edit', 'export', 'csv', 'pdf'],
   ),
@@ -107,6 +113,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Organize expense and income groups',
     group: MenuGroup.catat,
     icon: Icons.category_rounded,
+    customIcon: CoinVloIconKind.category,
     color: CoinVloBrand.tileAmber,
     keywords: ['kelompok', 'label', 'tags'],
   ),
@@ -120,6 +127,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Bank accounts, cash, e-wallets, and balances',
     group: MenuGroup.uang,
     icon: Icons.account_balance_wallet_rounded,
+    customIcon: CoinVloIconKind.wallet,
     color: CoinVloBrand.tileTeal,
     keywords: [
       'saldo',
@@ -141,6 +149,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Track progress toward your savings targets',
     group: MenuGroup.uang,
     icon: Icons.flag_rounded,
+    customIcon: CoinVloIconKind.goal,
     color: CoinVloBrand.tileBerry,
     keywords: ['goal', 'tabungan', 'dana darurat', 'menabung', 'savings'],
   ),
@@ -154,6 +163,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Set monthly spending limits per category',
     group: MenuGroup.uang,
     icon: Icons.pie_chart_rounded,
+    customIcon: CoinVloIconKind.budget,
     color: CoinVloBrand.tileGreen,
     keywords: ['budget', 'batas', 'hemat', 'limit'],
   ),
@@ -167,6 +177,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Schedule bills, subscriptions, and regular income',
     group: MenuGroup.uang,
     icon: Icons.event_repeat_rounded,
+    customIcon: CoinVloIconKind.recurring,
     color: CoinVloBrand.tileViolet,
     keywords: [
       'tagihan',
@@ -189,6 +200,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Track your gold holdings and market value',
     group: MenuGroup.uang,
     icon: Icons.star_rounded,
+    customIcon: CoinVloIconKind.gold,
     color: CoinVloBrand.tileGold,
     keywords: ['gram', 'investasi', 'antam', 'gold'],
   ),

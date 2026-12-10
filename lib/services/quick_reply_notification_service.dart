@@ -12,16 +12,19 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
+import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:catatan_keuangan_pintar/services/supabase_init.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
@@ -72,7 +75,7 @@ class QuickReplyNotificationService {
 
   static InitializationSettings buildInitializationSettings() {
     const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      '@drawable/ic_stat_coinvlo',
     );
     final iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -222,6 +225,32 @@ class QuickReplyNotificationService {
   }
 
   Future<void> handleNotificationResponse(NotificationResponse response) async {
+    if (response.actionId == DetectedTransactionService.saveActionId ||
+        response.actionId == DetectedTransactionService.dismissActionId) {
+      try {
+        await ensureBootstrapped();
+        final payload = response.payload;
+        if (payload != null && payload.isNotEmpty) {
+          final data = jsonDecode(payload) as Map<String, dynamic>;
+          final detectedId = data['detected_id']?.toString();
+          if (detectedId != null && detectedId.isNotEmpty) {
+            if (response.actionId == DetectedTransactionService.saveActionId) {
+              await DetectedTransactionService.instance.acceptSuggestion(
+                detectedId,
+              );
+            } else {
+              await DetectedTransactionService.instance.dismissSuggestion(
+                detectedId,
+              );
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('⚠️ Suggestion notification action failed: $e');
+      }
+      return;
+    }
+
     if (response.actionId == actionId) {
       final raw = (response.input ?? '').trim();
       if (raw.isEmpty) return;
@@ -314,12 +343,86 @@ class QuickReplyNotificationService {
       }
     }
 
-    // 2. Parse full intent (query / summary / create / delete)
+    // 2. Parse full intent (commands / query / summary / create / delete)
     final intent = await ParserService.instance.parseIntent(
       trimmed,
       groupId: targetGroupId,
     );
     final intentName = intent['intent']?.toString();
+
+    final cmdRes = await ChatCommandService.executeCommand(
+      intent,
+      groupId: targetGroupId,
+      messageId: userMsgId,
+    );
+    if (cmdRes.handled) {
+      final primaryTx = cmdRes.transactions.length == 1
+          ? cmdRes.transactions.first
+          : null;
+      await _saveSystemMessage(
+        cmdRes.replyText,
+        groupId: targetGroupId,
+        tx: primaryTx,
+        card: primaryTx == null ? null : SavedCardData(tx: primaryTx),
+      );
+      return QuickReplyResult(
+        replyText: cmdRes.replyText,
+        saved:
+            cmdRes.transactions.isNotEmpty ||
+            intentName == 'gold' ||
+            intentName == 'recurring',
+        savedCount: cmdRes.transactions.length,
+      );
+    }
+
+    if (intentName == 'report') {
+      final period = intent['period'] as Map<String, dynamic>?;
+      final start =
+          (period?['start'] as DateTime?) ?? DateTime(now.year, now.month, 1);
+      final end =
+          (period?['end'] as DateTime?) ??
+          DateTime(
+            now.year,
+            now.month + 1,
+            1,
+          ).subtract(const Duration(milliseconds: 1));
+      final label = (period?['label'] as String?)?.trim().isNotEmpty == true
+          ? localizedPeriodLabel(period!['label'] as String)
+          : tr('bulan ini', 'this month');
+      final format = intent['format']?.toString() == 'csv' ? 'csv' : 'pdf';
+      final categoryFilter = intent['category']?.toString();
+      final result = await ReportExportService.instance.generateReportForPeriod(
+        start: start,
+        end: end,
+        periodLabel: label,
+        groupId: targetGroupId,
+        format: format,
+        categoryFilter: categoryFilter,
+      );
+      final text = tr(
+        '📄 Laporan ${format.toUpperCase()} ($label) siap! Buka Chat CoinVlo untuk bagikan PDF (${result.txCount} transaksi).',
+        '📄 ${format.toUpperCase()} report ($label) ready! Open CoinVlo Chat to share (${result.txCount} transactions).',
+      );
+      await _saveSystemMessage(
+        text,
+        groupId: targetGroupId,
+        card: PdfReportCardData(
+          title: result.title,
+          periodLabel: result.periodLabel,
+          spaceLabel: result.spaceLabel,
+          filePath: result.file.path,
+          format: result.format,
+          txCount: result.txCount,
+          income: result.income,
+          expense: result.expense,
+          categoryFilter: result.categoryFilter,
+          startIso: result.start.toIso8601String(),
+          endIso: result.end.toIso8601String(),
+          groupId: result.groupId,
+        ),
+      );
+      return QuickReplyResult(replyText: text);
+    }
 
     if (intentName == 'query') {
       final answer = await ChatQaService.answerQuery(

@@ -18,9 +18,12 @@ import 'package:catatan_keuangan_pintar/services/supabase_init.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
+import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
@@ -74,6 +77,7 @@ Future<void> main() async {
         // local database is first opened: an existing database means an
         // existing install, which keeps every feature on.
         await FeatureVisibility.instance.load();
+        await CashflowService.instance.ensureLoaded();
 
         // Initialize date formatting for the device locale (required by intl DateFormat)
         // Get device locale (e.g. 'id_ID' or 'en_US') and initialize its date symbols.
@@ -178,6 +182,10 @@ Future<void> main() async {
           QuickReplyNotificationService.instance
               .syncNotificationVisibilityIfEnabled()
               .catchError((_) {}),
+        );
+        unawaited(ShareImportService.instance.initialize().catchError((_) {}));
+        unawaited(
+          DetectedTransactionService.instance.initialize().catchError((_) {}),
         );
 
         try {

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
@@ -1409,6 +1411,21 @@ class ParserService {
           'periodKey': 'month',
         };
       }
+      if (input.contains('siklus gaji') ||
+          input.contains('payday cycle') ||
+          input.contains('periode gajian')) {
+        final w = CashflowService.windowForDay(
+          CashflowService.instance.paydayDay.value,
+          now: now,
+        );
+        return {
+          'isPeriod': true,
+          'start': w.start,
+          'end': w.end,
+          'label': tr('siklus gaji', 'payday cycle'),
+          'periodKey': 'month',
+        };
+      }
       if (input.contains('bulan ini') || input.contains('this month')) {
         final start = DateTime(now.year, now.month, 1);
         final end = DateTime(
@@ -1423,6 +1440,136 @@ class ParserService {
           'label': 'bulan ini',
           'periodKey': 'month',
         };
+      }
+      if (input.contains('tahun ini') || input.contains('this year')) {
+        final start = DateTime(now.year, 1, 1);
+        final end = DateTime(
+          now.year + 1,
+          1,
+          1,
+        ).subtract(const Duration(milliseconds: 1));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': '${now.year}',
+          'periodKey': 'year',
+        };
+      }
+      if (RegExp(
+        r'\b(7\s*hari\s*terakhir|last\s*7\s*days)\b',
+      ).hasMatch(input)) {
+        final end = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+        final start = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 6));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': '7 hari terakhir',
+          'periodKey': 'week',
+        };
+      }
+      if (RegExp(
+        r'\b(30\s*hari\s*terakhir|last\s*30\s*days|sebulan\s*terakhir)\b',
+      ).hasMatch(input)) {
+        final end = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+        final start = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 29));
+        return {
+          'isPeriod': true,
+          'start': start,
+          'end': end,
+          'label': '30 hari terakhir',
+          'periodKey': 'month',
+        };
+      }
+
+      // Named month e.g. "oktober", "october 2026", "jan 2025"
+      const monthMap = <String, int>{
+        'januari': 1,
+        'january': 1,
+        'jan': 1,
+        'februari': 2,
+        'february': 2,
+        'feb': 2,
+        'maret': 3,
+        'march': 3,
+        'mar': 3,
+        'april': 4,
+        'apr': 4,
+        'mei': 5,
+        'may': 5,
+        'juni': 6,
+        'june': 6,
+        'jun': 6,
+        'juli': 7,
+        'july': 7,
+        'jul': 7,
+        'agustus': 8,
+        'august': 8,
+        'agu': 8,
+        'ags': 8,
+        'aug': 8,
+        'september': 9,
+        'sept': 9,
+        'sep': 9,
+        'oktober': 10,
+        'october': 10,
+        'okt': 10,
+        'oct': 10,
+        'november': 11,
+        'nov': 11,
+        'desember': 12,
+        'december': 12,
+        'des': 12,
+        'dec': 12,
+      };
+      final monthRegex = RegExp(
+        r'\b(januari|january|jan|februari|february|feb|maret|march|mar|april|apr|mei|may|juni|june|jun|juli|july|jul|agustus|august|agu|ags|aug|september|sept|sep|oktober|october|okt|oct|november|nov|desember|december|des|dec)(?:\s+(\d{4}))?\b',
+      );
+      final namedMonthMatch = monthRegex.firstMatch(input);
+      if (namedMonthMatch != null) {
+        final token = namedMonthMatch.group(1) ?? '';
+        final mNum = monthMap[token];
+        if (mNum != null) {
+          final explicitYear = int.tryParse(namedMonthMatch.group(2) ?? '');
+          final year =
+              explicitYear ?? (mNum > now.month ? now.year - 1 : now.year);
+          final start = DateTime(year, mNum, 1);
+          final end = DateTime(
+            year,
+            mNum + 1,
+            1,
+          ).subtract(const Duration(milliseconds: 1));
+          const displayNames = [
+            'Januari',
+            'Februari',
+            'Maret',
+            'April',
+            'Mei',
+            'Juni',
+            'Juli',
+            'Agustus',
+            'September',
+            'Oktober',
+            'November',
+            'Desember',
+          ];
+          return {
+            'isPeriod': true,
+            'start': start,
+            'end': end,
+            'label': '${displayNames[mNum - 1]} $year',
+            'periodKey': 'month',
+          };
+        }
       }
 
       // numeric date dd/mm[/yyyy]
@@ -1455,8 +1602,22 @@ class ParserService {
 
     final period = parsePeriod(lower);
 
-    // 3b) Conversational Q&A queries (budget, account balance, goal progress,
-    // month comparison, category/item spend) — only when not recording an amount.
+    final hasCurrencyAmount = RegExp(
+      r'(?:\brp\.?\s*\d|\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|m|usd|sgd|eur)\b)',
+    ).hasMatch(lower);
+
+    // 3b) PDF/CSV report export commands ("buat laporan pdf oktober 2026",
+    // "export pdf makanan bulan ini") — allowed even when a year/day number appears.
+    if (!hasCurrencyAmount) {
+      final reportCmd = _parseReportCommand(lower);
+      if (reportCmd != null) {
+        return {...reportCmd, 'period': period, 'raw': text};
+      }
+    }
+
+    // Conversational Q&A queries (budget, account balance, goal progress,
+    // month comparison, category/item spend, safe-to-spend, cashflow forecast)
+    // — only when not recording an amount.
     if (parseAmount(text) == null) {
       final query = _parseChatQuery(lower);
       if (query != null) {
@@ -1522,6 +1683,33 @@ class ParserService {
       }
     }
 
+    // 3c) Phase 2 command intents (transfers, gold gram logs, recurring bills,
+    // goal deposits, group split-bill) — checked before generic create.
+    final transferCmd = _parseTransferCommand(text, lower);
+    if (transferCmd != null) {
+      return {...transferCmd, 'period': period, 'raw': text};
+    }
+
+    final goldCmd = _parseGoldCommand(text, lower);
+    if (goldCmd != null) {
+      return {...goldCmd, 'period': period, 'raw': text};
+    }
+
+    final recurringCmd = _parseRecurringCommand(text, lower);
+    if (recurringCmd != null) {
+      return {...recurringCmd, 'period': period, 'raw': text};
+    }
+
+    final goalCmd = _parseGoalDepositCommand(text, lower);
+    if (goalCmd != null) {
+      return {...goalCmd, 'period': period, 'raw': text};
+    }
+
+    final splitCmd = _parseSplitBillCommand(text, lower);
+    if (splitCmd != null) {
+      return {...splitCmd, 'period': period, 'raw': text};
+    }
+
     // 4) parse transactions (single or batch) -- only if not explicitly asking for list/summary
     final parts = text
         .split(
@@ -1541,22 +1729,20 @@ class ParserService {
 
     if (parsedList.isNotEmpty) {
       // if any parsed transaction is shared, attempt to ensure a group exists and include groupId
-      String? groupId;
+      String? resolvedGroupId = groupId;
       try {
         final anyShared = parsedList.any((p) => p.scope == 'shared');
-        if (anyShared) {
-          groupId = await _getOrCreateGroupForText(text);
+        if (anyShared && resolvedGroupId == null) {
+          resolvedGroupId = await _getOrCreateGroupForText(text);
         }
-      } catch (_) {
-        groupId = null;
-      }
+      } catch (_) {}
 
       return {
         'intent': 'create',
         'confidence': 0.9,
         'transactions': parsedList,
         'period': period,
-        'groupId': groupId,
+        'groupId': resolvedGroupId,
         'raw': text,
       };
     }
@@ -1565,9 +1751,73 @@ class ParserService {
     return {'intent': 'unknown', 'confidence': 0.3, 'raw': text};
   }
 
+  Map<String, dynamic>? _parseReportCommand(String lower) {
+    final normalized = lower.replaceAll(RegExp(r'[?!.]'), ' ').trim();
+    if (normalized.isEmpty) return null;
+
+    final hasExplicitFormat = RegExp(r'\b(pdf|csv)\b').hasMatch(normalized);
+    final hasReportVerb = RegExp(
+      r'\b(export|ekspor|cetak|print|generate|buat(?:kan)?|bikin(?:kan)?|create|make|unduh|download|kirim)\b',
+    ).hasMatch(normalized);
+    final hasReportNoun = RegExp(
+      r'\b(laporan|report|statement|rekap)\b',
+    ).hasMatch(normalized);
+
+    if (!hasExplicitFormat && !(hasReportVerb && hasReportNoun)) {
+      return null;
+    }
+    if (!hasExplicitFormat &&
+        !RegExp(
+          r'\b(export|ekspor|cetak|print|statement|pdf|csv)\b',
+        ).hasMatch(normalized)) {
+      return null;
+    }
+
+    final format = RegExp(r'\bcsv\b').hasMatch(normalized) ? 'csv' : 'pdf';
+
+    // Strip command & period boilerplate to see if the user filtered by a category
+    // or note keyword (e.g. "buat laporan pdf makan bulan ini").
+    var leftover = normalized
+        .replaceAll(
+          RegExp(
+            r'\b(buat(?:kan)?|bikin(?:kan)?|cetak|print|export|ekspor|generate|create|make|unduh|download|kirim|tolong|please|dong|ya|file|dokumen|laporan|keuangan|transaksi|statement|report|rekap|pdf|csv|untuk|buat|of|for|from|dari|di|pada|bulan ini|bulan lalu|this month|last month|hari ini|today|kemarin|yesterday|minggu ini|this week|tahun ini|this year|7 hari terakhir|last 7 days|30 hari terakhir|last 30 days|sebulan terakhir)\b',
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(
+            r'\b(januari|january|jan|februari|february|feb|maret|march|mar|april|apr|mei|may|juni|june|jun|juli|july|jul|agustus|august|agu|ags|aug|september|sept|sep|oktober|october|okt|oct|november|nov|desember|december|des|dec)(?:\s+\d{4})?\b',
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    return {
+      'intent': 'report',
+      'confidence': 0.94,
+      'format': format,
+      'category': leftover.isEmpty ? null : leftover,
+    };
+  }
+
   Map<String, String?>? _parseChatQuery(String lower) {
     final normalized = lower.replaceAll(RegExp(r'[?!.]'), '').trim();
     if (normalized.isEmpty) return null;
+
+    // Safe-to-spend daily allowance query: "aman jajan berapa hari ini", "safe to spend today"
+    if (RegExp(
+      r'\b(aman\s+jajan|aman\s+belanja|jatah\s+harian|budget\s+harian|safe\s*to\s*spend|daily\s+allowance|spend\s+today|boleh\s+jajan)\b',
+    ).hasMatch(normalized)) {
+      return const {'queryType': 'safe_spend', 'target': null};
+    }
+
+    // Proactive cashflow forecast / bill crunch query: "proyeksi cashflow", "cashflow aman", "tagihan minggu depan"
+    if (RegExp(
+      r'\b(cashflow|arus\s+kas|proyeksi|forecast|tagihan\s+(?:mendatang|minggu\s+depan|bulan\s+ini)|upcoming\s+bills|running\s+hot)\b',
+    ).hasMatch(normalized)) {
+      return const {'queryType': 'cashflow', 'target': null};
+    }
 
     // Month-over-month comparison
     if (RegExp(
@@ -1677,5 +1927,221 @@ class ParserService {
     }
 
     return null;
+  }
+
+  Map<String, dynamic>? _parseTransferCommand(String text, String lower) {
+    final hasTransferCue = RegExp(
+      r'\b(transfer|pindah(?:\s+saldo)?|kirim|move)\b',
+    ).hasMatch(lower);
+    if (!hasTransferCue) return null;
+
+    // Require BOTH source and destination account names so "transfer ke ibu 300rb"
+    // still classifies as a normal outgoing expense.
+    final pairMatch = RegExp(
+      r'\b(?:dari|from)\s+([a-z0-9\s\-]{2,25}?)\s+\b(?:ke|to)\s+([a-z0-9\s\-]{2,25}?)(?=\s+\d|\s+(?:sebesar|rp|idr|usd)\b|[,.!?]|$)',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (pairMatch == null) return null;
+
+    final fromName = pairMatch.group(1)!.trim();
+    final toName = pairMatch.group(2)!.trim();
+    if (fromName.isEmpty || toName.isEmpty) return null;
+
+    final textWithoutPair = text.replaceRange(
+      pairMatch.start,
+      pairMatch.end,
+      ' ',
+    );
+    final amount = _parseAmount(textWithoutPair) ?? _parseAmount(text);
+    if (amount == null || amount <= 0) return null;
+
+    return {
+      'intent': 'transfer',
+      'confidence': 0.95,
+      'amount': amount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'fromAccount': fromName,
+      'toAccount': toName,
+      'date': _parseDate(text),
+    };
+  }
+
+  Map<String, dynamic>? _parseGoldCommand(String text, String lower) {
+    final hasGoldWord = RegExp(
+      r'\b(emas|antam|ubs|galeri\s*24|logam\s*mulia|gold)\b',
+    ).hasMatch(lower);
+    if (!hasGoldWord) return null;
+
+    final gramMatch = RegExp(
+      r'(\d+(?:[.,]\d+)?)\s*(?:gram|gr|g)\b',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (gramMatch == null) return null;
+
+    final grams = double.tryParse(gramMatch.group(1)!.replaceAll(',', '.'));
+    if (grams == null || grams <= 0) return null;
+
+    final isSell = RegExp(r'\b(jual|sell|sold|cair|cairkan)\b').hasMatch(lower);
+    final withoutGrams = text.replaceRange(gramMatch.start, gramMatch.end, ' ');
+    final totalValue = _parseAmount(withoutGrams);
+
+    String? brand;
+    for (final b in ['antam', 'ubs', 'galeri', 'lotus', 'pegadaian']) {
+      if (lower.contains(b)) {
+        brand = b;
+        break;
+      }
+    }
+
+    return {
+      'intent': 'gold',
+      'confidence': 0.94,
+      'txType': isSell ? 'sell' : 'buy',
+      'grams': grams,
+      'totalValue': totalValue,
+      'brand': brand,
+      'date': _parseDate(text),
+    };
+  }
+
+  Map<String, dynamic>? _parseRecurringCommand(String text, String lower) {
+    final hasRecurringCue = RegExp(
+      r'(?:tiap|setiap|every)\s+(?:tanggal\s+\d{1,2}|tgl\s+\d{1,2}|bulan|minggu|tahun|month|week|year|day\s+\d{1,2})|\b(?:monthly|weekly|yearly)\b',
+    ).hasMatch(lower);
+    if (!hasRecurringCue) return null;
+
+    // Pull out day-of-month first so it is not parsed as currency amount.
+    int? dayOfMonth;
+    var cleanedForAmount = text;
+    final dayMatch = RegExp(
+      r'(?:tiap|setiap|every|on)?\s*(?:tanggal|tgl|day)\s*(\d{1,2})',
+      caseSensitive: false,
+    ).firstMatch(cleanedForAmount);
+    if (dayMatch != null) {
+      dayOfMonth = int.tryParse(dayMatch.group(1)!);
+      cleanedForAmount = cleanedForAmount.replaceRange(
+        dayMatch.start,
+        dayMatch.end,
+        ' ',
+      );
+    }
+
+    final amount = _parseAmount(cleanedForAmount);
+    if (amount == null || amount <= 0) return null;
+
+    var frequency = 'monthly';
+    if (RegExp(r'\b(minggu|weekly|week)\b').hasMatch(lower)) {
+      frequency = 'weekly';
+    } else if (RegExp(r'\b(tahun|yearly|year|tahunan)\b').hasMatch(lower)) {
+      frequency = 'yearly';
+    }
+
+    final isIncome = RegExp(
+      r'\b(gaji|salary|pemasukan|income|terima|dapat|paycheck|kontrakan)\b',
+    ).hasMatch(lower);
+
+    var title = cleanedForAmount
+        .replaceAll(
+          RegExp(
+            r'\b(tiap|setiap|every|bulan|minggu|tahun|bulanan|mingguan|tahunan|monthly|weekly|yearly|bayar|tagihan|langganan|pay)\b',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(
+            r'(?:rp|idr|usd|\$)?\s*\d[\d.,]*(?:\s*(?:rb|ribu|k|jt|juta))?',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (title.isEmpty) {
+      title = isIncome ? 'Recurring Income' : 'Recurring Bill';
+    } else {
+      title = title[0].toUpperCase() + title.substring(1);
+    }
+
+    final now = DateTime.now();
+    DateTime nextDue;
+    if (dayOfMonth != null && dayOfMonth >= 1 && dayOfMonth <= 31) {
+      final candidate = DateTime(now.year, now.month, dayOfMonth.clamp(1, 28));
+      nextDue = candidate.isBefore(DateTime(now.year, now.month, now.day))
+          ? DateTime(now.year, now.month + 1, dayOfMonth.clamp(1, 28))
+          : candidate;
+    } else if (frequency == 'weekly') {
+      nextDue = now.add(const Duration(days: 7));
+    } else if (frequency == 'yearly') {
+      nextDue = DateTime(now.year + 1, now.month, now.day);
+    } else {
+      nextDue = DateTime(now.year, now.month + 1, now.day);
+    }
+
+    return {
+      'intent': 'recurring',
+      'confidence': 0.92,
+      'title': title,
+      'amount': amount,
+      'txType': isIncome ? 'income' : 'expense',
+      'frequency': frequency,
+      'nextDueDate': nextDue,
+    };
+  }
+
+  Map<String, dynamic>? _parseGoalDepositCommand(String text, String lower) {
+    final m = RegExp(
+      r'\b(?:nabung|tabung|setor|deposit|tambah|isi)\s+(?:untuk\s+|ke\s+)?(?:target|goal)\s+([a-z0-9\s\-]{2,30}?)(?=\s+\d|\s+(?:rp|idr|usd)\b|$)',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (m == null) return null;
+
+    final goalName = m.group(1)!.trim();
+    final withoutGoal = text.replaceRange(m.start, m.end, ' ');
+    final amount = _parseAmount(withoutGoal) ?? _parseAmount(text);
+    if (amount == null || amount <= 0 || goalName.isEmpty) return null;
+
+    return {
+      'intent': 'goal_action',
+      'confidence': 0.93,
+      'goalName': goalName,
+      'amount': amount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+    };
+  }
+
+  Map<String, dynamic>? _parseSplitBillCommand(String text, String lower) {
+    final splitMatch = RegExp(
+      r'\b(?:bagi\s*(\d{1,2})|ber\s*-?(\d{1,2})|split(?:\s+bill)?\s*(\d{1,2})(?:\s*(?:orang|org|pax|ways|people))?|patungan\s*(\d{1,2})\s*(?:orang|org|pax))\b',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (splitMatch == null) return null;
+
+    String? countRaw;
+    for (var i = 1; i <= splitMatch.groupCount; i++) {
+      final g = splitMatch.group(i);
+      if (g != null && g.isNotEmpty) {
+        countRaw = g;
+        break;
+      }
+    }
+    final peopleCount = int.tryParse(countRaw ?? '0') ?? 0;
+    if (peopleCount < 2 || peopleCount > 30) return null;
+
+    final cleaned = text.replaceRange(splitMatch.start, splitMatch.end, ' ');
+    final total = _parseAmount(cleaned);
+    if (total == null || total <= 0) return null;
+
+    return {
+      'intent': 'split_bill',
+      'confidence': 0.93,
+      'totalAmount': total,
+      'peopleCount': peopleCount,
+      'shareAmount': total / peopleCount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+      'raw': text,
+    };
   }
 }

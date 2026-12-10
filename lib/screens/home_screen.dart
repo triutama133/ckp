@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -33,6 +34,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:catatan_keuangan_pintar/services/fasttext_service.dart';
+import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
+import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -79,6 +82,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ensureRulesLoaded();
     MenuFavorites.instance.load();
     FeatureVisibility.instance.enabled.addListener(_onFeaturesChanged);
+    ShareImportService.instance.pending.addListener(_onSharedImport);
+    if (ShareImportService.instance.pending.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSharedImport());
+    }
 
     // Start auto-sync timer
     SyncService.instance.startAutoSyncFromPrefs();
@@ -115,6 +122,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onFeaturesChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onSharedImport() {
+    if (!mounted) return;
+    if (ShareImportService.instance.pending.value != null && _selected != 1) {
+      _goToTab(1);
+    }
   }
 
   Future<void> _checkOnboarding() async {
@@ -195,6 +209,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     FeatureVisibility.instance.enabled.removeListener(_onFeaturesChanged);
+    ShareImportService.instance.pending.removeListener(_onSharedImport);
     _menuSearch.dispose();
     SyncService.instance.stopAutoSync();
     _connSub?.cancel();
@@ -205,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_syncOnResume());
+      unawaited(DetectedTransactionService.instance.syncFromNativeQueue());
       // Ensure dashboard gets fresh local data after resume (notably on iOS).
       if (mounted) {
         setState(() => _dashboardRefreshKey++);
@@ -257,13 +273,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       builder: (ctx) {
         Widget option(
           String id,
-          IconData icon,
+          CoinVloIconKind iconKind,
           Color color,
           String title,
           String sub,
         ) {
           return ListTile(
-            leading: IconBadge(icon, color: color, size: 48),
+            leading: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              alignment: Alignment.center,
+              child: CoinVloIcon(iconKind, color: color, size: 24),
+            ),
             title: Text(
               title,
               style: const TextStyle(fontWeight: FontWeight.w700),
@@ -282,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Mau catat apa?',
+                    tr('Mau catat apa?', 'What would you like to record?'),
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -291,24 +316,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               option(
                 'expense',
-                Icons.north_east_rounded,
+                CoinVloIconKind.expense,
                 const Color(0xFFB42318),
-                'Pengeluaran',
-                'Belanja, makan, tagihan',
+                tr('Pengeluaran', 'Expense'),
+                tr('Belanja, makan, tagihan', 'Shopping, food, bills'),
               ),
               option(
                 'income',
-                Icons.south_west_rounded,
+                CoinVloIconKind.income,
                 const Color(0xFF16803A),
-                'Pemasukan',
-                'Gaji, hasil usaha, kiriman',
+                tr('Pemasukan', 'Income'),
+                tr('Gaji, hasil usaha, kiriman', 'Salary, business, transfers'),
               ),
               option(
                 'chat',
-                Icons.chat_bubble_rounded,
-                const Color(0xFF2E7D32),
-                'Ketik atau ucapkan',
-                'Tulis "makan siang 25 ribu" atau foto struk',
+                CoinVloIconKind.chat,
+                CoinVloBrand.emerald,
+                tr('Ketik atau ucapkan', 'Type or speak'),
+                tr(
+                  'Tulis "makan siang 25 ribu" atau foto struk',
+                  'Write "lunch 15" or scan a receipt',
+                ),
               ),
               const SizedBox(height: 8),
             ],
@@ -640,6 +668,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             showcaseTitle: m.localizedTitle,
             showcaseDescription: m.localizedSubtitle,
             icon: m.icon,
+            customIcon: m.customIcon,
             title: m.localizedTitle,
             subtitle: FeatureVisibility.instance.isOn(m.id)
                 ? m.localizedSubtitle
@@ -1015,8 +1044,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         'Start here: quick shortcuts and your financial overview.',
                       ),
                       child: _NavItem(
-                        icon: Icons.home_outlined,
-                        selectedIcon: Icons.home_rounded,
+                        kind: CoinVloIconKind.home,
                         label: tr('Beranda', 'Home'),
                         selected: _selected == 0,
                         onTap: () => _goToTab(0),
@@ -1032,8 +1060,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         'Log expenses quickly using natural conversation.',
                       ),
                       child: _NavItem(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        selectedIcon: Icons.chat_bubble_rounded,
+                        kind: CoinVloIconKind.chat,
                         label: 'Chat',
                         selected: _selected == 1,
                         onTap: () => _goToTab(1),
@@ -1064,10 +1091,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               child: SizedBox(
                                 width: 48,
                                 height: 48,
-                                child: Icon(
-                                  Icons.add_rounded,
-                                  size: 28,
-                                  color: cs.onPrimary,
+                                child: Center(
+                                  child: CoinVloIcon(
+                                    CoinVloIconKind.add,
+                                    size: 24,
+                                    color: cs.onPrimary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1078,8 +1107,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   Expanded(
                     child: _NavItem(
-                      icon: Icons.receipt_long_outlined,
-                      selectedIcon: Icons.receipt_long_rounded,
+                      kind: CoinVloIconKind.history,
                       label: tr('Riwayat', 'History'),
                       selected: _selected == 4,
                       onTap: () => _goToTab(4),
@@ -1100,8 +1128,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         }
                       },
                       child: _NavItem(
-                        icon: Icons.menu_rounded,
-                        selectedIcon: Icons.menu_rounded,
+                        kind: CoinVloIconKind.menu,
                         label: 'Menu',
                         selected: _selected == 3,
                         onTap: () => _goToTab(3),
@@ -1123,6 +1150,7 @@ class _MenuCard extends StatelessWidget {
   final String? showcaseTitle;
   final String? showcaseDescription;
   final IconData icon;
+  final CoinVloIconKind? customIcon;
   final String title;
   final String subtitle;
   final Color color;
@@ -1133,6 +1161,7 @@ class _MenuCard extends StatelessWidget {
     this.showcaseTitle,
     this.showcaseDescription,
     required this.icon,
+    this.customIcon,
     required this.title,
     required this.subtitle,
     required this.color,
@@ -1148,7 +1177,9 @@ class _MenuCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
-          IconBadge(icon, color: color, size: 40),
+          customIcon != null
+              ? CoinVloBadge(customIcon!, color: color, size: 40)
+              : IconBadge(icon, color: color, size: 40),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -1228,17 +1259,15 @@ class _MenuChip extends StatelessWidget {
   }
 }
 
-/// One slot in the bottom bar: an icon with its name under it.
+/// One slot in the bottom bar: a custom CoinVlo vector icon with its name.
 class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final IconData selectedIcon;
+  final CoinVloIconKind kind;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   const _NavItem({
-    required this.icon,
-    required this.selectedIcon,
+    required this.kind,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -1257,7 +1286,7 @@ class _NavItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(selected ? selectedIcon : icon, color: color, size: 26),
+            CoinVloIcon(kind, color: color, size: 25, selected: selected),
             const SizedBox(height: 2),
             Text(
               label,

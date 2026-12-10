@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 
 /// Disposes modal/dialog controllers only after [route]'s exit transition
 /// finishes, avoiding "TextEditingController was used after being disposed".
@@ -144,6 +145,41 @@ class IconBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(size / 3),
       ),
       child: Icon(icon, color: color, size: size * 0.5),
+    );
+  }
+}
+
+/// Tinted soft-rounded badge displaying a custom [CoinVloIcon].
+class CoinVloBadge extends StatelessWidget {
+  final CoinVloIconKind kind;
+  final Color color;
+  final double size;
+  final Color? accentColor;
+
+  const CoinVloBadge(
+    this.kind, {
+    super.key,
+    required this.color,
+    this.size = 40,
+    this.accentColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(size / 3),
+      ),
+      alignment: Alignment.center,
+      child: CoinVloIcon(
+        kind,
+        color: color,
+        accentColor: accentColor,
+        size: size * 0.56,
+      ),
     );
   }
 }

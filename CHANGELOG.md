@@ -2,6 +2,13 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🧩 Icons, cash-flow and transaction detection (1.0.35)
+- New CoinVlo icon set and badges (History, Chat, Home tiles), a new app and notification-bar icon.
+- **Cash-flow:** a "safe to spend" card and proactive cash-flow alerts based on your payday window; reports can be asked for in Chat ("laporan PDF bulan lalu") and come back as a PDF/CSV card.
+- **Swipe to reply** on a Chat message to quote it.
+- **Android only, off by default:** a transaction reader that notices payment notifications from bank and e-wallet apps (and bank SMS) and suggests an entry to confirm. It keeps the text on the phone, skips OTP and promo messages, and needs your permission in Android's Notification access settings.
+- Share a payment screenshot or text from another app to CoinVlo to turn it into an entry.
+
 ### 🏠 Guest Mode is remembered (1.0.34)
 - Choosing "Continue without sign-in" is now remembered: the app opens straight to Home on the next start instead of asking again every time. Signing in or out resets it.
 - New installs name the default accounts "Cash" / "Unassigned" when the app is in English.

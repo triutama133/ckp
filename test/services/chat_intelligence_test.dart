@@ -11,8 +11,10 @@ import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/ocr_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
 
 class _FakePaths extends Fake
     with MockPlatformInterfaceMixin
@@ -237,6 +239,127 @@ void main() {
       });
       expect(goalAnswer.text, contains('Rumah'));
       expect(goalAnswer.text, contains('7.500.000'));
+    },
+  );
+
+  test(
+    'Phase 2 chat commands handle transfers, gold, recurring, goals, and split-bill',
+    () async {
+      final now = DateTime.now();
+      for (final table in [
+        'gold_transactions',
+        'gold_holdings',
+        'recurring_rules',
+      ]) {
+        await db.delete(table);
+      }
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'acc_bca',
+          name: 'BCA',
+          type: 'bank',
+          balance: 1000000,
+          openingBalance: 1000000,
+          createdAt: now,
+        ),
+      );
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'acc_gopay',
+          name: 'GoPay',
+          type: 'ewallet',
+          balance: 100000,
+          openingBalance: 100000,
+          createdAt: now,
+        ),
+      );
+      await DBService.instance.insertGoal(
+        Goal(
+          id: 'g_umroh',
+          name: 'Umroh',
+          targetAmount: 5000000,
+          currentAmount: 1000000,
+          createdAt: now,
+        ),
+      );
+
+      // 1. Paired transfer
+      final xferRes = await QuickReplyNotificationService.instance
+          .processReplyText('transfer 250rb dari BCA ke GoPay');
+      expect(xferRes.saved, isTrue);
+      expect(xferRes.savedCount, 2);
+      expect((await DBService.instance.getAccount('acc_bca'))?.balance, 750000);
+      expect(
+        (await DBService.instance.getAccount('acc_gopay'))?.balance,
+        350000,
+      );
+
+      // Verify transfer does NOT count as expense or income in totals
+      final totals = await DBService.instance.getTotalsBetween(
+        DateTime(now.year, now.month, 1),
+        DateTime(now.year, now.month + 1, 0, 23, 59, 59),
+      );
+      expect(totals['income'], 0);
+      expect(totals['expense'], 0);
+
+      // 2. Gold buy
+      final goldRes = await QuickReplyNotificationService.instance
+          .processReplyText('beli antam 2.5 gram 3.75jt');
+      expect(goldRes.saved, isTrue);
+      final holdings = await DBService.instance.getGoldHoldings();
+      expect(holdings.single.grams, closeTo(2.5, 0.001));
+
+      // 3. Recurring bill rule
+      final recRes = await QuickReplyNotificationService.instance
+          .processReplyText('bayar wifi 350rb tiap tanggal 10');
+      expect(recRes.saved, isTrue);
+      final rules = await DBService.instance.getRecurringRules();
+      expect(rules.length, 1);
+      expect(rules.first.amount, 350000);
+      expect(rules.first.frequency, 'monthly');
+      expect(rules.first.nextDueDate.day, 10);
+
+      // 4. Goal deposit
+      final goalRes = await QuickReplyNotificationService.instance
+          .processReplyText('nabung target Umroh 500rb');
+      expect(goalRes.saved, isTrue);
+      final goal = await DBService.instance.getGoal('g_umroh');
+      expect(goal?.currentAmount, 1500000);
+
+      // 5. Split bill
+      final splitRes = await QuickReplyNotificationService.instance
+          .processReplyText('makan bareng 240rb bagi 4');
+      expect(splitRes.saved, isTrue);
+      expect(splitRes.replyText, contains('60.000'));
+    },
+  );
+
+  test(
+    'OCRService parses QRIS transfer screenshot lines and ShareImportService delivers payloads once',
+    () async {
+      final receipt = await OCRService.instance.parseReceiptLines([
+        'Pembayaran Berhasil',
+        'QRIS',
+        'Penerima',
+        'Kopi Kenangan',
+        'Total Bayar',
+        'Rp 28.000',
+        '29/11/2026',
+      ], '/tmp/qris_test.jpg');
+      expect(receipt.merchantName, 'Kopi Kenangan');
+      expect(receipt.totalAmount, 28000);
+      expect(receipt.date, '29/11/2026');
+
+      ShareImportService.instance.injectForTest(
+        const SharedPayload(
+          kind: SharedPayloadKind.image,
+          value: '/tmp/qris_test.jpg',
+        ),
+      );
+      final firstTake = ShareImportService.instance.takePending();
+      expect(firstTake?.kind, SharedPayloadKind.image);
+      expect(firstTake?.value, '/tmp/qris_test.jpg');
+      expect(ShareImportService.instance.takePending(), isNull);
     },
   );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
@@ -1285,7 +1286,11 @@ class GoldSavingsScreen extends HookWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.stars, size: 60, color: context.finance.gold),
+                CoinVloIcon(
+                  CoinVloIconKind.gold,
+                  size: 60,
+                  color: context.finance.gold,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   tr('Belum ada kepemilikan emas', 'No gold holdings yet'),
@@ -1352,8 +1357,8 @@ class GoldSavingsScreen extends HookWidget {
                             color: context.finance.gold.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(
-                            Icons.stars,
+                          child: CoinVloIcon(
+                            CoinVloIconKind.gold,
                             color: context.finance.gold,
                             size: 24,
                           ),

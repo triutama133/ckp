@@ -4,8 +4,11 @@ import 'dart:convert';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/models/detected_transaction.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
+import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -26,6 +29,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _dailyInsights = false;
   bool _groupActivity = true;
   bool _quickChatNotification = false;
+  bool _txReaderEnabled = false;
+  bool _txReaderPermission = false;
   bool _loading = true;
   List<Map<String, dynamic>> _realtimeNotifs = [];
   RealtimeChannel? _channel;
@@ -54,12 +59,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final quickEnabled = await QuickReplyNotificationService.instance
         .isEnabled();
+    final txReaderEnabled = await DetectedTransactionService.instance
+        .isEnabled();
+    final txReaderPerm = await DetectedTransactionService.instance
+        .isPermissionGranted();
+    await DetectedTransactionService.instance.syncFromNativeQueue();
     if (!mounted) return;
     setState(() {
       _dailyInsights = prefs.getBool(_keyDailyInsights) ?? false;
       _groupActivity =
           prefs.getBool(RealtimeSyncService.prefNotifyGroupActivity) ?? true;
       _quickChatNotification = quickEnabled;
+      _txReaderEnabled = txReaderEnabled;
+      _txReaderPermission = txReaderPerm;
     });
     await _loadRealtimeNotifs();
     _subscribeRealtime();
@@ -141,6 +153,51 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _toggleQuickChatNotification(bool value) async {
     setState(() => _quickChatNotification = value);
     await QuickReplyNotificationService.instance.setEnabled(value);
+  }
+
+  Future<void> _toggleTxReader(bool value) async {
+    if (value) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            tr('Baca Notifikasi Transaksi', 'Transaction Notification Reader'),
+          ),
+          content: Text(
+            tr(
+              'CoinVlo hanya membaca notifikasi dari aplikasi bank & e-wallet terdaftar '
+                  '100% secara lokal di perangkat untuk memberi saran pencatatan. '
+                  'OTP dan promo diabaikan, dan isi notifikasi tidak pernah diunggah.',
+              'CoinVlo reads notifications from recognized banking and e-wallet apps '
+                  '100% locally on your device to suggest transaction entries. '
+                  'OTPs and promos are ignored, and notification text is never uploaded.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tr('Batal', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr('Aktifkan', 'Enable')),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+
+    setState(() => _txReaderEnabled = value);
+    await DetectedTransactionService.instance.setEnabled(value);
+    if (value && !_txReaderPermission && mounted) {
+      await DetectedTransactionService.instance.openPermissionSettings();
+    }
+    final granted = await DetectedTransactionService.instance
+        .isPermissionGranted();
+    if (mounted) {
+      setState(() => _txReaderPermission = granted);
+    }
   }
 
   Future<void> _sendTest() async {
@@ -429,6 +486,88 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
+                if (DetectedTransactionService
+                    .instance
+                    .isSupportedPlatform) ...[
+                  SwitchListTile(
+                    secondary: IconBadge(
+                      Icons.document_scanner_outlined,
+                      color: f.income,
+                      size: 40,
+                    ),
+                    title: Text(
+                      tr(
+                        'Baca notifikasi transaksi',
+                        'Transaction notification reader',
+                      ),
+                    ),
+                    subtitle: Text(
+                      _txReaderEnabled
+                          ? (_txReaderPermission
+                                ? tr(
+                                    'Aktif — menyarankan pencatatan saat ada notifikasi bank/e-wallet',
+                                    'Active — suggests entries when bank/e-wallet alerts arrive',
+                                  )
+                                : tr(
+                                    'Butuh izin Notification Access — ketuk di bawah untuk membuka Pengaturan',
+                                    'Needs Notification Access — tap below to open Android Settings',
+                                  ))
+                          : tr(
+                              'Deteksi pembayaran GoPay/OVO/DANA/Bank secara lokal & pribadi',
+                              'Detect bank & e-wallet payment alerts locally on device',
+                            ),
+                    ),
+                    value: _txReaderEnabled,
+                    onChanged: _toggleTxReader,
+                  ),
+                  if (_txReaderEnabled && !_txReaderPermission)
+                    ListTile(
+                      leading: const SizedBox(width: 40),
+                      title: Text(
+                        tr(
+                          'Buka Izin Notification Access',
+                          'Open Notification Access Settings',
+                        ),
+                        style: TextStyle(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.open_in_new, size: 18),
+                      onTap: () async {
+                        await DetectedTransactionService.instance
+                            .openPermissionSettings();
+                      },
+                    ),
+                  ValueListenableBuilder<List<DetectedTransaction>>(
+                    valueListenable:
+                        DetectedTransactionService.instance.pending,
+                    builder: (context, items, _) {
+                      if (items.isEmpty) return const SizedBox.shrink();
+                      return ListTile(
+                        leading: IconBadge(
+                          Icons.inbox_outlined,
+                          color: f.gold,
+                          size: 40,
+                        ),
+                        title: Text(
+                          tr(
+                            'Saran transaksi menunggu (${items.length})',
+                            'Pending transaction suggestions (${items.length})',
+                          ),
+                        ),
+                        subtitle: Text(
+                          tr(
+                            'Ketuk untuk tinjau, ubah, atau simpan',
+                            'Tap to review, edit, or save',
+                          ),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => showDetectedTxInbox(context),
+                      );
+                    },
+                  ),
+                ],
                 SwitchListTile(
                   secondary: IconBadge(
                     Icons.quickreply_outlined,

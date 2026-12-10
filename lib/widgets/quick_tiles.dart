@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 /// The big-icon card at the top of Beranda: the person's favourite actions plus
@@ -45,6 +46,7 @@ class QuickTiles extends StatelessWidget {
                 QuickTile(
                   key: ValueKey('tile-${m.id}'),
                   icon: m.icon,
+                  customIcon: m.customIcon,
                   color: m.color,
                   label: m.localizedTile,
                   onTap: () => onOpen(m.id),
@@ -53,6 +55,7 @@ class QuickTiles extends StatelessWidget {
                 QuickTile(
                   key: const ValueKey('tile-more'),
                   icon: Icons.grid_view_rounded,
+                  customIcon: CoinVloIconKind.menu,
                   color: Theme.of(context).colorScheme.primary,
                   label: tr('Lainnya', 'More'),
                   onTap: () => onOpen(moreTileId),
@@ -68,6 +71,7 @@ class QuickTiles extends StatelessWidget {
 /// One big, easy-to-hit icon with a short name under it.
 class QuickTile extends StatelessWidget {
   final IconData icon;
+  final CoinVloIconKind? customIcon;
   final Color color;
   final String label;
   final VoidCallback onTap;
@@ -75,6 +79,7 @@ class QuickTile extends StatelessWidget {
   const QuickTile({
     super.key,
     required this.icon,
+    this.customIcon,
     required this.color,
     required this.label,
     required this.onTap,
@@ -114,7 +119,16 @@ class QuickTile extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: Icon(icon, color: Colors.white, size: 24),
+                child: customIcon != null
+                    ? Center(
+                        child: CoinVloIcon(
+                          customIcon!,
+                          color: Colors.white,
+                          accentColor: Colors.white.withValues(alpha: 0.92),
+                          size: 25,
+                        ),
+                      )
+                    : Icon(icon, color: Colors.white, size: 24),
               ),
               const SizedBox(height: 6),
               Text(

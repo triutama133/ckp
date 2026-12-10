@@ -4,6 +4,7 @@
 export 'account.dart';
 export 'budget.dart';
 export 'category.dart';
+export 'detected_transaction.dart';
 export 'goal.dart';
 export 'gold_holding.dart';
 export 'gold_transaction.dart';

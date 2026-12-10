@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
@@ -405,6 +406,51 @@ class SmartNotificationService {
             ),
           );
         }
+      }
+    } catch (_) {}
+
+    // Insight 7d: Proactive cashflow forecast (bill crunch & budget pacing)
+    try {
+      final activeGroup = ActiveSpace.instance.groupId.value;
+      final cashflow = await CashflowService.instance.loadSnapshot(
+        groupId: activeGroup,
+      );
+      if (cashflow.hasBillCrunch) {
+        insights.add(
+          SmartInsight(
+            type: InsightType.warning,
+            title: tr(
+              'Waspada Tagihan Sebelum Gajian',
+              'Upcoming Bill Crunch Alert',
+            ),
+            message: tr(
+              'Kas saat ini kurang ${formatRupiah(cashflow.billShortfall)} untuk menutup tagihan rutin sebelum gajian tgl ${cashflow.window.paydayDay}.',
+              'Current cash is short ${formatRupiah(cashflow.billShortfall)} for upcoming recurring bills before payday day ${cashflow.window.paydayDay}.',
+            ),
+            priority: InsightPriority.high,
+            source: tr('Sumber: Radar Cashflow', 'Source: Cashflow Radar'),
+          ),
+        );
+      }
+      for (final p
+          in cashflow.pacingAlerts
+              .where((a) => a.level == PacingLevel.runningHot)
+              .take(2)) {
+        insights.add(
+          SmartInsight(
+            type: InsightType.warning,
+            title: tr(
+              '${p.progress.budget.category} Lebih Cepat dari Ritme',
+              '${p.progress.budget.category} Running Hot',
+            ),
+            message: tr(
+              'Baru ${(p.timeProgress * 100).round()}% siklus berjalan, sudah terpakai ${p.progress.percentUsed}%. Batas aman sisa: ${formatRupiah(p.safeDailyRemaining)}/hari.',
+              '${(p.timeProgress * 100).round()}% through cycle with ${p.progress.percentUsed}% spent. Safe pace: ${formatRupiah(p.safeDailyRemaining)}/day.',
+            ),
+            priority: InsightPriority.medium,
+            source: tr('Sumber: Radar Cashflow', 'Source: Cashflow Radar'),
+          ),
+        );
       }
     } catch (_) {}
 

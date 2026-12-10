@@ -6,6 +6,7 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -102,12 +103,19 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   }
 
   Future<BudgetsSnapshot> _defaultLoad(DateTime month, String? groupId) async {
-    final start = DateTime(month.year, month.month, 1);
-    final end = DateTime(month.year, month.month + 1, 0, 23, 59, 59);
+    await CashflowService.instance.ensureLoaded();
+    final payday = CashflowService.instance.paydayDay.value;
+    final maxDay = DateTime(month.year, month.month + 1, 0).day;
+    final ref = DateTime(
+      month.year,
+      month.month,
+      payday > maxDay ? maxDay : payday,
+    );
+    final window = CashflowService.windowForDay(payday, now: ref);
     final budgets = await DBService.instance.getBudgets(groupId: groupId);
     final txs = await DBService.instance.getTransactionsBetween(
-      start,
-      end,
+      window.start,
+      window.end,
       groupId: groupId,
     );
     final cats = await DBService.instance.getCategories(

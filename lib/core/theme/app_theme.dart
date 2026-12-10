@@ -7,9 +7,9 @@ import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 /// Material Design 3 Theme Configuration
 /// Professional finance app theme with accessibility considerations
 class AppTheme {
-  // Seed colors for color scheme generation
-  static const Color _primarySeedColor = CoinVloBrand.seed; // emerald-teal
-  static const Color _secondarySeedColor = CoinVloBrand.ocean;
+  // Two-color flat brand identity: deep emerald green + warm gold
+  static const Color _primarySeedColor = CoinVloBrand.seed;
+  static const Color _secondarySeedColor = CoinVloBrand.emerald;
   static const Color _tertiarySeedColor = CoinVloBrand.gold;
 
   /// Light Theme

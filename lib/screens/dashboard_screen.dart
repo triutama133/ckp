@@ -3,18 +3,23 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/cashflow_card.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
+import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -56,6 +61,7 @@ class DashboardScreen extends HookWidget {
     final budgetProgress = useState<List<BudgetProgress>>([]);
     final accountCards = useState<List<Account>>([]);
     final upcomingBills = useState<List<RecurringRule>>([]);
+    final cashflowSnapshot = useState<CashflowInsightSnapshot?>(null);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
     final touchedPieIndex = useState<int>(-1);
 
@@ -128,14 +134,26 @@ class DashboardScreen extends HookWidget {
           return;
         }
         final now = DateTime.now();
-        final start = DateTime(now.year, now.month, 1);
-        final end = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+        final cycleWindow = CashflowService.windowForDay(
+          CashflowService.instance.paydayDay.value,
+          now: now,
+        );
         final txs = await DBService.instance.getTransactionsBetween(
-          start,
-          end,
+          cycleWindow.start,
+          cycleWindow.end,
           groupId: selectedGroupId.value,
         );
         budgetProgress.value = computeBudgetProgress(budgets, txs);
+      } catch (_) {
+        // Silent fail
+      }
+    }
+
+    Future<void> loadCashflow() async {
+      try {
+        cashflowSnapshot.value = await CashflowService.instance.loadSnapshot(
+          groupId: selectedGroupId.value,
+        );
       } catch (_) {
         // Silent fail
       }
@@ -239,6 +257,14 @@ class DashboardScreen extends HookWidget {
           end = start.add(
             const Duration(days: 6, hours: 23, minutes: 59, seconds: 59),
           );
+        } else if (selectedPeriod.value == 'payday') {
+          await CashflowService.instance.ensureLoaded();
+          final w = CashflowService.windowForDay(
+            CashflowService.instance.paydayDay.value,
+            now: now,
+          );
+          start = w.start;
+          end = w.end;
         } else if (selectedPeriod.value == 'month') {
           start = DateTime(now.year, now.month, 1);
           end = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
@@ -297,6 +323,7 @@ class DashboardScreen extends HookWidget {
         loadBudgets();
         loadAccountCards();
         loadUpcomingBills();
+        loadCashflow();
         return null;
       },
       [
@@ -529,6 +556,11 @@ class DashboardScreen extends HookWidget {
           return tr('Hari ini', 'Today');
         case 'week':
           return tr('Minggu ini', 'This week');
+        case 'payday':
+          final d = CashflowService.instance.paydayDay.value;
+          return d == 31
+              ? tr('Siklus akhir bln', 'Month-end cycle')
+              : tr('Siklus tgl $d', 'Cycle day $d');
         case 'month':
           return tr('Bulan ini', 'This month');
         case 'year':
@@ -969,6 +1001,7 @@ class DashboardScreen extends HookWidget {
           children: [
             chip(tr('Hari ini', 'Today'), 'day'),
             chip(tr('Minggu ini', 'This week'), 'week'),
+            chip(tr('Siklus gaji', 'Payday cycle'), 'payday'),
             chip(tr('Bulan ini', 'This month'), 'month'),
             chip(tr('Tahun ini', 'This year'), 'year'),
             ChoiceChip(
@@ -993,6 +1026,7 @@ class DashboardScreen extends HookWidget {
             loadBudgets(),
             loadAccountCards(),
             loadUpcomingBills(),
+            loadCashflow(),
           ]);
         },
         child: AnimatedSwitcher(
@@ -1012,6 +1046,15 @@ class DashboardScreen extends HookWidget {
                     children: [
                       // Whose money: Pribadi or a group (same choice as every tab)
                       SpaceSwitcher(label: tr('Lihat', 'Space')),
+                      PendingSuggestionsBanner(
+                        onSaved: () {
+                          loadStats();
+                          loadAccountCards();
+                          loadBudgets();
+                          loadGoals();
+                          loadCashflow();
+                        },
+                      ),
                       const SizedBox(height: 8),
 
                       // 1. What you own now: the first thing to see
@@ -1023,6 +1066,20 @@ class DashboardScreen extends HookWidget {
                         investedTotal,
                         totalGoldGrams,
                       ),
+                      if (cashflowSnapshot.value != null) ...[
+                        const SizedBox(height: 12),
+                        SafeToSpendCard(
+                          snapshot: cashflowSnapshot.value!,
+                          onChangePayday: (day) async {
+                            await CashflowService.instance.setPaydayDay(day);
+                            await Future.wait([
+                              loadStats(),
+                              loadBudgets(),
+                              loadCashflow(),
+                            ]);
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 12),
 
                       // The things you do most, one tap away
@@ -1220,6 +1277,36 @@ class DashboardScreen extends HookWidget {
                               ],
                             ],
                           ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Proactive cashflow alerts (bill crunch + running hot categories)
+                      if (cashflowSnapshot.value != null &&
+                          ProactiveCashflowCard.shouldShow(
+                            cashflowSnapshot.value!,
+                          )) ...[
+                        ProactiveCashflowCard(
+                          snapshot: cashflowSnapshot.value!,
+                          onOpenBudgets: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const BudgetsScreen(),
+                              ),
+                            );
+                            await Future.wait([loadBudgets(), loadCashflow()]);
+                          },
+                          onOpenRecurring: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const RecurringScreen(),
+                              ),
+                            );
+                            await Future.wait([
+                              loadUpcomingBills(),
+                              loadCashflow(),
+                            ]);
+                          },
                         ),
                         const SizedBox(height: 20),
                       ],
@@ -1423,13 +1510,31 @@ class DashboardScreen extends HookWidget {
     final tt = Theme.of(context).textTheme;
     final left = income - expense;
 
-    Widget figure(String label, double amount, Color color) => Expanded(
+    Widget figure(
+      String label,
+      double amount,
+      Color color, {
+      CoinVloIconKind? iconKind,
+    }) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (iconKind != null) ...[
+                CoinVloIcon(iconKind, color: color, size: 14),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 2),
           FittedBox(
@@ -1455,9 +1560,24 @@ class DashboardScreen extends HookWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              figure(tr('Pemasukan', 'Income'), income, f.income),
-              figure(tr('Pengeluaran', 'Expense'), expense, f.expense),
-              figure(tr('Sisa', 'Net'), left, left >= 0 ? f.income : f.expense),
+              figure(
+                tr('Pemasukan', 'Income'),
+                income,
+                f.income,
+                iconKind: CoinVloIconKind.income,
+              ),
+              figure(
+                tr('Pengeluaran', 'Expense'),
+                expense,
+                f.expense,
+                iconKind: CoinVloIconKind.expense,
+              ),
+              figure(
+                tr('Sisa', 'Net'),
+                left,
+                left >= 0 ? f.income : f.expense,
+                iconKind: CoinVloIconKind.wallet,
+              ),
             ],
           ),
           if (kept > 0) ...[
@@ -1573,7 +1693,7 @@ class DashboardScreen extends HookWidget {
           _buildComparisonRow(
             context,
             tr('Pendapatan', 'Income'),
-            Icons.arrow_downward,
+            CoinVloIconKind.income,
             context.finance.income,
             currentIncome,
             prevIncome,
@@ -1585,7 +1705,7 @@ class DashboardScreen extends HookWidget {
           _buildComparisonRow(
             context,
             tr('Pengeluaran', 'Expense'),
-            Icons.arrow_upward,
+            CoinVloIconKind.expense,
             context.finance.expense,
             currentExpense,
             prevExpense,
@@ -1597,7 +1717,7 @@ class DashboardScreen extends HookWidget {
           _buildComparisonRow(
             context,
             tr('Tabungan', 'Savings'),
-            Icons.savings,
+            CoinVloIconKind.saving,
             context.finance.saving,
             currentSaving,
             prevSaving,
@@ -1611,7 +1731,7 @@ class DashboardScreen extends HookWidget {
   Widget _buildComparisonRow(
     BuildContext context,
     String label,
-    IconData icon,
+    CoinVloIconKind iconKind,
     Color color,
     double current,
     double previous,
@@ -1627,8 +1747,8 @@ class DashboardScreen extends HookWidget {
 
     return Row(
       children: [
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 8),
+        CoinVloBadge(iconKind, color: color, size: 34),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1712,7 +1832,12 @@ class DashboardScreen extends HookWidget {
                   color: Colors.white.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.stars, color: Colors.white, size: 24),
+                child: const CoinVloIcon(
+                  CoinVloIconKind.gold,
+                  color: Colors.white,
+                  accentColor: CoinVloBrand.gold,
+                  size: 24,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -2247,23 +2372,12 @@ class _RecentTxRow extends StatelessWidget {
 
   const _RecentTxRow(this.tx);
 
-  static const _icons = {
-    'income': Icons.south_west_rounded,
-    'saving': Icons.savings_outlined,
-    'investment': Icons.trending_up_rounded,
-    'transfer': Icons.swap_horiz_rounded,
-    'transfer_in': Icons.swap_horiz_rounded,
-    'transfer_out': Icons.swap_horiz_rounded,
-  };
-
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final color = context.finance.forType(tx.type, isIncome: tx.isIncome);
-    final icon =
-        _icons[tx.type] ??
-        (tx.isIncome ? Icons.south_west_rounded : Icons.north_east_rounded);
+    final iconKind = coinVloIconForTxType(tx.type, isIncome: tx.isIncome);
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
         : (tx.category ?? tr('Transaksi', 'Transaction'));
@@ -2275,7 +2389,7 @@ class _RecentTxRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
-          IconBadge(icon, color: color, size: 36),
+          CoinVloBadge(iconKind, color: color, size: 36),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

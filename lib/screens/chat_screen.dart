@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
+import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/account_suggestions.dart';
@@ -18,12 +19,16 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
+import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/voice_service.dart';
 import 'package:catatan_keuangan_pintar/services/ocr_service.dart';
+import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
@@ -75,6 +80,7 @@ class ChatScreen extends HookWidget {
     final pendingAmount = useRef<Map<String, dynamic>?>(null);
     final pendingEditAmount = useRef<Map<String, dynamic>?>(null);
     final lastSavedTxs = useRef<List<TransactionModel>>(<TransactionModel>[]);
+    final replyTarget = useState<Map<String, dynamic>?>(null);
     final richCards = useRef<Map<String, ChatCardData>>({});
     // Cards read back from stored JSON, decoded once per message.
     final cardCache = useRef<Map<String, ChatCardData?>>({});
@@ -826,7 +832,9 @@ class ChatScreen extends HookWidget {
       var accountChoices = <Account>[];
       if (txs.length == 1 && needsAccountChoice(txs.first)) {
         try {
-          accountChoices = await suggestAccounts(groupId: selectedGroupId.value);
+          accountChoices = await suggestAccounts(
+            groupId: selectedGroupId.value,
+          );
         } catch (_) {}
       }
       final ids = txs.map((t) => t.id).toList();
@@ -1652,7 +1660,48 @@ class ChatScreen extends HookWidget {
       await handleTextRef(text, id, timestamp);
     }
 
+    TransactionModel? txForMessage(Message m) {
+      if (m.parsedTransaction != null) return m.parsedTransaction;
+      final c = richCards.value[m.id] ?? storedCard(m);
+      if (c is SavedCardData) return c.tx;
+      return null;
+    }
+
+    void quoteReplyMessage(Message m) {
+      final card = richCards.value[m.id] ?? storedCard(m);
+      final tx = txForMessage(m);
+      final title = tx != null
+          ? '${transactionTitle(tx)} · ${formatCurrency(tx.amount, currencyCode: tx.currency)}'
+          : (m.isSystem
+                ? 'CoinVlo'
+                : (m.senderName ?? tr('Pesan Anda', 'Your message')));
+      final subtitle = tx != null
+          ? '${tx.category ?? '-'} · ${formatLocalizedDate(tx.date, 'd MMM')}'
+          : m.text.trim().replaceAll('\n', ' ');
+      replyTarget.value = {
+        'message': m,
+        'tx': tx,
+        'title': title,
+        'subtitle': subtitle.length > 72
+            ? '${subtitle.substring(0, 72)}…'
+            : subtitle,
+      };
+      if (card is SavedCardData) {
+        unawaited(() async {
+          final fresh = await DBService.instance.getTransactionById(card.tx.id);
+          if (fresh != null && replyTarget.value?['message'] == m) {
+            replyTarget.value = {...replyTarget.value!, 'tx': fresh};
+          }
+        }());
+      }
+    }
+
     Future<TransactionModel?> resolveLastTx() async {
+      final quotedTx = replyTarget.value?['tx'] as TransactionModel?;
+      if (quotedTx != null) {
+        final fresh = await DBService.instance.getTransactionById(quotedTx.id);
+        if (fresh != null) return fresh;
+      }
       if (lastSavedTxs.value.isNotEmpty) {
         final fresh = await DBService.instance.getTransactionById(
           lastSavedTxs.value.first.id,
@@ -1696,9 +1745,18 @@ class ChatScreen extends HookWidget {
     }
 
     Future<bool> handleFollowUpEdit(String text) async {
+      final quotedTx = replyTarget.value?['tx'] as TransactionModel?;
+      final low = text.trim().toLowerCase();
+      if (quotedTx != null && (low == 'hapus' || low == 'delete')) {
+        replyTarget.value = null;
+        await confirmDeleteOne(quotedTx);
+        return true;
+      }
+
       final edit = parseFollowUpEdit(text);
       if (edit == null) return false;
       final tx = await resolveLastTx();
+      replyTarget.value = null;
       if (tx == null) {
         await sendSystemReply(
           tr(
@@ -1802,11 +1860,35 @@ class ChatScreen extends HookWidget {
 
     // Parse and act on a message (not an answer to a pending question).
     Future<void> handleText(String text, String id, DateTime timestamp) async {
-      // Natural follow-up edit on the last transaction ("ubah jadi 35rb", "pakai BCA", etc.)
+      // Natural follow-up edit on the quoted or last transaction ("ubah jadi 35rb", "pakai BCA", etc.)
       if (await handleFollowUpEdit(text)) return;
 
-      // Parse as normal message using parseIntent to handle batch transactions and delete commands
-      final intent = await ParserService.instance.parseIntent(text);
+      // Parse as normal message using parseIntent to handle batch transactions and commands
+      final intent = await ParserService.instance.parseIntent(
+        text,
+        groupId: selectedGroupId.value,
+      );
+
+      // Phase 2 module commands: paired transfer, gold, recurring, goal deposit, split bill
+      final cmdRes = await ChatCommandService.executeCommand(
+        intent,
+        groupId: selectedGroupId.value,
+        messageId: id,
+      );
+      if (cmdRes.handled) {
+        if (cmdRes.transactions.isNotEmpty) {
+          lastSavedTxs.value = cmdRes.transactions;
+        }
+        final primaryTx = cmdRes.transactions.length == 1
+            ? cmdRes.transactions.first
+            : null;
+        await sendSystemReply(
+          cmdRes.replyText,
+          tx: primaryTx,
+          groupId: selectedGroupId.value,
+        );
+        return;
+      }
 
       // Handle delete intent
       if (intent != null && intent['intent'] == 'delete') {
@@ -1906,7 +1988,62 @@ class ChatScreen extends HookWidget {
         return;
       }
 
-      // Handle conversational financial Q&A queries (budget, account, goal, compare, category)
+      // Handle PDF / CSV report generation commands ("buat laporan pdf bulan ini", "export pdf oktober")
+      if (intent['intent'] == 'report') {
+        final period = intent['period'] as Map<String, dynamic>?;
+        final now = DateTime.now();
+        final start =
+            (period?['start'] as DateTime?) ?? DateTime(now.year, now.month, 1);
+        final end =
+            (period?['end'] as DateTime?) ??
+            DateTime(
+              now.year,
+              now.month + 1,
+              1,
+            ).subtract(const Duration(milliseconds: 1));
+        final periodLabel =
+            (period?['label'] as String?)?.trim().isNotEmpty == true
+            ? localizedPeriodLabel(period!['label'] as String)
+            : tr('bulan ini', 'this month');
+        final format = intent['format']?.toString() == 'csv' ? 'csv' : 'pdf';
+        final categoryFilter = intent['category']?.toString();
+
+        final result = await ReportExportService.instance
+            .generateReportForPeriod(
+              start: start,
+              end: end,
+              periodLabel: periodLabel,
+              groupId: selectedGroupId.value,
+              format: format,
+              categoryFilter: categoryFilter,
+            );
+
+        final replyText = tr(
+          '📄 Laporan ${format.toUpperCase()} ($periodLabel · ${result.spaceLabel}) siap! ${result.txCount} transaksi · masuk ${formatCurrency(result.income)} · keluar ${formatCurrency(result.expense)}.',
+          '📄 ${format.toUpperCase()} report ($periodLabel · ${result.spaceLabel}) ready! ${result.txCount} transactions · in ${formatCurrency(result.income)} · out ${formatCurrency(result.expense)}.',
+        );
+        await sendSystemReply(
+          replyText,
+          card: PdfReportCardData(
+            title: result.title,
+            periodLabel: result.periodLabel,
+            spaceLabel: result.spaceLabel,
+            filePath: result.file.path,
+            format: result.format,
+            txCount: result.txCount,
+            income: result.income,
+            expense: result.expense,
+            categoryFilter: result.categoryFilter,
+            startIso: result.start.toIso8601String(),
+            endIso: result.end.toIso8601String(),
+            groupId: result.groupId,
+          ),
+          groupId: selectedGroupId.value,
+        );
+        return;
+      }
+
+      // Handle conversational financial Q&A queries (budget, account, goal, compare, category, safe_spend, cashflow)
       if (intent['intent'] == 'query') {
         final answer = await ChatQaService.answerQuery(
           intent,
@@ -2026,6 +2163,17 @@ class ChatScreen extends HookWidget {
                 timestamp,
               ),
               icon: Icons.receipt_long_outlined,
+            ),
+            quick(
+              tr('Ekspor PDF', 'Export PDF'),
+              () => handleTextRef(
+                LocaleService.instance.isIndonesian
+                    ? 'buat laporan pdf ${periodLabel.isNotEmpty ? periodLabel : 'bulan ini'}'
+                    : 'export pdf ${periodLabel.isNotEmpty ? periodLabel : 'this month'}',
+                id,
+                timestamp,
+              ),
+              icon: Icons.picture_as_pdf_outlined,
             ),
           ]);
 
@@ -2410,8 +2558,168 @@ class ChatScreen extends HookWidget {
       return () => ActiveSpace.instance.groupId.removeListener(onChanged);
     }, const []);
 
+    // Process an OCR receipt or QRIS / e-wallet transfer screenshot
+    Future<void> handleReceiptData(ReceiptData receipt) async {
+      if (!context.mounted) return;
+      double totalAmount = receipt.totalAmount;
+      if (receipt.items.isNotEmpty) {
+        final itemsTotal = receipt.items.fold<double>(
+          0,
+          (sum, item) => sum + item.price,
+        );
+        final selection = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(tr('Preview Struk', 'Receipt Preview')),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${tr('Toko', 'Merchant')}: ${receipt.merchantName}'),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${tr('Total Struk', 'Receipt Total')}: ${formatCurrency(receipt.totalAmount)}',
+                  ),
+                  Text(
+                    '${tr('Total Item', 'Items Total')}: ${formatCurrency(itemsTotal)}',
+                  ),
+                  const SizedBox(height: 12),
+                  Text(tr('Item (ringkas):', 'Items (summary):')),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 200,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: receipt.items.length > 10
+                          ? 10
+                          : receipt.items.length,
+                      itemBuilder: (c, i) {
+                        final it = receipt.items[i];
+                        return Text(
+                          '- ${it.name} (${formatCurrency(it.price)})',
+                        );
+                      },
+                    ),
+                  ),
+                  if (receipt.items.length > 10)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        tr('...dan item lainnya', '...and more items'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'cancel'),
+                child: Text(tr('Batal', 'Cancel')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'items'),
+                child: Text(tr('Pakai Total Item', 'Use Items Total')),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, 'receipt'),
+                child: Text(tr('Pakai Total Struk', 'Use Receipt Total')),
+              ),
+            ],
+          ),
+        );
+
+        if (selection == 'cancel' || selection == null) {
+          return;
+        }
+        if (selection == 'items') {
+          totalAmount = itemsTotal;
+        }
+      }
+
+      if (!context.mounted) return;
+      if (totalAmount <= 0) {
+        await sendSystemReply(
+          tr(
+            'Nominal struk belum terbaca. Ketik nominalnya di bawah (mis. "${receipt.merchantName} 35rb").',
+            'Receipt amount was not detected. Type the amount below (e.g. "${receipt.merchantName} 15").',
+          ),
+          groupId: selectedGroupId.value,
+        );
+        return;
+      }
+
+      final activeSpec = CurrencyService.instance.spec.value;
+      final isWholeTotal =
+          (totalAmount - totalAmount.truncateToDouble()).abs() < 0.005;
+      final total = isWholeTotal
+          ? totalAmount.toStringAsFixed(0)
+          : totalAmount.toStringAsFixed(2);
+      final dateText = receipt.date != null
+          ? ' ${tr('pada', 'on')} ${receipt.date}'
+          : '';
+      final ocrText =
+          '${tr('Belanja', 'Shopping')} ${receipt.merchantName} ${activeSpec.symbol}$total$dateText';
+      final parsed = await ParserService.instance.parseText(
+        ocrText,
+        groupId: selectedGroupId.value,
+      );
+
+      final ocrParsed =
+          parsed ??
+          ParsedTransaction(
+            amount: totalAmount,
+            currency: activeSpec.code,
+            category: tr('Belanja', 'Shopping'),
+            description: ocrText,
+            isIncome: false,
+            type: 'expense',
+          );
+
+      await promptConfirm(ocrParsed, source: 'ocr', autoSave: true);
+    }
+
+    // Consume shared QRIS / receipt screenshot or forwarded text sent from outside the app
+    useEffect(() {
+      Future<void> consumeShared() async {
+        final shared = ShareImportService.instance.takePending();
+        if (shared == null || !context.mounted) return;
+        if (shared.kind == SharedPayloadKind.text) {
+          await sendMessage(shared.value);
+          return;
+        }
+        try {
+          final receipt = await OCRService.instance.scanFilePath(shared.value);
+          await handleReceiptData(receipt);
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Gagal membaca gambar yang dibagikan: $e',
+                    'Failed to read shared image: $e',
+                  ),
+                ),
+              ),
+            );
+          }
+        }
+      }
+
+      void onShared() => unawaited(consumeShared());
+      ShareImportService.instance.pending.addListener(onShared);
+      WidgetsBinding.instance.addPostFrameCallback((_) => onShared());
+      return () => ShareImportService.instance.pending.removeListener(onShared);
+    }, const []);
+
     // A pending question belongs to the chat it was asked in.
     useEffect(() {
+      replyTarget.value = null;
       pendingConfirm.value = null;
       pendingBatch.value = null;
       batchCard.value = null;
@@ -2903,6 +3211,8 @@ class ChatScreen extends HookWidget {
             ),
           ),
 
+          const PendingSuggestionsBanner(),
+
           // Messages list
           Expanded(
             child: messagesState.value.isEmpty
@@ -2912,10 +3222,21 @@ class ChatScreen extends HookWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconBadge(
-                            Icons.chat_bubble_outline,
-                            color: Theme.of(context).colorScheme.primary,
-                            size: 64,
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(21),
+                            ),
+                            alignment: Alignment.center,
+                            child: CoinVloIcon(
+                              CoinVloIconKind.chat,
+                              color: Theme.of(context).colorScheme.primary,
+                              size: 32,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Text(
@@ -3048,259 +3369,357 @@ class ChatScreen extends HookWidget {
                                       width: 32,
                                       height: 32,
                                       decoration: BoxDecoration(
-                                        color: Colors.blue.withValues(
-                                          alpha: 0.14,
-                                        ),
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary
+                                            .withValues(alpha: 0.14),
                                         shape: BoxShape.circle,
                                       ),
                                       child: Center(
-                                        child: Icon(
-                                          msg.isSystem
-                                              ? Icons.smart_toy
-                                              : Icons.person,
-                                          size: 18,
-                                          color: Colors.blue.shade700,
-                                        ),
+                                        child: msg.isSystem
+                                            ? CoinVloIcon(
+                                                CoinVloIconKind.assistant,
+                                                size: 20,
+                                                color: Theme.of(
+                                                  context,
+                                                ).colorScheme.primary,
+                                              )
+                                            : Icon(
+                                                Icons.person,
+                                                size: 18,
+                                                color: Theme.of(
+                                                  context,
+                                                ).colorScheme.primary,
+                                              ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                   ],
 
-                                  // Message content
+                                  // Message content (swipe right to quote-reply like WhatsApp)
                                   Flexible(
-                                    child: GestureDetector(
-                                      onLongPress: () async {
-                                        final choice =
-                                            await showModalBottomSheet<String?>(
-                                              context: context,
-                                              builder: (ctx) => SafeArea(
-                                                child: Column(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    ListTile(
-                                                      leading: const Icon(
-                                                        Icons.delete,
-                                                        color: Colors.red,
+                                    child: Dismissible(
+                                      key: ValueKey('swipe_${msg.id}'),
+                                      direction: DismissDirection.startToEnd,
+                                      dismissThresholds: const {
+                                        DismissDirection.startToEnd: 0.22,
+                                      },
+                                      confirmDismiss: (_) async {
+                                        quoteReplyMessage(msg);
+                                        return false;
+                                      },
+                                      background: Container(
+                                        alignment: Alignment.centerLeft,
+                                        padding: const EdgeInsets.only(
+                                          left: 16,
+                                        ),
+                                        child: Icon(
+                                          Icons.reply_rounded,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.primary,
+                                        ),
+                                      ),
+                                      child: GestureDetector(
+                                        onLongPress: () async {
+                                          final choice =
+                                              await showModalBottomSheet<
+                                                String?
+                                              >(
+                                                context: context,
+                                                builder: (ctx) => SafeArea(
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      ListTile(
+                                                        leading: Icon(
+                                                          Icons.reply_rounded,
+                                                          color: Theme.of(
+                                                            ctx,
+                                                          ).colorScheme.primary,
+                                                        ),
+                                                        title: Text(
+                                                          tr(
+                                                            'Balas / Quote Reply',
+                                                            'Reply / Quote',
+                                                          ),
+                                                        ),
+                                                        onTap: () =>
+                                                            Navigator.of(
+                                                              ctx,
+                                                            ).pop('reply'),
                                                       ),
-                                                      title: Text(tr('Hapus Pesan', 'Delete message')),
-                                                      onTap: () => Navigator.of(
-                                                        ctx,
-                                                      ).pop('delete'),
-                                                    ),
-                                                    ListTile(
-                                                      leading: const Icon(
-                                                        Icons.close,
+                                                      ListTile(
+                                                        leading: const Icon(
+                                                          Icons.delete,
+                                                          color: Colors.red,
+                                                        ),
+                                                        title: Text(
+                                                          tr(
+                                                            'Hapus Pesan',
+                                                            'Delete Message',
+                                                          ),
+                                                        ),
+                                                        onTap: () =>
+                                                            Navigator.of(
+                                                              ctx,
+                                                            ).pop('delete'),
                                                       ),
-                                                      title: const Text(
-                                                        'Batal',
+                                                      ListTile(
+                                                        leading: const Icon(
+                                                          Icons.close,
+                                                        ),
+                                                        title: Text(
+                                                          tr('Batal', 'Cancel'),
+                                                        ),
+                                                        onTap: () =>
+                                                            Navigator.of(
+                                                              ctx,
+                                                            ).pop(null),
                                                       ),
-                                                      onTap: () => Navigator.of(
-                                                        ctx,
-                                                      ).pop(null),
-                                                    ),
-                                                  ],
+                                                    ],
+                                                  ),
                                                 ),
+                                              );
+
+                                          if (choice == 'reply' &&
+                                              context.mounted) {
+                                            quoteReplyMessage(msg);
+                                            return;
+                                          }
+
+                                          if (choice == 'delete' &&
+                                              context.mounted) {
+                                            final confirm = await showDialog<bool>(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: Text(
+                                                  tr(
+                                                    'Hapus Pesan',
+                                                    'Delete message',
+                                                  ),
+                                                ),
+                                                content: Text(
+                                                  tr(
+                                                    'Yakin ingin menghapus pesan ini dan transaksi terkait?',
+                                                    'Delete this message and its linked entries?',
+                                                  ),
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(
+                                                          ctx,
+                                                        ).pop(false),
+                                                    child: const Text('Batal'),
+                                                  ),
+                                                  ElevatedButton(
+                                                    style:
+                                                        ElevatedButton.styleFrom(
+                                                          backgroundColor:
+                                                              Colors.red,
+                                                          foregroundColor:
+                                                              Colors.white,
+                                                        ),
+                                                    onPressed: () =>
+                                                        Navigator.of(
+                                                          ctx,
+                                                        ).pop(true),
+                                                    child: const Text('Hapus'),
+                                                  ),
+                                                ],
                                               ),
                                             );
 
-                                        if (choice == 'delete' &&
-                                            context.mounted) {
-                                          final confirm = await showDialog<bool>(
-                                            context: context,
-                                            builder: (ctx) => AlertDialog(
-                                              title: const Text('Hapus Pesan'),
-                                              content: Text(tr('Yakin ingin menghapus pesan ini dan transaksi terkait?', 'Delete this message and its linked entries?')),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.of(
-                                                    ctx,
-                                                  ).pop(false),
-                                                  child: Text(tr('Batal', 'Cancel')),
-                                                ),
-                                                ElevatedButton(
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                        backgroundColor:
-                                                            Colors.red,
-                                                        foregroundColor:
-                                                            Colors.white,
-                                                      ),
-                                                  onPressed: () => Navigator.of(
-                                                    ctx,
-                                                  ).pop(true),
-                                                  child: Text(tr('Hapus', 'Delete')),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-
-                                          if (confirm == true &&
-                                              context.mounted) {
-                                            await DBService.instance
-                                                .deleteMessage(msg.id);
-                                            final idx = messagesState.value
-                                                .indexWhere(
-                                                  (m) => m.id == msg.id,
-                                                );
-                                            if (idx != -1) {
-                                              messagesState
-                                                  .value = messagesState.value
-                                                  .where((m) => m.id != msg.id)
-                                                  .toList();
-                                              listKey.value.currentState
-                                                  ?.removeItem(
-                                                    idx,
-                                                    (context, animation) =>
-                                                        const SizedBox.shrink(),
-                                                    duration: const Duration(
-                                                      milliseconds: 300,
-                                                    ),
+                                            if (confirm == true &&
+                                                context.mounted) {
+                                              await DBService.instance
+                                                  .deleteMessage(msg.id);
+                                              final idx = messagesState.value
+                                                  .indexWhere(
+                                                    (m) => m.id == msg.id,
                                                   );
-                                            }
+                                              if (idx != -1) {
+                                                messagesState.value =
+                                                    messagesState.value
+                                                        .where(
+                                                          (m) => m.id != msg.id,
+                                                        )
+                                                        .toList();
+                                                listKey.value.currentState
+                                                    ?.removeItem(
+                                                      idx,
+                                                      (context, animation) =>
+                                                          const SizedBox.shrink(),
+                                                      duration: const Duration(
+                                                        milliseconds: 300,
+                                                      ),
+                                                    );
+                                              }
 
-                                            if (context.mounted) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                SnackBar(content: Text(tr('Pesan berhasil dihapus', 'Message deleted')),
-                                                ),
-                                              );
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      tr(
+                                                        'Pesan berhasil dihapus',
+                                                        'Message deleted',
+                                                      ),
+                                                    ),
+                                                  ),
+                                                );
+                                              }
                                             }
                                           }
-                                        }
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 10,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isMe
-                                              ? Theme.of(
-                                                  context,
-                                                ).colorScheme.primary
-                                              : Theme.of(context)
-                                                    .colorScheme
-                                                    .surfaceContainerHigh,
-                                          borderRadius: BorderRadius.only(
-                                            topLeft: const Radius.circular(16),
-                                            topRight: const Radius.circular(16),
-                                            bottomLeft: Radius.circular(
-                                              isMe ? 16 : 4,
-                                            ),
-                                            bottomRight: Radius.circular(
-                                              isMe ? 4 : 16,
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isMe
+                                                ? Theme.of(
+                                                    context,
+                                                  ).colorScheme.primary
+                                                : Theme.of(context)
+                                                      .colorScheme
+                                                      .surfaceContainerHigh,
+                                            borderRadius: BorderRadius.only(
+                                              topLeft: const Radius.circular(
+                                                16,
+                                              ),
+                                              topRight: const Radius.circular(
+                                                16,
+                                              ),
+                                              bottomLeft: Radius.circular(
+                                                isMe ? 16 : 4,
+                                              ),
+                                              bottomRight: Radius.circular(
+                                                isMe ? 4 : 16,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            // Group sender name (if in group and not from me)
-                                            if (!isMe &&
-                                                selectedGroupId.value !=
-                                                    null) ...[
-                                              Text(
-                                                msg.isSystem
-                                                    ? (fromOther
-                                                          ? '${tr('Sistem', 'System')} · ${msg.senderName ?? tr('Anggota', 'Member')}'
-                                                          : tr('Sistem', 'System'))
-                                                    : (msg.senderName ?? tr('Anggota', 'Member')),
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                            ],
-
-                                            // Message text (saved transactions get a card;
-                                            // the text is the fallback after a restart)
-                                            if (richCards.value[msg.id] != null)
-                                              ChatCardView(
-                                                richCards.value[msg.id]!,
-                                              )
-                                            else if (storedCard(msg) != null)
-                                              ChatCardView(storedCard(msg)!)
-                                            else if (msg.isSystem &&
-                                                msg.parsedTransaction != null)
-                                              ChatCardView(
-                                                SavedCardData(
-                                                  tx: msg.parsedTransaction!,
-                                                  footer: msg.text
-                                                      .split('\n')
-                                                      .skip(1)
-                                                      .join('\n')
-                                                      .trim(),
-                                                ),
-                                              )
-                                            else
-                                              Text(
-                                                msg.text,
-                                                style: TextStyle(
-                                                  fontSize: 15,
-                                                  color: isMe
-                                                      ? Theme.of(
-                                                          context,
-                                                        ).colorScheme.onPrimary
-                                                      : Theme.of(
-                                                          context,
-                                                        ).colorScheme.onSurface,
-                                                  height: 1.4,
-                                                ),
-                                              ),
-
-                                            const SizedBox(height: 4),
-
-                                            // Timestamp and status
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              // Group sender name (if in group and not from me)
+                                              if (!isMe &&
+                                                  selectedGroupId.value !=
+                                                      null) ...[
                                                 Text(
-                                                  DateFormat(
-                                                    'HH:mm',
-                                                  ).format(msg.createdAt),
+                                                  msg.isSystem
+                                                      ? (fromOther
+                                                            ? '${tr('Sistem', 'System')} · ${msg.senderName ?? tr('Anggota', 'Member')}'
+                                                            : tr(
+                                                                'Sistem',
+                                                                'System',
+                                                              ))
+                                                      : (msg.senderName ??
+                                                            tr(
+                                                              'Anggota',
+                                                              'Member',
+                                                            )),
                                                   style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Theme.of(
+                                                      context,
+                                                    ).colorScheme.primary,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                              ],
+
+                                              // Message text (saved transactions get a card;
+                                              // the text is the fallback after a restart)
+                                              if (richCards.value[msg.id] !=
+                                                  null)
+                                                ChatCardView(
+                                                  richCards.value[msg.id]!,
+                                                )
+                                              else if (storedCard(msg) != null)
+                                                ChatCardView(storedCard(msg)!)
+                                              else if (msg.isSystem &&
+                                                  msg.parsedTransaction != null)
+                                                ChatCardView(
+                                                  SavedCardData(
+                                                    tx: msg.parsedTransaction!,
+                                                    footer: msg.text
+                                                        .split('\n')
+                                                        .skip(1)
+                                                        .join('\n')
+                                                        .trim(),
+                                                  ),
+                                                )
+                                              else
+                                                Text(
+                                                  msg.text,
+                                                  style: TextStyle(
+                                                    fontSize: 15,
                                                     color: isMe
                                                         ? Theme.of(context)
                                                               .colorScheme
                                                               .onPrimary
-                                                              .withValues(
-                                                                alpha: 0.7,
-                                                              )
                                                         : Theme.of(context)
                                                               .colorScheme
-                                                              .onSurfaceVariant,
+                                                              .onSurface,
+                                                    height: 1.4,
                                                   ),
                                                 ),
-                                                if (isMe) ...[
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    Icons.done_all,
-                                                    size: 14,
-                                                    color:
-                                                        selectedGroupId.value !=
-                                                            null
-                                                        ? Theme.of(context)
-                                                              .colorScheme
-                                                              .onPrimary
-                                                        : Theme.of(context)
-                                                              .colorScheme
-                                                              .onPrimary
-                                                              .withValues(
-                                                                alpha: 0.7,
-                                                              ),
+
+                                              const SizedBox(height: 4),
+
+                                              // Timestamp and status
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    DateFormat(
+                                                      'HH:mm',
+                                                    ).format(msg.createdAt),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: isMe
+                                                          ? Theme.of(context)
+                                                                .colorScheme
+                                                                .onPrimary
+                                                                .withValues(
+                                                                  alpha: 0.7,
+                                                                )
+                                                          : Theme.of(context)
+                                                                .colorScheme
+                                                                .onSurfaceVariant,
+                                                    ),
                                                   ),
+                                                  if (isMe) ...[
+                                                    const SizedBox(width: 4),
+                                                    Icon(
+                                                      Icons.done_all,
+                                                      size: 14,
+                                                      color:
+                                                          selectedGroupId
+                                                                  .value !=
+                                                              null
+                                                          ? Theme.of(context)
+                                                                .colorScheme
+                                                                .onPrimary
+                                                          : Theme.of(context)
+                                                                .colorScheme
+                                                                .onPrimary
+                                                                .withValues(
+                                                                  alpha: 0.7,
+                                                                ),
+                                                    ),
+                                                  ],
                                                 ],
-                                              ],
-                                            ),
-                                          ],
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -3319,6 +3738,60 @@ class ChatScreen extends HookWidget {
                     },
                   ),
           ),
+
+          if (replyTarget.value != null)
+            Container(
+              width: double.infinity,
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 4,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          replyTarget.value!['title'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                        Text(
+                          replyTarget.value!['subtitle'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    tooltip: tr('Tutup balasan', 'Cancel reply'),
+                    onPressed: () => replyTarget.value = null,
+                  ),
+                ],
+              ),
+            ),
 
           if (isListening.value)
             ListeningPanel(
@@ -3419,144 +3892,7 @@ class ChatScreen extends HookWidget {
                             : await OCRService.instance.scanFromGallery();
 
                         if (receipt == null || !context.mounted) return;
-
-                        double totalAmount = receipt.totalAmount;
-                        if (receipt.items.isNotEmpty) {
-                          final itemsTotal = receipt.items.fold<double>(
-                            0,
-                            (sum, item) => sum + item.price,
-                          );
-                          final selection = await showDialog<String>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: Text(
-                                tr('Preview Struk', 'Receipt Preview'),
-                              ),
-                              content: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${tr('Toko', 'Merchant')}: ${receipt.merchantName}',
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      '${tr('Total Struk', 'Receipt Total')}: ${formatCurrency(receipt.totalAmount)}',
-                                    ),
-                                    Text(
-                                      '${tr('Total Item', 'Items Total')}: ${formatCurrency(itemsTotal)}',
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      tr('Item (ringkas):', 'Items (summary):'),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    SizedBox(
-                                      height: 200,
-                                      child: ListView.builder(
-                                        shrinkWrap: true,
-                                        itemCount: receipt.items.length > 10
-                                            ? 10
-                                            : receipt.items.length,
-                                        itemBuilder: (c, i) {
-                                          final it = receipt.items[i];
-                                          return Text(
-                                            '- ${it.name} (${formatCurrency(it.price)})',
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                    if (receipt.items.length > 10)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text(
-                                          tr(
-                                            '...dan item lainnya',
-                                            '...and more items',
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, 'cancel'),
-                                  child: Text(tr('Batal', 'Cancel')),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, 'items'),
-                                  child: Text(
-                                    tr('Pakai Total Item', 'Use Items Total'),
-                                  ),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () =>
-                                      Navigator.pop(ctx, 'receipt'),
-                                  child: Text(
-                                    tr(
-                                      'Pakai Total Struk',
-                                      'Use Receipt Total',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-
-                          if (selection == 'cancel' || selection == null) {
-                            return;
-                          }
-                          if (selection == 'items') {
-                            totalAmount = itemsTotal;
-                          }
-                        }
-
-                        if (!context.mounted) return;
-
-                        final activeSpec = CurrencyService.instance.spec.value;
-                        final isWholeTotal =
-                            (totalAmount - totalAmount.truncateToDouble())
-                                .abs() <
-                            0.005;
-                        final total = isWholeTotal
-                            ? totalAmount.toStringAsFixed(0)
-                            : totalAmount.toStringAsFixed(2);
-                        final dateText = receipt.date != null
-                            ? ' ${tr('pada', 'on')} ${receipt.date}'
-                            : '';
-                        final ocrText =
-                            '${tr('Belanja', 'Shopping')} ${receipt.merchantName} ${activeSpec.symbol}$total$dateText';
-                        final parsed = await ParserService.instance.parseText(
-                          ocrText,
-                        );
-
-                        ParsedTransaction ocrParsed;
-                        if (parsed != null) {
-                          ocrParsed = parsed;
-                        } else {
-                          ocrParsed = ParsedTransaction(
-                            amount: totalAmount,
-                            currency: activeSpec.code,
-                            category: tr('Belanja', 'Shopping'),
-                            description: ocrText,
-                            isIncome: false,
-                            type: 'expense',
-                          );
-                        }
-
-                        await promptConfirm(
-                          ocrParsed,
-                          source: 'ocr',
-                          autoSave: true,
-                        );
+                        await handleReceiptData(receipt);
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -3626,9 +3962,12 @@ class ChatScreen extends HookWidget {
                       shape: BoxShape.circle,
                     ),
                     child: IconButton(
-                      icon: const Icon(Icons.send),
-                      color: Theme.of(context).colorScheme.onPrimary,
-                      iconSize: 20,
+                      icon: CoinVloIcon(
+                        CoinVloIconKind.send,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                      tooltip: tr('Kirim', 'Send'),
                       onPressed: () async {
                         final text = controller.text.trim();
                         if (text.isEmpty) return;
