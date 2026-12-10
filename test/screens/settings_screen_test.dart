@@ -52,6 +52,41 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  group('SettingsScreen as a guest', () {
+    testWidgets(
+      'still offers language, currency and backup, but no account deletion',
+      (tester) async {
+        final router = GoRouter(
+          initialLocation: '/settings',
+          routes: [
+            GoRoute(
+              path: '/login',
+              builder: (_, _) => const Scaffold(body: Text('LOGIN PAGE')),
+            ),
+            GoRoute(
+              path: '/settings',
+              builder: (_, _) =>
+                  const SettingsScreen(isLoggedInOverride: false),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          MaterialApp.router(routerConfig: router, theme: AppTheme.lightTheme),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Mode tamu'), findsOneWidget);
+        expect(find.text('Tema'), findsOneWidget);
+        expect(find.text('Cadangan data'), findsWidgets);
+        expect(find.text('Hapus akun'), findsNothing);
+
+        await tester.tap(find.text('Mode tamu'));
+        await tester.pumpAndSettle();
+        expect(find.text('LOGIN PAGE'), findsOneWidget);
+      },
+    );
+  });
+
   group('SettingsScreen delete account', () {
     testWidgets('canceling confirmation keeps user on settings', (
       tester,

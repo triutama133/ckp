@@ -1014,7 +1014,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                     TextButton.icon(
                       onPressed: _saving ? null : _confirmDelete,
                       icon: const Icon(Icons.delete_outline_rounded),
-                      label: Text(tr(tr('Hapus', 'Delete'), 'Delete')),
+                      label: Text(tr('Hapus', 'Delete')),
                     ),
                     const Spacer(),
                   ],

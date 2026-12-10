@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### ⚙️ Settings for guests (1.0.33)
+- Without signing in, **Settings** used to show only "Mode tamu". It now offers Theme, Language, Currency, Voice, Help and Backup/Restore; only the profile and delete-account parts need an account.
+- Home's guest card, log-out dialogs and the favorites sheet follow the app language.
+
 ### 🌐 Language clean-up (1.0.32)
 - Settings messages and delete-account dialog, the log-out data warning, recurring-schedule delete dialog, budget alerts, the voice panel and voice errors, History row labels and the manual-entry screen now follow the app language.
 - Fixed: after tapping an account button in Chat, your own bubble ("lunch 15") turned into a copy of the saved card.

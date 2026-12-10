@@ -526,20 +526,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
     }
 
-    if (!_isLoggedIn) {
-      return Scaffold(
-        appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
-        body: EmptyState(
-          icon: Icons.person_outline,
-          title: 'Mode tamu',
-          message:
-              'Login untuk mengubah nama atau email dan menyinkronkan data.',
-          actionLabel: tr('Login / Daftar', 'Sign in / Sign up'),
-          onAction: () => context.go('/login'),
-        ),
-      );
-    }
-
     Widget section(String title, List<Widget> children) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 20),
@@ -582,51 +568,71 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr(tr('Pengaturan', 'Settings'), 'Settings'))),
+      appBar: AppBar(title: Text(tr('Pengaturan', 'Settings'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              section(tr('Profil', 'Profile'), [
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: _nameCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(
-                          labelText: tr('Nama lengkap', 'Full name'),
-                          prefixIcon: const Icon(Icons.person_outline),
-                        ),
+              if (!_isLoggedIn)
+                section(tr('Akun', 'Account'), [
+                  ListTile(
+                    leading: IconBadge(
+                      Icons.person_outline,
+                      color: cs.primary,
+                      size: 40,
+                    ),
+                    title: Text(tr('Mode tamu', 'Guest mode')),
+                    subtitle: Text(
+                      tr(
+                        'Data tetap di HP ini. Login untuk mengubah nama atau email dan menyinkronkan data.',
+                        'Your data stays on this phone. Sign in to change your name or email and to sync.',
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          prefixIcon: Icon(Icons.email_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: _saving ? null : _saveProfile,
-                          child: Text(
-                            _saving
-                                ? tr('Menyimpan...', 'Saving...')
-                                : tr('Simpan perubahan', 'Save changes'),
+                    ),
+                    trailing: Icon(Icons.chevron_right, color: cs.outline),
+                    onTap: () => context.go('/login'),
+                  ),
+                ])
+              else
+                section(tr('Profil', 'Profile'), [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _nameCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(
+                            labelText: tr('Nama lengkap', 'Full name'),
+                            prefixIcon: const Icon(Icons.person_outline),
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            prefixIcon: Icon(Icons.email_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: _saving ? null : _saveProfile,
+                            child: Text(
+                              _saving
+                                  ? tr('Menyimpan...', 'Saving...')
+                                  : tr('Simpan perubahan', 'Save changes'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ]),
+                ]),
               section(tr('Tampilan & Bahasa', 'Display & Language'), [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -794,30 +800,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _restoring ? () {} : _restoreBackup,
                 ),
               ]),
-              section(tr('Keamanan', 'Security'), [
-                actionTile(
-                  icon: Icons.lock_reset,
-                  color: f.investment,
-                  title: tr('Reset password', 'Reset password'),
-                  subtitle: tr(
-                    'Kami kirim kode verifikasi ke emailmu',
-                    'We will send a verification code to your email',
+              if (_isLoggedIn)
+                section(tr('Keamanan', 'Security'), [
+                  actionTile(
+                    icon: Icons.lock_reset,
+                    color: f.investment,
+                    title: tr('Reset password', 'Reset password'),
+                    subtitle: tr(
+                      'Kami kirim kode verifikasi ke emailmu',
+                      'We will send a verification code to your email',
+                    ),
+                    onTap: _resetPassword,
                   ),
-                  onTap: _resetPassword,
-                ),
-                actionTile(
-                  icon: Icons.delete_forever_outlined,
-                  color: cs.error,
-                  title: _deleting
-                      ? tr('Menghapus akun...', 'Deleting account...')
-                      : tr('Hapus akun', 'Delete account'),
-                  subtitle: tr(
-                    'Hapus akun dan seluruh datamu secara permanen',
-                    'Permanently delete your account and all data',
+                  actionTile(
+                    icon: Icons.delete_forever_outlined,
+                    color: cs.error,
+                    title: _deleting
+                        ? tr('Menghapus akun...', 'Deleting account...')
+                        : tr('Hapus akun', 'Delete account'),
+                    subtitle: tr(
+                      'Hapus akun dan seluruh datamu secara permanen',
+                      'Permanently delete your account and all data',
+                    ),
+                    onTap: _deleting ? () {} : _confirmAndDeleteAccount,
                   ),
-                  onTap: _deleting ? () {} : _confirmAndDeleteAccount,
-                ),
-              ]),
+                ]),
             ],
           ),
         ],
