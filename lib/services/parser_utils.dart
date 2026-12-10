@@ -300,6 +300,22 @@ DateTime? parseDate(String text, {DateTime? now}) {
       _hasWord(lower, 'yesterday')) {
     return today.subtract(const Duration(days: 1));
   }
+  // "3 hari lalu", "2 minggu lalu", "3 days ago", "a week ago"
+  final ago = RegExp(
+    r'(\d{1,3}|an?|se)\s*(hari|minggu|bulan|days?|weeks?|months?)\s+(?:yang\s+)?(?:lalu|ago|kemarin)',
+  ).firstMatch(lower);
+  if (ago != null) {
+    final raw = ago.group(1)!;
+    final n = int.tryParse(raw) ?? 1;
+    final unit = ago.group(2)!;
+    if (unit.startsWith('hari') || unit.startsWith('day')) {
+      return today.subtract(Duration(days: n));
+    }
+    if (unit.startsWith('minggu') || unit.startsWith('week')) {
+      return today.subtract(Duration(days: 7 * n));
+    }
+    return DateTime(today.year, today.month - n, today.day);
+  }
   if (_hasWord(lower, 'lusa')) return today.add(const Duration(days: 2));
   if (_hasWord(lower, 'besok') || _hasWord(lower, 'tomorrow')) {
     return today.add(const Duration(days: 1));

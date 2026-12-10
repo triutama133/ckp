@@ -631,6 +631,8 @@ class ParserService {
               for (final kw in keywords) {
                 if (CategoryCatalog.keywordHit(lower, kw)) {
                   score += 1.0;
+                  // A phrase ("dana darurat") says more than one word.
+                  if (kw.contains(' ')) score += 0.5;
                   // Context bonuses
                   if (kw.length > 4)
                     score += 0.3; // Longer keywords more specific
@@ -940,8 +942,11 @@ class ParserService {
         // Enhanced account/source detection with better patterns
         final accountPatterns = [
           // Direct patterns: "dari [account]", "pakai [account]", "via [account]"
+          // (Loose: only used to pick an account the user already HAS; it
+          // never creates one, or "nonton bioskop" would make a bank called
+          // "bioskop".)
           RegExp(
-            r'(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk|from|using|with|on|paid\s+with)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            r'\b(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk|from|using|with|on|paid\s+with)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
           // Account type patterns: "rekening [account]", "card [account]", "wallet [account]"
@@ -956,12 +961,20 @@ class ParserService {
           ),
           // Digital wallet & global bank patterns
           RegExp(
-            r'\b(gopay|ovo|dana|shopeepay|shopee\s*pay|linkaja|sakuku|jenius|bca|mandiri|bni|bri|cimb|danamon|permata|panin|uob|ocbc|dbs|hsbc|citibank|standard\s*chartered|maybank|chase|amex|visa|mastercard|paypal|venmo|wise|revolut|apple\s*pay|google\s*pay|cash)\b',
+            r'\b(gopay|ovo|dana(?!\s+(?:darurat|pendidikan|cadangan|pensiun|haji|umroh|kuliah|sekolah|rumah|liburan))|shopeepay|shopee\s*pay|linkaja|sakuku|jenius|bca|mandiri|bni|bri|cimb|danamon|permata|panin|uob|ocbc|dbs|hsbc|citibank|standard\s*chartered|maybank|chase|amex|visa|mastercard|paypal|venmo|wise|revolut|apple\s*pay|google\s*pay|cash)\b',
             caseSensitive: false,
           ),
         ];
 
-        for (final pattern in accountPatterns) {
+        // Recognised providers first, loose phrases last.
+        final orderedAccountPatterns = [
+          accountPatterns[3],
+          accountPatterns[1],
+          accountPatterns[2],
+          accountPatterns[0],
+        ];
+        for (final pattern in orderedAccountPatterns) {
+          final isLoose = identical(pattern, accountPatterns[0]);
           final match = pattern.firstMatch(text);
           if (match != null) {
             // Get the captured group (some patterns have multiple groups)
@@ -998,6 +1011,7 @@ class ParserService {
                   }
                 }
                 if (accountId == null && candidate.isNotEmpty) {
+                  if (isLoose) continue; // not an account we know: ignore
                   // Store the mentioned name even if not found in accounts
                   accountName = candidate;
                 }
@@ -1356,6 +1370,10 @@ class ParserService {
       'pendapatan',
       'pengeluaran',
       'saldo',
+      // English questions
+      'how much',
+      'balance',
+      'what did i spend',
     ].any((k) => RegExp('\\b${RegExp.escape(k)}\\b').hasMatch(lower));
     // Whole words only: "list" must not fire inside "listrik" (electricity).
     final wantsList = [
@@ -1366,6 +1384,13 @@ class ParserService {
       'show',
       'lihat',
     ].any((k) => RegExp('\\b${RegExp.escape(k)}\\b').hasMatch(lower));
+
+    // "pendapatan freelance 2jt" or "beli catatan 20rb" carry an amount and no
+    // question: they are entries, not requests for a summary or list.
+    final asksSomething = RegExp(
+      r'\?|\b(berapa|apa|how much|what|show|tampilkan|lihat|daftar|list|ringkasan|rekap|summary|recap|overview|total)\b',
+    ).hasMatch(lower);
+    final looksLikeEntry = _parseAmount(text) != null && !asksSomething;
 
     // 4) attempt to parse period from text (basic)
     Map<String, dynamic> parsePeriod(String input) {
@@ -1655,7 +1680,7 @@ class ParserService {
     }
 
     // If the user explicitly asked for a list or summary, prioritize that intent
-    if (wantsList || wantsSummary) {
+    if ((wantsList || wantsSummary) && !looksLikeEntry) {
       // extract optional count for list requests, e.g. 'daftar 10 transaksi terakhir'
       int? extractCount(String s) {
         final m = RegExp(r'(?:daftar|tampilkan)\s+(\d{1,3})').firstMatch(s);
@@ -1736,7 +1761,10 @@ class ParserService {
     final parts = text
         .split(
           RegExp(
-            r'[,;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|\blalu\b|\bterus\b|\bserta\b',
+            // A comma inside a number ("1,5jt") is not a separator, and "lalu"
+            // after a time word ("2 hari lalu", "senin lalu") means "ago",
+            // not "then".
+            r'(?<!\d),|,(?!\d)|[;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|(?<!\b(?:hari|minggu|bulan|tahun|jam|menit|senin|selasa|rabu|kamis|jumat|sabtu|ahad)\s)\blalu\b|\bterus\b|\bserta\b',
             caseSensitive: false,
           ),
         )
@@ -1960,6 +1988,33 @@ class ParserService {
   }
 
   Map<String, dynamic>? _parseTransferCommand(String text, String lower) {
+    // Wallet top-up from another account: "isi gopay 100rb dari bca",
+    // "top up ovo from bri 50k". Only for known wallets as the destination.
+    final topUp = RegExp(
+      r'\b(?:isi(?:\s+saldo)?|top\s*-?\s*up|topup)\s+(gopay|ovo|dana(?!\s+(?:darurat|pendidikan|cadangan|pensiun|haji|umroh|kuliah|sekolah|rumah|liburan))|shopeepay|shopee\s*pay|linkaja|link\s*aja|jenius|flip|sakuku|paypal)\b(.*?)\b(?:dari|from|pakai|via|using)\s+([a-z0-9\-]+(?:\s+[a-z0-9\-]+)?)(?=\s+\d|\s+(?:rp|idr|usd)\b|[,.!?]|$)',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (topUp != null) {
+      final toName = topUp.group(1)!.trim();
+      final fromName = topUp.group(3)!.trim();
+      final withoutPair = text.replaceRange(topUp.start, topUp.end, ' ');
+      final amount =
+          _parseAmount(topUp.group(2) ?? '') ??
+          _parseAmount(withoutPair) ??
+          _parseAmount(text);
+      if (amount != null && amount > 0 && fromName != toName) {
+        return {
+          'intent': 'transfer',
+          'confidence': 0.93,
+          'amount': amount,
+          'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+          'fromAccount': fromName,
+          'toAccount': toName,
+          'date': _parseDate(text),
+        };
+      }
+    }
+
     final hasTransferCue = RegExp(
       r'\b(transfer|pindah(?:\s+saldo)?|kirim|move)\b',
     ).hasMatch(lower);

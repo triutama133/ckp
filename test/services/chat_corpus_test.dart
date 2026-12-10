@@ -1,0 +1,176 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+
+class _Paths extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  final String d;
+  _Paths(this.d);
+  @override
+  Future<String?> getApplicationDocumentsPath() async => d;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+  sqfliteFfiInit();
+
+  late Directory tmp;
+  late Database db;
+
+  setUpAll(() async {
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      anonKey: 'k',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+    );
+    tmp = await Directory.systemTemp.createTemp('ckp_corpus_');
+    PathProviderPlatform.instance = _Paths(tmp.path);
+    databaseFactory = databaseFactoryFfi;
+    db = await DBService.instance.database;
+    await ParserService.instance.reloadCustomCategories();
+  });
+
+  setUp(() async {
+    await LocaleService.instance.set(AppLanguage.id);
+    await CurrencyService.instance.setCurrency('IDR');
+  });
+
+  tearDownAll(() async {
+    await db.close();
+    if (await tmp.exists()) await tmp.delete(recursive: true);
+  });
+
+  Future<Map<String, dynamic>> parse(String t) =>
+      ParserService.instance.parseIntent(t);
+
+  Future<List<dynamic>> txs(String t) async {
+    final r = await parse(t);
+    expect(r['intent'], 'create', reason: t);
+    return (r['transactions'] as List).cast<dynamic>();
+  }
+
+  group('Indonesian entries', () {
+    final cases = <String, (double, String?, bool)>{
+      'makan siang 25rb': (25000, 'Food & Drinks', false),
+      'kopi 18.000': (18000, 'Food & Drinks', false),
+      'bensin 50rb': (50000, 'Fuel', false),
+      'parkir 5rb': (5000, 'Transport', false),
+      'bayar listrik 350rb': (350000, 'Bills', false),
+      'token listrik 100rb': (100000, 'Bills', false),
+      'pulsa 50rb': (50000, 'Phone & Data', false),
+      'gaji 8jt': (8000000, 'Salary', true),
+      'thr 3jt': (3000000, 'Bonus', true),
+      'jual hp bekas 1,5jt': (1500000, 'Other Income', true),
+      'cicilan motor 850rb': (850000, 'Installments & Debt', false),
+      'bayar kost 1.2jt': (1200000, 'Rent & Home', false),
+      'belanja bulanan 450rb di indomaret': (450000, 'Groceries', false),
+      'beli baju 200rb': (200000, 'Shopping', false),
+      'nonton bioskop 80rb': (80000, 'Entertainment', false),
+      'spp sekolah anak 750rb': (750000, 'Education', false),
+      'dokter gigi 300rb': (300000, 'Health', false),
+      'zakat 100rb': (100000, 'Gifts & Giving', false),
+      'servis motor 250rb': (250000, 'Vehicle Care', false),
+      'dikasih uang jajan 100rb': (100000, 'Gifts Received', true),
+      'pendapatan freelance 2jt': (2000000, null, true),
+      'beli catatan 20rb': (20000, null, false),
+    };
+    cases.forEach((text, want) {
+      test(text, () async {
+        final t = (await txs(text)).first;
+        expect(t.amount, want.$1);
+        if (want.$2 != null) expect(t.category, want.$2);
+        expect(t.isIncome, want.$3);
+      });
+    });
+
+    test('"1,5jt" is one amount, not 1 and 5jt', () async {
+      final list = await txs('jual hp bekas 1,5jt');
+      expect(list, hasLength(1));
+    });
+
+    test('three items in one message stay three entries', () async {
+      final list = await txs('makan 20rb, kopi 15rb, parkir 3rb');
+      expect(list.map((e) => e.amount), [20000.0, 15000.0, 3000.0]);
+    });
+
+    test('"2 hari lalu" is a date, not an amount of 2', () async {
+      final list = await txs('2 hari lalu beli buku 80rb');
+      expect(list, hasLength(1));
+      expect(list.first.amount, 80000);
+      final want = DateTime.now().subtract(const Duration(days: 2));
+      expect(list.first.date?.day, want.day);
+    });
+
+    test('a nearby word is never turned into a bank account', () async {
+      final before = (await db.query('accounts')).length;
+      await parse('nonton bioskop 80rb');
+      await parse('grab ke kantor 35rb');
+      await parse('dapat uang dari ibu 500rb');
+      final names = (await db.query('accounts'))
+          .map((r) => (r['name'] as String).toLowerCase())
+          .toList();
+      expect(names, isNot(contains('bioskop')));
+      expect(names, isNot(contains('kantor')));
+      expect(names, isNot(contains('ibu')));
+      expect(names.length, before);
+    });
+
+    test('"dana darurat" is a fund, not the DANA wallet', () async {
+      final t = (await txs('nabung dana darurat 1jt')).first;
+      expect(t.type, 'saving');
+      expect(t.category, 'Emergency Fund');
+      expect(t.accountName, isNull);
+    });
+
+    test('wallet top-up reads as a transfer', () async {
+      final r = await parse('isi gopay 100rb dari bca');
+      expect(r['intent'], 'transfer');
+      expect(r['fromAccount'], 'bca');
+      expect(r['toAccount'], 'gopay');
+      expect(r['amount'], 100000);
+    });
+  });
+
+  group('English', () {
+    setUp(() async {
+      await LocaleService.instance.set(AppLanguage.en);
+      await CurrencyService.instance.setCurrency('USD');
+    });
+
+    test('everyday entries', () async {
+      expect((await txs('uber 18')).first.category, 'Transport');
+      expect((await txs('grocery 85')).first.category, 'Groceries');
+      expect((await txs('bought shoes 60')).first.category, 'Shopping');
+      expect((await txs('electricity bill 120')).first.category, 'Bills');
+      expect((await txs('paid rent 1200')).first.category, 'Rent & Home');
+      final salary = (await txs('got salary 3000')).first;
+      expect(salary.isIncome, isTrue);
+      expect(salary.category, 'Salary');
+    });
+
+    test('keeps cents in a currency that has them', () async {
+      expect((await txs('lunch 12.50')).first.amount, 12.5);
+      expect((await txs('coffee 4.50 at starbucks')).first.amount, 4.5);
+    });
+
+    test('questions are answered, not logged', () async {
+      expect((await parse('what is my balance'))['intent'], 'summary');
+      expect((await parse('how much did i spend this month'))['intent'],
+          'summary');
+      final top = await parse('biggest expense this week');
+      expect(top['intent'], 'query');
+      expect(top['queryType'], 'top_expense');
+      expect((await parse('show last 5 transactions'))['intent'], 'list');
+    });
+  });
+}
