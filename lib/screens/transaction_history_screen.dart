@@ -338,8 +338,31 @@ class TransactionHistoryScreen extends HookWidget {
                                 .map(
                                   (cat) => DropdownMenuItem(
                                     value: cat.name,
-                                    child: Text(
-                                      '${cat.scope == 'personal' ? '👤 ' : '👥 '}${cat.name}',
+                                    child: Row(
+                                      children: [
+                                        CategoryBadge(
+                                          cat.name,
+                                          type: cat.type,
+                                          size: 28,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Flexible(
+                                          child: Text(
+                                            categoryLabel(
+                                              cat.name,
+                                              type: cat.type,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (cat.scope != 'personal') ...[
+                                          const SizedBox(width: 6),
+                                          const Icon(
+                                            Icons.groups_rounded,
+                                            size: 16,
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 )
@@ -1213,9 +1236,7 @@ class _HistoryRow extends StatelessWidget {
         categoryName != null &&
         categoryName != '-' &&
         categoryName!.trim().isNotEmpty;
-    final catLabel = hasCat
-        ? categoryLabel(categoryName, type: catType)
-        : null;
+    final catLabel = hasCat ? categoryLabel(categoryName, type: catType) : null;
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
         : (catLabel ?? tr('Transaksi', 'Transaction'));
