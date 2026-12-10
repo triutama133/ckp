@@ -623,12 +623,27 @@ class ParserService {
               }
             }
 
+            // "gas" is cooking gas (a bill) in Indonesian but petrol in
+            // English, so let the app language decide, unless the sentence
+            // names LPG itself.
+            final gasIsFuel =
+                LocaleService.instance.isEnglish &&
+                !RegExp(
+                  r'\b(elpiji|lpg|tabung|3\s?kg|melon|stove|cooking)\b',
+                ).hasMatch(lower);
+
             // Check built-in categories with enhanced scoring
             for (final entry in _categoryMap) {
-              final keywords = (entry['keywords'] as List).cast<String>();
+              final keywords = [
+                ...(entry['keywords'] as List).cast<String>(),
+                if (gasIsFuel && entry['category'] == 'Fuel') 'gas',
+              ];
               double score = 0.0;
 
               for (final kw in keywords) {
+                if (gasIsFuel && kw == 'gas' && entry['category'] == 'Bills') {
+                  continue;
+                }
                 if (CategoryCatalog.keywordHit(lower, kw)) {
                   score += 1.0;
                   // A phrase ("dana darurat") says more than one word.
@@ -1901,8 +1916,8 @@ class ParserService {
 
     // Open IOU / Talangan / Reimburse query: "cek piutang", "siapa masih hutang", "reimburse belum cair"
     if (RegExp(
-      r'\b(piutang|talangan|kasbon|hutang\w*|utang\w*|reimburse?\w*|who\s+owes|check\s+ious?)\b',
-    ).hasMatch(normalized) &&
+          r'\b(piutang|talangan|kasbon|hutang\w*|utang\w*|reimburse?\w*|who\s+owes|check\s+ious?)\b',
+        ).hasMatch(normalized) &&
         RegExp(
           r'\b(cek|daftar|list|siapa|belum|status|ada|berapa|who|check|show|open)\b',
         ).hasMatch(normalized)) {
@@ -2037,6 +2052,37 @@ class ParserService {
           'toAccount': toName,
           'date': _parseDate(text),
         };
+      }
+    }
+
+    // Cash withdrawal from a named account: "tarik tunai 500rb dari bca",
+    // "withdrew 100 from checking". It is a move into the cash account.
+    final isWithdraw =
+        RegExp(
+          r'\b(tarik\s+tunai|ambil\s+tunai|tarik|withdr(?:ew|aw|awal)|cash\s+out)\b',
+        ).hasMatch(lower) &&
+        !RegExp(r'\b(tabungan|celengan|goal|target)\b').hasMatch(lower);
+    if (isWithdraw) {
+      final src = RegExp(
+        r'\b(?:dari|from|di)\s+([a-z0-9\-]+(?:\s+[a-z0-9\-]+)?)(?=\s+\d|\s+(?:rp|idr|usd)\b|[,.!?]|$)',
+        caseSensitive: false,
+      ).firstMatch(lower);
+      if (src != null) {
+        final amount = _parseAmount(text.replaceRange(src.start, src.end, ' '));
+        final fromName = src.group(1)!.trim();
+        final cashName = tr('Kas', 'Cash').toLowerCase();
+        if (amount != null && amount > 0 && fromName != cashName) {
+          return {
+            'intent': 'transfer',
+            'confidence': 0.92,
+            'amount': amount,
+            'currency':
+                parseCurrencyCode(text) ?? CurrencyService.instance.code,
+            'fromAccount': fromName,
+            'toAccount': cashName,
+            'date': _parseDate(text),
+          };
+        }
       }
     }
 
@@ -2303,12 +2349,20 @@ class ParserService {
   }
 
   Map<String, dynamic>? _parseIouCreateCommand(String text, String lower) {
-    final isReceivable = RegExp(
-      r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|reimburs\w*|spotted|lent)\b',
-    ).hasMatch(lower);
-    final isPayable = RegExp(
-      r'\b(hutang|utang|ngutang|pinjam|borrowed)\b',
-    ).hasMatch(lower);
+    final owesMe = RegExp(
+      r'\b([a-z][a-z\-]{1,20})\s+owes\s+me\b',
+    ).firstMatch(lower);
+    final iOwe = RegExp(
+      r'\bi\s+owe\s+([a-z][a-z\-]{1,20})\b',
+    ).firstMatch(lower);
+    final isReceivable =
+        owesMe != null ||
+        RegExp(
+          r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|reimburs\w*|spotted|lent)\b',
+        ).hasMatch(lower);
+    final isPayable =
+        iOwe != null ||
+        RegExp(r'\b(hutang|utang|ngutang|pinjam|borrowed)\b').hasMatch(lower);
     if (!isReceivable && !isPayable) return null;
 
     final amount = _parseAmount(text);
@@ -2343,7 +2397,13 @@ class ParserService {
       'tim',
     };
 
-    if (explicitPerson != null) {
+    if (owesMe != null && !isPayable) {
+      final c = owesMe.group(1)!;
+      person = c[0].toUpperCase() + c.substring(1);
+    } else if (iOwe != null && !isReceivable) {
+      final c = iOwe.group(1)!;
+      person = c[0].toUpperCase() + c.substring(1);
+    } else if (explicitPerson != null) {
       final candidate = (explicitPerson.group(1) ?? '').trim();
       if (candidate.isNotEmpty && !stopWords.contains(candidate)) {
         person = candidate[0].toUpperCase() + candidate.substring(1);
@@ -2352,7 +2412,9 @@ class ParserService {
     if (person.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(lower)) {
       person = tr('Kantor / Reimburse', 'Office / Reimburse');
     } else if (person.isEmpty) {
-      person = isReceivable ? tr('Teman', 'Friend') : tr('Pemberi pinjaman', 'Lender');
+      person = isReceivable
+          ? tr('Teman', 'Friend')
+          : tr('Pemberi pinjaman', 'Lender');
     }
 
     return {
@@ -2373,11 +2435,11 @@ class ParserService {
 
     String? personRaw;
     final paidBackMatch = RegExp(
-      r'^(.+?)\s+(?:udah|sudah|telah)\s+(?:bayar|lunas|balikin|balik|transfer|cair|dibayar|settled|paid(?:\s+back)?)\b',
+      r'^(.+?)\s+(?:(?:udah|sudah|telah)\s+(?:bayar|lunas|balikin|balik|transfer|cair|dibayar|settled|paid(?:\s+back)?)|paid\s+me(?:\s+back)?|repaid(?:\s+me)?)\b',
       caseSensitive: false,
     ).firstMatch(normalized);
     final verbFirstMatch = RegExp(
-      r'^(?:lunas(?:in)?|pelunasan|settle|tandai\s+lunas|bayar\s+hutang(?:\s+ke)?|terima\s+bayaran(?:\s+dari)?)\s+(?:piutang\s+|talangan\s+|reimburse\s+)?(.+?)(?:\s+(?:pakai|ke|via)\s+[a-z0-9]+)?$',
+      r'^(?:lunas(?:in)?|pelunasan|settle|tandai\s+lunas|bayar\s+(?:hutang|utang)(?:\s+ke)?|paid\s+back|pay\s+back|repaid|terima\s+bayaran(?:\s+dari)?)\s+(?:piutang\s+|talangan\s+|reimburse\s+)?(.+?)(?:\s+(?:pakai|ke|via)\s+[a-z0-9]+)?$',
       caseSensitive: false,
     ).firstMatch(normalized);
 
@@ -2391,7 +2453,16 @@ class ParserService {
 
     personRaw = personRaw
         .replaceAll(
-          RegExp(r'\b(reimburse|piutang|talangan|hutang|utang|kasbon|ke|dari|si)\b'),
+          RegExp(
+            r'\b(reimburse|piutang|talangan|hutang|utang|kasbon|ke|dari|si)\b',
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    personRaw = personRaw
+        .replaceAll(
+          RegExp(r'\b(?:rp\s*)?\d[\d.,]*\s*(?:rb|ribu|k|jt|juta)?\b'),
           ' ',
         )
         .replaceAll(RegExp(r'\s+'), ' ')

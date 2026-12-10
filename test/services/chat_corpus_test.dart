@@ -116,9 +116,9 @@ void main() {
       await parse('nonton bioskop 80rb');
       await parse('grab ke kantor 35rb');
       await parse('dapat uang dari ibu 500rb');
-      final names = (await db.query('accounts'))
-          .map((r) => (r['name'] as String).toLowerCase())
-          .toList();
+      final names = (await db.query(
+        'accounts',
+      )).map((r) => (r['name'] as String).toLowerCase()).toList();
       expect(names, isNot(contains('bioskop')));
       expect(names, isNot(contains('kantor')));
       expect(names, isNot(contains('ibu')));
@@ -141,6 +141,58 @@ void main() {
     });
   });
 
+  group('IOUs, withdrawals and family', () {
+    test('English IOU phrases', () async {
+      final owes = await parse('john owes me 50');
+      expect(owes['intent'], 'iou_create');
+      expect(owes['direction'], 'receivable');
+      expect(owes['person'], 'John');
+      final iOwe = await parse('i owe sara 20');
+      expect(iOwe['intent'], 'iou_create');
+      expect(iOwe['direction'], 'payable');
+      expect(iOwe['person'], 'Sara');
+      final back = await parse('paid back john 20');
+      expect(back['intent'], 'iou_settle');
+      expect(back['person'], 'john');
+      expect(back['amount'], 20);
+      expect((await parse('john paid me back 20'))['intent'], 'iou_settle');
+    });
+
+    test('bayar utang settles instead of creating a debt', () async {
+      final r = await parse('bayar utang ke budi 200rb');
+      expect(r['intent'], 'iou_settle');
+      expect(r['person'], 'budi');
+      expect(r['amount'], 200000);
+    });
+
+    test(
+      'cash withdrawal from a named account is a transfer to cash',
+      () async {
+        final r = await parse('tarik tunai 500rb dari bca');
+        expect(r['intent'], 'transfer');
+        expect(r['fromAccount'], 'bca');
+        expect(r['toAccount'], 'kas');
+        expect(r['amount'], 500000);
+        // Taking money out of a savings goal is not a bank withdrawal.
+        expect(
+          (await parse('tarik dari tabungan 500rb'))['intent'],
+          isNot('transfer'),
+        );
+      },
+    );
+
+    test('sending money to parents is Kids & Family', () async {
+      expect(
+        (await txs('transfer ke ibu 500rb')).first.category,
+        'Kids & Family',
+      );
+      expect(
+        (await txs('kirim ke orang tua 1jt')).first.category,
+        'Kids & Family',
+      );
+    });
+  });
+
   group('English', () {
     setUp(() async {
       await LocaleService.instance.set(AppLanguage.en);
@@ -158,6 +210,13 @@ void main() {
       expect(salary.category, 'Salary');
     });
 
+    test('"gas" follows the app language', () async {
+      expect((await txs('gas 30 yesterday')).first.category, 'Fuel');
+      expect((await txs('lpg gas 25')).first.category, 'Bills');
+      await LocaleService.instance.set(AppLanguage.id);
+      expect((await txs('beli gas 25rb')).first.category, 'Bills');
+    });
+
     test('keeps cents in a currency that has them', () async {
       expect((await txs('lunch 12.50')).first.amount, 12.5);
       expect((await txs('coffee 4.50 at starbucks')).first.amount, 4.5);
@@ -165,8 +224,10 @@ void main() {
 
     test('questions are answered, not logged', () async {
       expect((await parse('what is my balance'))['intent'], 'summary');
-      expect((await parse('how much did i spend this month'))['intent'],
-          'summary');
+      expect(
+        (await parse('how much did i spend this month'))['intent'],
+        'summary',
+      );
       final top = await parse('biggest expense this week');
       expect(top['intent'], 'query');
       expect(top['queryType'], 'top_expense');
