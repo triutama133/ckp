@@ -30,6 +30,22 @@ void main() {
     expect(AuthService.instance.isGuest, isFalse);
   });
 
+  test('Guest Mode is remembered across app starts', () async {
+    SharedPreferences.setMockInitialValues({});
+    AuthService.instance.enterGuestMode();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    // A new start: the flag in memory is gone, the saved choice is read back.
+    AuthService.instance.exitGuestMode();
+    SharedPreferences.setMockInitialValues({'guest_mode': true});
+    await AuthService.instance.loadGuestMode();
+    expect(AuthService.instance.isGuest, isTrue);
+
+    SharedPreferences.setMockInitialValues({});
+    await AuthService.instance.loadGuestMode();
+    expect(AuthService.instance.isGuest, isFalse);
+  });
+
   test('AppRouter.resolveRedirect enforces auth unless guest or logged in', () {
     // Unauthenticated & not guest: protected routes go to /login; auth & splash stay.
     expect(

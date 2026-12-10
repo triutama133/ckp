@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🏠 Guest Mode is remembered (1.0.34)
+- Choosing "Continue without sign-in" is now remembered: the app opens straight to Home on the next start instead of asking again every time. Signing in or out resets it.
+- New installs name the default accounts "Cash" / "Unassigned" when the app is in English.
+
 ### ⚙️ Settings for guests (1.0.33)
 - Without signing in, **Settings** used to show only "Mode tamu". It now offers Theme, Language, Currency, Voice, Help and Backup/Restore; only the profile and delete-account parts need an account.
 - Home's guest card, log-out dialogs and the favorites sheet follow the app language.

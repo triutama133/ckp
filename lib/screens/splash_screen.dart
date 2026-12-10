@@ -64,11 +64,13 @@ class _SplashScreenState extends State<SplashScreen>
 
       print('🔍 Checking if user is logged in...');
       // Check if user is logged in
+      await AuthService.instance.loadGuestMode();
       final isLoggedIn = AuthService.instance.isLoggedIn;
+      final isGuest = AuthService.instance.isGuest;
       print('🔍 isLoggedIn: $isLoggedIn');
 
       if (mounted) {
-        if (isLoggedIn) {
+        if (isLoggedIn || isGuest) {
           print('🔍 User is logged in, navigating to HomeScreen');
           // User is logged in, go to home
           context.go('/home');

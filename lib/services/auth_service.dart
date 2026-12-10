@@ -34,12 +34,34 @@ class AuthService {
   /// True when the user explicitly chose local-only Guest Mode for this session.
   bool get isGuest => _isGuest && !isLoggedIn;
 
+  static const String _guestPrefKey = 'guest_mode';
+
+  /// Chosen once, remembered: Guest Mode survives closing the app, so people
+  /// who keep everything on their phone are not sent to the sign-in screen
+  /// on every start. Signing in or out clears it.
   void enterGuestMode() {
     _isGuest = true;
+    _persistGuest(true);
   }
 
   void exitGuestMode() {
     _isGuest = false;
+    _persistGuest(false);
+  }
+
+  /// Reads the remembered choice. Call once at start-up, before routing.
+  Future<void> loadGuestMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _isGuest = prefs.getBool(_guestPrefKey) ?? false;
+    } catch (_) {}
+  }
+
+  Future<void> _persistGuest(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_guestPrefKey, value);
+    } catch (_) {}
   }
 
   /// Get current user ID (fallback to 'local_user' if not logged in)
@@ -71,7 +93,7 @@ class AuthService {
       );
 
       if (response.user != null) {
-        _isGuest = false;
+        exitGuestMode();
         await _saveUserIdLocally(response.user!.id);
         // Create a row in the public.users table so sync/queries work
         await _ensureUserProfile(response.user!.id, email, fullName);
@@ -107,7 +129,7 @@ class AuthService {
       );
 
       if (response.user != null) {
-        _isGuest = false;
+        exitGuestMode();
         final newUserId = response.user!.id;
 
         // CRITICAL: Clear local DB if switching to different user
@@ -179,7 +201,7 @@ class AuthService {
       );
 
       if (response.user != null) {
-        _isGuest = false;
+        exitGuestMode();
         final newUserId = response.user!.id;
 
         // CRITICAL: Clear local DB if switching to different user
@@ -238,7 +260,7 @@ class AuthService {
   /// if that save fails the sign out stops, so nothing is cleared unsaved.
   /// Without it, personal entries are deleted for good.
   Future<void> signOut({bool keepPersonalData = false}) async {
-    _isGuest = false;
+    exitGuestMode();
     try {
       final userId = _supabase.auth.currentUser?.id ?? await getLocalUserId();
       if (userId != null) {
