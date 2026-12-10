@@ -21,6 +21,13 @@ class TutorialService {
   static const String _keyInteractiveTourRequested =
       'tutorial_interactive_app_tour_requested';
 
+  /// The per-screen spotlight tours (Add Transaction, Categories, Accounts,
+  /// Goals, Gold, Sync) used to start by themselves on a first visit. They are
+  /// Indonesian-only and have no Skip button, which is the opposite of a calm
+  /// first run, so they stay off; every screen keeps its bilingual "?" hint.
+  /// The four-step Home tour is separate and unaffected.
+  static const bool screenToursEnabled = false;
+
   /// Check if this is the first time the app is launched
   Future<bool> isFirstLaunch() async {
     final prefs = await SharedPreferences.getInstance();
@@ -47,6 +54,7 @@ class TutorialService {
 
   /// Check if transaction tutorial has been completed
   Future<bool> hasCompletedTransactionTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyTransactionTutorial) ?? false;
   }
@@ -59,6 +67,7 @@ class TutorialService {
 
   /// Check if categories tutorial has been completed
   Future<bool> hasCompletedCategoriesTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyCategoriesTutorial) ?? false;
   }
@@ -71,6 +80,7 @@ class TutorialService {
 
   /// Check if accounts tutorial has been completed
   Future<bool> hasCompletedAccountsTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyAccountsTutorial) ?? false;
   }
@@ -83,6 +93,7 @@ class TutorialService {
 
   /// Check if goals tutorial has been completed
   Future<bool> hasCompletedGoalsTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyGoalsTutorial) ?? false;
   }
@@ -107,6 +118,7 @@ class TutorialService {
 
   /// Check if gold tutorial has been completed
   Future<bool> hasCompletedGoldTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyGoldTutorial) ?? false;
   }
@@ -119,6 +131,7 @@ class TutorialService {
 
   /// Check if sync tutorial has been completed
   Future<bool> hasCompletedSyncTutorial() async {
+    if (!screenToursEnabled) return true;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keySyncTutorial) ?? false;
   }
