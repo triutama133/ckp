@@ -79,6 +79,7 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
                 ChoiceChip(
                   avatar: const Icon(Icons.person_outline, size: 16),
                   label: Text(tr('Pribadi', 'Personal')),
+                  showCheckmark: false,
                   selected: current == null,
                   onSelected: (_) => ActiveSpace.instance.select(null),
                 ),
@@ -87,6 +88,7 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
                   ChoiceChip(
                     avatar: const Icon(Icons.groups_outlined, size: 16),
                     label: Text(g.name),
+                    showCheckmark: false,
                     selected: current == g.id,
                     onSelected: (_) => ActiveSpace.instance.select(g.id),
                   ),

@@ -2888,6 +2888,7 @@ class ChatScreen extends HookWidget {
                 ChoiceChip(
                   avatar: const Icon(Icons.person_outline, size: 16),
                   label: Text(tr('Pribadi', 'Personal')),
+                  showCheckmark: false,
                   selected: selectedGroupId.value == null,
                   onSelected: (_) async {
                     selectedGroupId.value = null;

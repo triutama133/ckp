@@ -178,66 +178,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showAppGuide(BuildContext context) {
     FeatureGuideSheet.show(
       context: context,
-      title: 'Panduan Aplikasi',
+      title: tr('Panduan Aplikasi', 'App guide'),
       steps: [
-        const GuideStep(
-          title: 'Dashboard',
-          description:
-              'Lihat ringkasan keuangan Anda: pemasukan, pengeluaran, saldo, dan grafik analisis.',
+        GuideStep(
+          title: tr('Beranda', 'Home'),
+          description: tr(
+            'Lihat ringkasan keuanganmu: pemasukan, pengeluaran, saldo, dan grafik.',
+            'See your money at a glance: income, spending, balance and charts.',
+          ),
           icon: Icons.dashboard,
         ),
-        const GuideStep(
-          title: 'Chat Input',
-          description:
-              'Input transaksi dengan bahasa natural, contoh: "beli nasi goreng 25rb" atau "gaji bulan ini 5 juta".',
+        GuideStep(
+          title: tr('Chat', 'Chat'),
+          description: tr(
+            'Catat dengan kalimat biasa, contoh: "beli nasi goreng 25rb" atau "gaji 5 juta".',
+            'Record with plain sentences, e.g. "lunch 15" or "salary 3000".',
+          ),
           icon: Icons.chat,
         ),
-        const GuideStep(
-          title: 'Input Manual',
-          description:
-              'Gunakan form lengkap untuk memasukkan transaksi dengan detail kategori, akun, dan target.',
+        GuideStep(
+          title: tr('Input manual', 'Manual entry'),
+          description: tr(
+            'Pakai form lengkap untuk mengisi kategori, akun, dan tanggal.',
+            'Use the full form to set category, account and date.',
+          ),
           icon: Icons.edit,
         ),
-        const GuideStep(
-          title: 'Target & Goals',
-          description:
-              'Buat dan kelola target tabungan seperti Haji, Umroh, Rumah, atau investasi lainnya.',
+        GuideStep(
+          title: tr('Target Tabungan', 'Savings goals'),
+          description: tr(
+            'Buat dan pantau target tabungan seperti Haji, Rumah, atau dana darurat.',
+            'Create and track savings goals such as a house, a trip or an emergency fund.',
+          ),
           icon: Icons.flag,
         ),
-        const GuideStep(
-          title: 'Akun & Sumber Dana',
-          description:
-              'Kelola berbagai akun: Bank, Tunai, Dompet Digital, Kartu Kredit. Track saldo setiap akun.',
+        GuideStep(
+          title: tr('Akun & Dompet', 'Accounts & wallets'),
+          description: tr(
+            'Kelola akun: Bank, Tunai, Dompet Digital, Kartu Kredit, dan lihat saldo tiap akun.',
+            'Manage accounts: bank, cash, e-wallet, credit card, and see each balance.',
+          ),
           icon: Icons.account_balance_wallet,
         ),
-        const GuideStep(
-          title: 'Kategori',
-          description:
-              'Atur kategori pemasukan dan pengeluaran. Bisa dibuat otomatis atau custom sesuai kebutuhan.',
+        GuideStep(
+          title: tr('Kategori', 'Categories'),
+          description: tr(
+            'Atur kategori pemasukan dan pengeluaran sesuai kebutuhanmu.',
+            'Set up income and expense categories the way you like.',
+          ),
           icon: Icons.category,
         ),
-        const GuideStep(
-          title: 'Scan Struk',
-          description:
-              'Gunakan kamera untuk scan struk belanja. Aplikasi akan ekstrak informasi secara otomatis.',
+        GuideStep(
+          title: tr('Scan struk', 'Scan receipts'),
+          description: tr(
+            'Foto struk belanja, lalu CoinVlo membaca isinya untukmu.',
+            'Photograph a receipt and CoinVlo reads it for you.',
+          ),
           icon: Icons.camera_alt,
         ),
-        const GuideStep(
-          title: 'Voice Input',
-          description:
-              'Gunakan suara untuk input transaksi dengan cepat, tanpa perlu mengetik.',
+        GuideStep(
+          title: tr('Suara', 'Voice'),
+          description: tr(
+            'Ucapkan transaksimu, tanpa perlu mengetik.',
+            'Say your transaction out loud, no typing needed.',
+          ),
           icon: Icons.mic,
         ),
-        const GuideStep(
-          title: 'Notifikasi & Insights',
-          description:
-              'Dapatkan analisis pola pengeluaran, tips menabung, dan reminder untuk goal Anda.',
+        GuideStep(
+          title: tr('Pengingat & wawasan', 'Reminders & insights'),
+          description: tr(
+            'Dapat pola pengeluaran, tips hemat, dan pengingat untuk targetmu.',
+            'Get spending patterns, saving tips and reminders for your goals.',
+          ),
           icon: Icons.notifications,
         ),
-        const GuideStep(
-          title: 'Kolaborasi Grup',
-          description:
-              'Buat grup keuangan keluarga atau tim untuk berbagi transaksi dan target bersama.',
+        GuideStep(
+          title: tr('Grup bersama', 'Shared groups'),
+          description: tr(
+            'Buat grup untuk keluarga atau pasangan, lalu catat dan pantau bersama. Catatan pribadimu tetap di HP ini.',
+            'Create a group for family or a partner and track together. Your personal records stay on this phone.',
+          ),
           icon: Icons.group,
         ),
       ],
@@ -248,7 +268,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset Tutorial'),
+        title: Text(tr('Reset Tutorial', 'Reset tutorial')),
         content: Text(
           tr(
             'Apakah Anda yakin ingin menampilkan kembali semua tutorial?',
@@ -346,7 +366,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '$restored baris data berhasil dipulihkan dari cadangan',
+            tr(
+              '$restored baris data berhasil dipulihkan dari cadangan',
+              '$restored rows restored from the backup',
+            ),
           ),
         ),
       );
@@ -459,8 +482,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await (widget.shareBackupFn ?? BackupService.instance.shareBackup).call(
           context,
         );
-        backupNote =
-            'Cadangan dibagikan. Pastikan file sudah tersimpan sebelum menghapus akun.';
+        backupNote = tr(
+          'Cadangan dibagikan. Pastikan file sudah tersimpan sebelum menghapus akun.',
+          'Backup shared. Make sure the file is saved before deleting your account.',
+        );
       } catch (e) {
         backupNote = tr(
           'Gagal membuat cadangan: $e',
@@ -588,8 +613,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text(tr('Mode tamu', 'Guest mode')),
                     subtitle: Text(
                       tr(
-                        'Data tetap di HP ini. Login untuk mengubah nama atau email dan menyinkronkan data.',
-                        'Your data stays on this phone. Sign in to change your name or email and to sync.',
+                        'Catatan pribadimu tetap di HP ini. Masuk untuk mengubah nama atau email dan memakai Grup.',
+                        'Your personal records stay on this phone. Sign in to change your name or email and to use Groups.',
                       ),
                     ),
                     trailing: Icon(Icons.chevron_right, color: cs.outline),

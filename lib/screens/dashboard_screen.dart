@@ -1022,6 +1022,7 @@ class DashboardScreen extends HookWidget {
             ChoiceChip(
               avatar: const Icon(Icons.calendar_today_outlined, size: 16),
               label: Text(custom ? _rangeLabel() : tr('Lainnya', 'Custom')),
+              showCheckmark: false,
               selected: custom,
               onSelected: (_) => _pickCustomRange(),
             ),

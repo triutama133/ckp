@@ -286,6 +286,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                                   label: Text(
                                     categoryLabel(name, type: 'expense'),
                                   ),
+                                  showCheckmark: false,
                                   selected: selectedCat == name,
                                   onSelected: (_) {
                                     setSheetState(() {

@@ -295,8 +295,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: 24,
                       errorBuilder: (_, __, ___) => const Icon(Icons.login, size: 24),
                     ),
-                    label: const Text(
-                      'Login dengan Google',
+                    label: Text(
+                      tr('Masuk dengan Google', 'Continue with Google'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w500,

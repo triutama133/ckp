@@ -1164,6 +1164,7 @@ class ManualTransactionScreen extends HookWidget {
                                   ),
                                   label: Text(other.$2),
                                   visualDensity: VisualDensity.compact,
+                                  showCheckmark: false,
                                   selected: transactionType.value == other.$1,
                                   onSelected: (_) => selectType(other.$1),
                                 ),
@@ -1339,6 +1340,7 @@ class ManualTransactionScreen extends HookWidget {
                                         label: Text(
                                           categoryLabel(c.name, type: c.type),
                                         ),
+                                        showCheckmark: false,
                                         selected:
                                             selectedCategory.value == c.id,
                                         onSelected: (_) =>
@@ -1526,9 +1528,12 @@ class ManualTransactionScreen extends HookWidget {
                                         ScaffoldMessenger.of(
                                           context,
                                         ).showSnackBar(
-                                          const SnackBar(
+                                          SnackBar(
                                             content: Text(
-                                              'Format belum terbaca. Contoh: telor 5rb, jajan 10rb',
+                                              tr(
+                                                'Format belum terbaca. Contoh: telor 5rb, jajan 10rb',
+                                                'Could not read that. Example: eggs 5, snacks 10',
+                                              ),
                                             ),
                                             backgroundColor: Colors.orange,
                                             behavior: SnackBarBehavior.floating,
@@ -1853,7 +1858,10 @@ class ManualTransactionScreen extends HookWidget {
                                           'Akun default (opsional)',
                                           'Default account (optional)',
                                         )
-                                      : 'Dari akun (opsional)',
+                                      : tr(
+                                          'Dari akun (opsional)',
+                                          'From account (optional)',
+                                        ),
                                   value: selectedAccount.value,
                                   allowNone: true,
                                   onChanged: (v) => selectedAccount.value = v,
@@ -1985,8 +1993,11 @@ class ManualTransactionScreen extends HookWidget {
                                     }
                                   },
                                   icon: const Icon(Icons.playlist_add),
-                                  label: const Text(
-                                    'Catat banyak item sekaligus',
+                                  label: Text(
+                                    tr(
+                                      'Catat banyak item sekaligus',
+                                      'Add several items at once',
+                                    ),
                                   ),
                                 ),
                               ],

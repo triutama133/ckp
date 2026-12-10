@@ -27,11 +27,11 @@ class OpenIousBanner extends StatelessWidget {
     final summary = recv.isNotEmpty
         ? tr(
             '${recv.length} piutang aktif · ${formatCurrency(totalRecv)} belum kembali',
-            '${recv.length} open receivables · ${formatCurrency(totalRecv)} owed back',
+            '${recv.length} open ${recv.length == 1 ? 'receivable' : 'receivables'} · ${formatCurrency(totalRecv)} owed back',
           )
         : tr(
             '${items.length} catatan hutang aktif',
-            '${items.length} open payables',
+            '${items.length} open ${items.length == 1 ? 'payable' : 'payables'}',
           );
 
     return Container(
