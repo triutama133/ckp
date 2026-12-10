@@ -9,17 +9,14 @@ import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 /// [ActiveSpace], so every tab shows the same choice. Hidden when the user has
 /// no group, because there is nothing to choose.
 class SpaceSwitcher extends StatefulWidget {
-  final String label;
+  /// Defaults to "Dicatat ke" / "Record to" in the app language.
+  final String? label;
 
   /// Show a lone "Pribadi" chip when there is no group, for screens that
   /// always need the row on screen (a guided tour points at it).
   final bool showWhenAlone;
 
-  const SpaceSwitcher({
-    super.key,
-    this.label = 'Dicatat ke',
-    this.showWhenAlone = false,
-  });
+  const SpaceSwitcher({super.key, this.label, this.showWhenAlone = false});
 
   @override
   State<SpaceSwitcher> createState() => _SpaceSwitcherState();
@@ -70,7 +67,7 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
     return Row(
       children: [
         Text(
-          widget.label,
+          (widget.label ?? tr('Dicatat ke', 'Record to')),
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
         const SizedBox(width: 10),
