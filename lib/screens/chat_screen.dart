@@ -9,6 +9,7 @@ import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
+import 'package:catatan_keuangan_pintar/services/account_suggestions.dart';
 import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -799,18 +800,43 @@ class ChatScreen extends HookWidget {
 
     late Future<void> Function(TransactionModel tx) askNewAmountRef;
 
-    List<QuickReply> afterSaveReplies(
+    // Entry saved without an account: one tap moves it to the one used.
+    Future<void> moveToAccount(TransactionModel tx, Account acc) async {
+      final fresh = await DBService.instance.getTransactionById(tx.id) ?? tx;
+      final updated = fresh.copyWith(accountId: acc.id);
+      await DBService.instance.updateTransactionEdited(fresh, updated);
+      unawaited(ChatMemoryStore.instance.learnFrom(updated));
+      await refreshTx(tx.id);
+      await sendSystemReply(
+        tr('✓ Dicatat di ${acc.name}.', '✓ Saved to ${acc.name}.'),
+        groupId: selectedGroupId.value,
+      );
+    }
+
+    Future<List<QuickReply>> afterSaveReplies(
       List<TransactionModel> txs,
       ParsedTransaction p,
-    ) {
+    ) async {
       if (txs.isNotEmpty) {
         lastSavedTxs.value = txs;
+      }
+      var accountChoices = <Account>[];
+      if (txs.length == 1 && needsAccountChoice(txs.first)) {
+        try {
+          accountChoices = await suggestAccounts(groupId: selectedGroupId.value);
+        } catch (_) {}
       }
       final ids = txs.map((t) => t.id).toList();
       final canRecategorize =
           txs.length == 1 && (p.type == 'expense' || p.type == 'income');
       return [
         quick(tr('Urungkan', 'Undo'), () => undoSaved(ids), icon: Icons.undo),
+        for (final acc in accountChoices)
+          quick(
+            acc.name,
+            () => moveToAccount(txs.first, acc),
+            icon: Icons.account_balance_wallet_outlined,
+          ),
         if (canRecategorize)
           quick(
             tr('Ganti kategori', 'Change category'),
@@ -857,7 +883,7 @@ class ChatScreen extends HookWidget {
         tx: txs.length == 1 ? main : null,
         groupId: selectedGroupId.value,
       );
-      setReplies(afterSaveReplies(txs, parsed));
+      setReplies(await afterSaveReplies(txs, parsed));
     }
 
     // ---- Missing category: ask ----
@@ -962,7 +988,7 @@ class ChatScreen extends HookWidget {
         tx: txs.length == 1 ? txs.first : null,
         groupId: selectedGroupId.value,
       );
-      setReplies(afterSaveReplies(txs, p));
+      setReplies(await afterSaveReplies(txs, p));
     }
 
     Future<void> confirmEdit() async {
