@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 /// AuthService handles all authentication operations including
 /// email/password auth and Google Sign-In via Supabase
@@ -440,7 +441,12 @@ class AuthService {
   Future<void> deleteAccount() async {
     final user = _supabase.auth.currentUser;
     if (user == null) {
-      throw const AuthException('Silakan login kembali sebelum menghapus akun');
+      throw AuthException(
+        tr(
+          'Silakan login kembali sebelum menghapus akun',
+          'Please sign in again before deleting your account',
+        ),
+      );
     }
 
     final session = _supabase.auth.currentSession;
@@ -453,7 +459,12 @@ class AuthService {
       method: HttpMethod.post,
     );
     if (res.status < 200 || res.status >= 300) {
-      throw Exception('Gagal menghapus akun di server (${res.status})');
+      throw Exception(
+        tr(
+          'Gagal menghapus akun di server (${res.status})',
+          'Could not delete the account on the server (${res.status})',
+        ),
+      );
     }
 
     await BackupService.instance.deletePersonalSnapshot(user.id);
@@ -482,7 +493,12 @@ class AuthService {
       );
 
       if (response.session == null) {
-        throw Exception('Token tidak valid atau kadaluarsa');
+        throw Exception(
+          tr(
+            'Token tidak valid atau kadaluarsa',
+            'The code is invalid or has expired',
+          ),
+        );
       }
 
       // Update the password with verified session

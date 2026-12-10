@@ -87,9 +87,12 @@ class QuickReplyNotificationService {
           actions: [
             DarwinNotificationAction.text(
               actionId,
-              'Balas / Catat',
-              buttonTitle: 'Kirim',
-              placeholder: 'makan siang 35rb / saldo bca?',
+              tr('Balas / Catat', 'Reply / Record'),
+              buttonTitle: tr('Kirim', 'Send'),
+              placeholder: tr(
+                'makan siang 35rb / saldo bca?',
+                'lunch 15 / balance?',
+              ),
             ),
           ],
         ),

@@ -74,8 +74,10 @@ class VoiceService {
       if (_isInitialized) {
         _preferredLocaleId = await _resolvePreferredLocale();
       } else {
-        _lastInitError =
-            'Speech recognition tidak tersedia di device ini saat ini.';
+        _lastInitError = tr(
+          'Pengenalan suara tidak tersedia di HP ini saat ini.',
+          'Speech recognition is not available on this phone right now.',
+        );
       }
 
       return _isInitialized;

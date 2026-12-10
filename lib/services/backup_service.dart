@@ -27,9 +27,11 @@ class LocalOnlySummary {
   /// "12 transaksi, 2 akun, 1 target", leaving out what is zero.
   String describe() {
     final parts = <String>[
-      if (transactions > 0) '$transactions transaksi',
-      if (accounts > 0) '$accounts akun',
-      if (goals > 0) '$goals target',
+      if (transactions > 0)
+        '$transactions ${tr('transaksi', transactions == 1 ? 'transaction' : 'transactions')}',
+      if (accounts > 0)
+        '$accounts ${tr('akun', accounts == 1 ? 'account' : 'accounts')}',
+      if (goals > 0) '$goals ${tr('target', goals == 1 ? 'goal' : 'goals')}',
     ];
     return parts.join(', ');
   }
@@ -147,7 +149,12 @@ class BackupService {
     final back = parseBackupTables(await file.readAsString());
     if (back == null ||
         back.values.fold<int>(0, (a, l) => a + l.length) != rows) {
-      throw Exception('Cadangan di HP tidak tersimpan dengan benar');
+      throw Exception(
+        tr(
+          'Cadangan di HP tidak tersimpan dengan benar',
+          'The backup was not saved correctly on this phone',
+        ),
+      );
     }
     return rows;
   }
@@ -250,7 +257,7 @@ class BackupService {
   /// Returns null when the user cancels the picker.
   Future<int?> pickAndRestoreBackup() async {
     final picked = await FilePicker.pickFile(
-      dialogTitle: 'Pilih file cadangan JSON',
+      dialogTitle: tr('Pilih file cadangan JSON', 'Choose a JSON backup file'),
       type: FileType.custom,
       allowedExtensions: const ['json'],
     );

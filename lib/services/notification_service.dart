@@ -722,13 +722,25 @@ class SpendingPattern {
   String get analysis {
     switch (pattern) {
       case 'high_spender':
-        return 'Anda cenderung menghabiskan sebagian besar pemasukan. Pertimbangkan untuk mengurangi pengeluaran.';
+        return tr(
+          'Kamu cenderung menghabiskan sebagian besar pemasukan. Pertimbangkan untuk mengurangi pengeluaran.',
+          'You tend to spend most of your income. Consider cutting back a little.',
+        );
       case 'saver':
-        return 'Luar biasa! Anda menabung lebih dari 30% pemasukan. Terus pertahankan!';
+        return tr(
+          'Luar biasa! Kamu menabung lebih dari 30% pemasukan. Terus pertahankan!',
+          'Great! You are saving more than 30% of your income. Keep it up!',
+        );
       case 'balanced':
-        return 'Keuangan Anda cukup seimbang. Tingkatkan tabungan untuk hasil lebih baik.';
+        return tr(
+          'Keuanganmu cukup seimbang. Tingkatkan tabungan untuk hasil lebih baik.',
+          'Your finances look balanced. Save a bit more for an even better result.',
+        );
       default:
-        return 'Mulai biasakan menabung minimal 10% dari pemasukan setiap bulan.';
+        return tr(
+          'Mulai biasakan menabung minimal 10% dari pemasukan setiap bulan.',
+          'Start by saving at least 10% of your income each month.',
+        );
     }
   }
 }

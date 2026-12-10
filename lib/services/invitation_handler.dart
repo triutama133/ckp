@@ -67,7 +67,14 @@ class InvitationHandler {
 
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('✅ Bergabung dengan grup $groupName')),
+              SnackBar(
+                content: Text(
+                  tr(
+                    '✅ Bergabung dengan grup $groupName',
+                    '✅ Joined the group $groupName',
+                  ),
+                ),
+              ),
             );
           }
         } else {

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 /// GroupService abstracts group membership and invite operations.
 /// It supports local DB, VPS (HTTP) and Supabase providers and can be
@@ -35,14 +36,17 @@ class GroupService {
   }) async {
     if (!useRemote || provider != 'supabase') {
       throw Exception(
-        'Undang pengguna dengan email hanya tersedia untuk Supabase',
+        tr(
+          'Undang pengguna dengan email hanya tersedia untuk Supabase',
+          'Inviting by email is only available with Supabase',
+        ),
       );
     }
 
     final client = Supabase.instance.client;
     final normEmail = email.trim().toLowerCase();
     if (normEmail.isEmpty) {
-      throw Exception('Email tidak boleh kosong');
+      throw Exception(tr('Email tidak boleh kosong', 'Email cannot be empty'));
     }
 
     // CRITICAL: Ensure group exists in Supabase first
@@ -60,7 +64,10 @@ class GroupService {
           print('✅ Sync completed, group should now exist in Supabase');
         } catch (syncErr) {
           throw Exception(
-            'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Settings → Sinkronisasi',
+            tr(
+              'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Menu → Sinkronisasi',
+              'The group is not saved in the cloud yet. Try a manual sync from Menu → Cloud Sync',
+            ),
           );
         }
       }
@@ -68,7 +75,10 @@ class GroupService {
       if (e.toString().contains('23503') ||
           e.toString().contains('foreign key')) {
         throw Exception(
-          'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Settings → Sinkronisasi kemudian coba lagi',
+          tr(
+            'Grup belum tersimpan di cloud. Coba sinkronisasi manual dari Menu → Sinkronisasi, lalu coba lagi',
+            'The group is not saved in the cloud yet. Try a manual sync from Menu → Cloud Sync, then try again',
+          ),
         );
       }
       rethrow;
@@ -77,15 +87,22 @@ class GroupService {
     final user = await _findUserByEmail(client, normEmail);
 
     if (user == null) {
-      throw Exception('Email belum terdaftar atau belum pernah login');
+      throw Exception(
+        tr(
+          'Email belum terdaftar atau belum pernah masuk',
+          'That email is not registered or has never signed in',
+        ),
+      );
     }
 
     final userId = user['id']?.toString();
     if (userId == null || userId.isEmpty) {
-      throw Exception('User tidak ditemukan');
+      throw Exception(tr('Pengguna tidak ditemukan', 'User not found'));
     }
     if (userId == createdBy) {
-      throw Exception('Tidak bisa mengundang diri sendiri');
+      throw Exception(
+        tr('Tidak bisa mengundang diri sendiri', 'You cannot invite yourself'),
+      );
     }
 
     final now = DateTime.now().toUtc().toIso8601String();
@@ -101,7 +118,9 @@ class GroupService {
       memberId = existing['id']?.toString() ?? 'gm_${groupId}_$userId';
       final status = existing['status']?.toString();
       if (status == 'accepted') {
-        throw Exception('User sudah menjadi anggota');
+        throw Exception(
+          tr('Pengguna sudah menjadi anggota', 'That user is already a member'),
+        );
       }
       await client
           .from('group_members')
@@ -162,7 +181,12 @@ class GroupService {
 
   Future<void> respondToInvite(String memberId, {required bool accept}) async {
     if (!useRemote || provider != 'supabase') {
-      throw Exception('Respons undangan hanya tersedia untuk Supabase');
+      throw Exception(
+        tr(
+          'Menjawab undangan hanya tersedia untuk Supabase',
+          'Replying to invites is only available with Supabase',
+        ),
+      );
     }
 
     final client = Supabase.instance.client;
@@ -295,7 +319,12 @@ class GroupService {
             .eq('id', memberId);
         return;
       } catch (e) {
-        throw Exception('Gagal promote member: $e');
+        throw Exception(
+          tr(
+            'Gagal menjadikan anggota admin: $e',
+            'Could not promote the member: $e',
+          ),
+        );
       }
     }
     await DBService.instance.updateGroupMemberRole(memberId, role);
@@ -308,7 +337,9 @@ class GroupService {
         await client.from('group_members').delete().eq('id', memberId);
         return;
       } catch (e) {
-        throw Exception('Gagal menghapus member: $e');
+        throw Exception(
+          tr('Gagal menghapus anggota: $e', 'Could not remove the member: $e'),
+        );
       }
     }
     await DBService.instance.removeGroupMember(memberId);
@@ -371,7 +402,9 @@ class GroupService {
           } catch (_) {}
           return invite;
         } catch (e) {
-          throw Exception('Gagal membuat invite: $e');
+          throw Exception(
+            tr('Gagal membuat undangan: $e', 'Could not create the invite: $e'),
+          );
         }
       }
       // provider == 'vps'
@@ -399,7 +432,12 @@ class GroupService {
           await client.from('group_invites').delete().eq('id', inviteId);
           return;
         } catch (e) {
-          throw Exception('Gagal revoke invite: $e');
+          throw Exception(
+            tr(
+              'Gagal membatalkan undangan: $e',
+              'Could not revoke the invite: $e',
+            ),
+          );
         }
       }
       // vps
