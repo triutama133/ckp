@@ -5,6 +5,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/activity_text.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Realtime sync service: listens to Supabase Postgres changes for all group tables.
@@ -456,7 +457,7 @@ class RealtimeSyncService {
           .firstOrNull;
 
       await PushService.instance.showLocal(
-        title ?? 'Grup',
+        title ?? tr('Grup', 'Group'),
         body,
         data: {
           'type': table == 'messages' ? 'group_message' : 'group_transaction',

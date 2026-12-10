@@ -564,7 +564,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                               items: [
                                 DropdownMenuItem(
                                   value: 'personal',
-                                  child: Text(tr('👤 Personal', '👤 Personal')),
+                                  child: Text(tr('👤 Pribadi', '👤 Personal')),
                                 ),
                                 ..._groups.map((group) {
                                   return DropdownMenuItem(
