@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/home_widget_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
@@ -391,7 +393,7 @@ class CashflowService {
       activeOnly: true,
     );
 
-    return computeSnapshot(
+    final snap = computeSnapshot(
       window: window,
       accounts: scopedAccounts,
       budgets: budgets,
@@ -399,6 +401,8 @@ class CashflowService {
       recurringRules: rules,
       now: ref,
     );
+    unawaited(HomeWidgetService.instance.syncSnapshot(snap).catchError((_) {}));
+    return snap;
   }
 
   static String formatSafeSpendReply(CashflowInsightSnapshot s) {

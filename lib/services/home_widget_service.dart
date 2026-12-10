@@ -1,0 +1,90 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/core/routing/app_router.dart';
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+
+/// Synchronizes CoinVlo's live Safe-to-Spend & liquid cash snapshot to the
+/// Android Home-Screen Widget (`CoinVloWidgetProvider`) and handles 1-tap
+/// deep links into `/chat` and `/manual-transaction`.
+class HomeWidgetService {
+  HomeWidgetService._();
+  static final HomeWidgetService instance = HomeWidgetService._();
+
+  static const MethodChannel _channel = MethodChannel(
+    'com.hanumapp.ckp/widget',
+  );
+  bool _initialized = false;
+
+  bool get isSupportedPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
+    if (!isSupportedPlatform) return;
+
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onLaunchRoute' && call.arguments is String) {
+        _openRoute(call.arguments as String);
+      }
+    });
+
+    try {
+      final initialRoute = await _channel.invokeMethod<String>(
+        'getInitialRoute',
+      );
+      if (initialRoute != null && initialRoute.isNotEmpty) {
+        _openRoute(initialRoute);
+      }
+    } catch (_) {}
+
+    unawaited(refreshFromLedger().catchError((_) {}));
+  }
+
+  void _openRoute(String route) {
+    if (route == '/chat' || route == '/manual-transaction') {
+      AppRouter.router.push(route);
+    }
+  }
+
+  Future<void> refreshFromLedger({String? groupId}) async {
+    try {
+      final g = groupId ?? ActiveSpace.instance.groupId.value;
+      // loadSnapshot pushes the result to the widget itself.
+      await CashflowService.instance.loadSnapshot(groupId: g);
+    } catch (_) {}
+  }
+
+  Future<void> syncSnapshot(CashflowInsightSnapshot snapshot) async {
+    if (!isSupportedPlatform) return;
+    final empty = snapshot.basis == SafeSpendBasis.empty;
+    final dailyStr = empty
+        ? tr('Atur akun / budget', 'Set account / budget')
+        : tr(
+            '${formatCurrency(snapshot.dailySafeToSpend)} / hr',
+            '${formatCurrency(snapshot.dailySafeToSpend)} / day',
+          );
+    final subtitle = empty
+        ? tr('Ketuk Chat untuk mulai mencatat', 'Tap Chat to start tracking')
+        : tr(
+            'Gajian tgl ${snapshot.window.paydayDay} · Kas ${formatCurrency(snapshot.liquidCash)}',
+            'Payday day ${snapshot.window.paydayDay} · Cash ${formatCurrency(snapshot.liquidCash)}',
+          );
+
+    try {
+      await _channel.invokeMethod('updateWidget', {
+        'titleLabel': tr('Aman jajan hari ini', 'Safe to spend today'),
+        'dailySafeText': dailyStr,
+        'subtitleText': subtitle,
+        'chatBtnLabel': tr('💬 Chat', '💬 Chat'),
+        'manualBtnLabel': tr('➕ Catat', '➕ Add'),
+      });
+    } catch (_) {}
+  }
+}

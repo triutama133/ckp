@@ -16,16 +16,27 @@ import java.io.FileOutputStream
 class MainActivity : FlutterActivity() {
 	private var shareChannel: MethodChannel? = null
 	private var notifReaderChannel: MethodChannel? = null
+	private var widgetChannel: MethodChannel? = null
 	private var pendingShare: Map<String, String>? = null
+	private var pendingWidgetRoute: String? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		pendingShare = extractSharePayload(intent)
+		pendingWidgetRoute = extractWidgetRoute(intent)
 	}
 
 	override fun onNewIntent(intent: Intent) {
 		super.onNewIntent(intent)
 		setIntent(intent)
+		val route = extractWidgetRoute(intent)
+		if (route != null) {
+			if (widgetChannel != null) {
+				widgetChannel?.invokeMethod("onLaunchRoute", route)
+			} else {
+				pendingWidgetRoute = route
+			}
+		}
 		val payload = extractSharePayload(intent) ?: return
 		if (shareChannel != null) {
 			shareChannel?.invokeMethod("onShared", payload)
@@ -86,11 +97,42 @@ class MainActivity : FlutterActivity() {
 		CoinVloNotificationListener.liveCallback = { payload ->
 			notifReaderChannel?.invokeMethod("onNotificationDetected", payload)
 		}
+
+		val wChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.hanumapp.ckp/widget")
+		wChannel.setMethodCallHandler { call, result ->
+			when (call.method) {
+				"updateWidget" -> {
+					val prefs = getSharedPreferences(CoinVloWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+					prefs.edit().apply {
+						putString(CoinVloWidgetProvider.KEY_TITLE, call.argument<String>("titleLabel"))
+						putString(CoinVloWidgetProvider.KEY_AMOUNT, call.argument<String>("dailySafeText"))
+						putString(CoinVloWidgetProvider.KEY_SUBTITLE, call.argument<String>("subtitleText"))
+						putString(CoinVloWidgetProvider.KEY_CHAT_BTN, call.argument<String>("chatBtnLabel"))
+						putString(CoinVloWidgetProvider.KEY_MANUAL_BTN, call.argument<String>("manualBtnLabel"))
+						apply()
+					}
+					CoinVloWidgetProvider.refreshAllWidgets(this)
+					result.success(true)
+				}
+				"getInitialRoute" -> {
+					result.success(pendingWidgetRoute)
+					pendingWidgetRoute = null
+				}
+				else -> result.notImplemented()
+			}
+		}
+		widgetChannel = wChannel
 	}
 
 	override fun onDestroy() {
 		CoinVloNotificationListener.liveCallback = null
+		widgetChannel = null
 		super.onDestroy()
+	}
+
+	private fun extractWidgetRoute(intent: Intent?): String? {
+		val route = intent?.getStringExtra(CoinVloWidgetProvider.EXTRA_ROUTE)?.trim()
+		return if (route.isNullOrEmpty()) null else route
 	}
 
 	private fun extractSharePayload(intent: Intent?): Map<String, String>? {

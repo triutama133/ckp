@@ -5,6 +5,7 @@ import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/budget_rules.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/home_widget_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 
@@ -54,6 +55,9 @@ class TransactionRecorder {
 
     unawaited(_checkBudgetAlert(tx));
     unawaited(AutoSyncService.instance.syncTransaction(tx).catchError((_) {}));
+    unawaited(
+      HomeWidgetService.instance.refreshFromLedger().catchError((_) {}),
+    );
   }
 
   static Future<void> _checkBudgetAlert(TransactionModel tx) async {

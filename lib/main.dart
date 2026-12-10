@@ -20,6 +20,7 @@ import 'package:catatan_keuangan_pintar/services/notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
 import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
+import 'package:catatan_keuangan_pintar/services/home_widget_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
@@ -187,6 +188,7 @@ Future<void> main() async {
         unawaited(
           DetectedTransactionService.instance.initialize().catchError((_) {}),
         );
+        unawaited(HomeWidgetService.instance.initialize().catchError((_) {}));
 
         try {
           await RecurringService.instance.processDueAutoEntries();

@@ -698,24 +698,24 @@ class ChatScreen extends HookWidget {
       final help = tr(
         '❓ Aku belum mengerti pesan itu.\n\n'
             '📝 Coba tulis seperti:\n'
-            '  • "makan siang 35rb"\n'
-            '  • "gaji bulan ini 7jt"\n'
-            '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n'
-            '  • "tabung dana darurat 500rb"\n\n'
-            '📊 Atau tanya:\n'
-            '  • "ringkasan bulan ini"\n'
-            '  • "daftar transaksi hari ini"\n'
-            '  • "hapus transaksi terakhir"',
+            '  • "makan siang 35rb pakai GoPay"\n'
+            '  • "talangin Budi makan 150rb" / "Budi udah bayar"\n'
+            '  • "saldo BCA sekarang 3.2jt"\n'
+            '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n\n'
+            '📊 Atau tanya / laporan:\n'
+            '  • "aman jajan berapa hari ini?"\n'
+            '  • "ringkasan bulan ini" / "cek piutang"\n'
+            '  • "buat laporan pdf bulan ini"',
         '❓ I didn\'t understand that message.\n\n'
             '📝 Try writing like:\n'
-            '  • "lunch 15"\n'
-            '  • "salary this month 3500"\n'
-            '  • "coffee 5, sandwich 12" (multiple at once)\n'
-            '  • "save emergency fund 200"\n\n'
-            '📊 Or ask:\n'
-            '  • "summary this month"\n'
-            '  • "list transactions today"\n'
-            '  • "delete last transaction"',
+            '  • "lunch 15 from BCA"\n'
+            '  • "spotted Alex 50k" / "Alex paid back"\n'
+            '  • "balance BCA now 500k"\n'
+            '  • "coffee 5, sandwich 12" (multiple at once)\n\n'
+            '📊 Or ask / export:\n'
+            '  • "safe to spend today?"\n'
+            '  • "summary this month" / "check ious"\n'
+            '  • "export pdf this month"',
       );
       await sendSystemReply(help, groupId: selectedGroupId.value);
     }
@@ -3839,7 +3839,10 @@ class ChatScreen extends HookWidget {
                     QuickReply(
                       tr('✅ Aman jajan?', '✅ Safe to spend?'),
                       onTap: () => sendMessage(
-                        tr('aman jajan berapa hari ini?', 'safe to spend today'),
+                        tr(
+                          'aman jajan berapa hari ini?',
+                          'safe to spend today',
+                        ),
                       ),
                     ),
                     QuickReply(
@@ -3855,9 +3858,7 @@ class ChatScreen extends HookWidget {
                               '🤝 IOUs (${openIouCount.value})',
                             )
                           : tr('🤝 Piutang', '🤝 IOUs'),
-                      onTap: () => sendMessage(
-                        tr('cek piutang', 'check ious'),
-                      ),
+                      onTap: () => sendMessage(tr('cek piutang', 'check ious')),
                     ),
                     QuickReply(
                       tr('📄 PDF bulan ini', '📄 Monthly PDF'),
