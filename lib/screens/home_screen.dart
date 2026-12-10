@@ -178,6 +178,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _scheduleInteractiveTourStart() {
     if (!_interactiveTourPending || _interactiveTourStarted) return;
+    // On an idle screen no frame is coming, so the callback below would wait
+    // for the next touch; ask for one.
+    WidgetsBinding.instance.scheduleFrame();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_interactiveTourPending || _interactiveTourStarted) {
         return;

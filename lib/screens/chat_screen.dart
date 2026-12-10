@@ -3859,9 +3859,13 @@ class ChatScreen extends HookWidget {
                         isListening.value ? finishVoice() : startVoice(),
                   ),
 
-                  // OCR button
+                  // OCR / Receipt scan button
                   IconButton(
-                    icon: const Icon(Icons.camera_alt),
+                    icon: CoinVloIcon(
+                      CoinVloIconKind.scan,
+                      size: 22,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                     tooltip: tr('Scan struk', 'Scan receipt'),
                     onPressed: () async {
                       final choice = await showModalBottomSheet<String>(

@@ -240,6 +240,7 @@ class StatTile extends StatelessWidget {
 /// Friendly empty state with an optional call to action.
 class EmptyState extends StatelessWidget {
   final IconData icon;
+  final CoinVloIconKind? customIcon;
   final String title;
   final String? message;
   final String? actionLabel;
@@ -248,6 +249,7 @@ class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
     required this.icon,
+    this.customIcon,
     required this.title,
     this.message,
     this.actionLabel,
@@ -264,7 +266,9 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconBadge(icon, color: cs.primary, size: 64),
+            customIcon != null
+                ? CoinVloBadge(customIcon!, color: cs.primary, size: 64)
+                : IconBadge(icon, color: cs.primary, size: 64),
             const SizedBox(height: 16),
             Text(title, style: tt.titleMedium, textAlign: TextAlign.center),
             if (message != null) ...[

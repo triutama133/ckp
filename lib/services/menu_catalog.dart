@@ -214,6 +214,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Group updates, reminders, and smart insights',
     group: MenuGroup.pengaturan,
     icon: Icons.notifications_rounded,
+    customIcon: CoinVloIconKind.notifications,
     color: CoinVloBrand.tileCoral,
     keywords: ['pengingat', 'pesan', 'reminder', 'insights'],
   ),
@@ -227,6 +228,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Upload and sync data across devices',
     group: MenuGroup.pengaturan,
     icon: Icons.sync_rounded,
+    customIcon: CoinVloIconKind.sync,
     color: CoinVloBrand.tileOcean,
     keywords: ['cloud', 'backup', 'cadangan', 'sync'],
   ),
@@ -240,6 +242,7 @@ const menuItems = <MenuItem>[
     subtitleEn: 'Profile, language, currency, backup, security',
     group: MenuGroup.pengaturan,
     icon: Icons.settings_rounded,
+    customIcon: CoinVloIconKind.settings,
     color: CoinVloBrand.tileSlate,
     keywords: [
       'profil',

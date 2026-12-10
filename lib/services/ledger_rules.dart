@@ -9,15 +9,29 @@
 bool isTransferType(String? type) =>
     type == 'transfer_in' || type == 'transfer_out';
 
-/// Money earned. Transfers and goal deposits are not.
-bool countsAsIncome({required bool isIncome, String? type, String? goalId}) =>
-    isIncome && !isTransferType(type) && (goalId == null || goalId.isEmpty);
+/// Adjustments, receivables (talangan/reimburse), and debts move account
+/// balances without inflating earned income or personal spending.
+bool isNonFlowAdjustmentType(String? type) =>
+    type == 'adjustment_in' ||
+    type == 'adjustment_out' ||
+    type == 'receivable_in' ||
+    type == 'receivable_out' ||
+    type == 'debt_in' ||
+    type == 'debt_out';
 
-/// Money spent. Transfers, money put into savings or investments (and taken
-/// back out), and goal movements are not: that money is kept, not spent.
+/// Money earned. Transfers, adjustments, IOUs, and goal deposits are not.
+bool countsAsIncome({required bool isIncome, String? type, String? goalId}) =>
+    isIncome &&
+    !isTransferType(type) &&
+    !isNonFlowAdjustmentType(type) &&
+    (goalId == null || goalId.isEmpty);
+
+/// Money spent. Transfers, adjustments, IOUs, savings/investments, and goal
+/// movements are not spending.
 bool countsAsExpense({required bool isIncome, String? type, String? goalId}) =>
     !isIncome &&
     !isTransferType(type) &&
+    !isNonFlowAdjustmentType(type) &&
     type != 'saving' &&
     type != 'investment' &&
     !(type ?? '').endsWith('_out') &&
@@ -25,6 +39,6 @@ bool countsAsExpense({required bool isIncome, String? type, String? goalId}) =>
 
 /// SQL `WHERE` fragments equal to [countsAsIncome] and [countsAsExpense].
 const String incomeRowsSql =
-    "isIncome = 1 AND goalId IS NULL AND (type IS NULL OR type NOT IN ('transfer_in', 'transfer_out'))";
+    "isIncome = 1 AND goalId IS NULL AND (type IS NULL OR type NOT IN ('transfer_in', 'transfer_out', 'adjustment_in', 'adjustment_out', 'receivable_in', 'receivable_out', 'debt_in', 'debt_out'))";
 const String expenseRowsSql =
-    "isIncome = 0 AND goalId IS NULL AND (type IS NULL OR (type NOT IN ('transfer_in', 'transfer_out', 'saving', 'investment') AND type NOT LIKE '%_out'))";
+    "isIncome = 0 AND goalId IS NULL AND (type IS NULL OR (type NOT IN ('transfer_in', 'transfer_out', 'saving', 'investment', 'adjustment_in', 'adjustment_out', 'receivable_in', 'receivable_out', 'debt_in', 'debt_out') AND type NOT LIKE '%_out'))";

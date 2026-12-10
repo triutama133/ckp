@@ -21,6 +21,11 @@ enum CoinVloIconKind {
   goal,
   category,
   manualEdit,
+  notifications,
+  sync,
+  settings,
+  pdf,
+  scan,
 }
 
 /// Maps a CoinVlo transaction `type` + `isIncome` to its original icon kind.
@@ -143,6 +148,16 @@ class _CoinVloIconPainter extends CustomPainter {
         _drawCategory(canvas);
       case CoinVloIconKind.manualEdit:
         _drawManualEdit(canvas);
+      case CoinVloIconKind.notifications:
+        _drawNotifications(canvas);
+      case CoinVloIconKind.sync:
+        _drawSync(canvas);
+      case CoinVloIconKind.settings:
+        _drawSettings(canvas);
+      case CoinVloIconKind.pdf:
+        _drawPdf(canvas);
+      case CoinVloIconKind.scan:
+        _drawScan(canvas);
     }
 
     canvas.restore();
@@ -579,6 +594,151 @@ class _CoinVloIconPainter extends CustomPainter {
       ..close();
     canvas.drawPath(pen, _stroke(1.8));
     canvas.drawCircle(const Offset(8.0, 9.6), 1.4, _fill(accent));
+  }
+
+  void _drawNotifications(Canvas canvas) {
+    // Rounded dome bell + bottom flare + accent coin notification dot
+    final bell = Path()
+      ..moveTo(6.4, 15.6)
+      ..quadraticBezierTo(6.4, 6.8, 12.0, 6.2)
+      ..quadraticBezierTo(17.6, 6.8, 17.6, 15.6)
+      ..lineTo(19.4, 17.4)
+      ..lineTo(4.6, 17.4)
+      ..close();
+    canvas.drawPath(bell, _stroke(1.9));
+    // Clapper arc
+    canvas.drawArc(
+      const Rect.fromLTWH(10.0, 16.4, 4.0, 3.0),
+      0.1,
+      2.9,
+      false,
+      _stroke(1.8),
+    );
+    // Gold badge dot top-right
+    canvas.drawCircle(const Offset(17.8, 6.2), 2.0, _fill(accent));
+  }
+
+  void _drawSync(Canvas canvas) {
+    // Twin curved sync arcs with clean directional ticks + center coin dot
+    final ring = Rect.fromCircle(center: const Offset(12, 12), radius: 7.4);
+    canvas.drawArc(ring, -2.5, 2.2, false, _stroke(1.9));
+    canvas.drawArc(ring, 0.65, 2.2, false, _stroke(1.9));
+    // Arrow heads
+    canvas.drawLine(
+      const Offset(16.2, 6.4),
+      const Offset(19.0, 7.0),
+      _stroke(1.8),
+    );
+    canvas.drawLine(
+      const Offset(18.0, 9.8),
+      const Offset(19.0, 7.0),
+      _stroke(1.8),
+    );
+    canvas.drawLine(
+      const Offset(7.8, 17.6),
+      const Offset(5.0, 17.0),
+      _stroke(1.8),
+    );
+    canvas.drawLine(
+      const Offset(6.0, 14.2),
+      const Offset(5.0, 17.0),
+      _stroke(1.8),
+    );
+    canvas.drawCircle(const Offset(12, 12), 2.1, _fill(accent));
+  }
+
+  void _drawSettings(Canvas canvas) {
+    // CoinVlo octagonal notched ring with inner coin pivot
+    final outer = Rect.fromCircle(center: const Offset(12, 12), radius: 7.6);
+    canvas.drawArc(outer, 0.25, 1.15, false, _stroke(2.0));
+    canvas.drawArc(outer, 1.82, 1.15, false, _stroke(2.0));
+    canvas.drawArc(outer, 3.39, 1.15, false, _stroke(2.0));
+    canvas.drawArc(outer, 4.96, 1.15, false, _stroke(2.0));
+    canvas.drawCircle(const Offset(12, 12), 3.0, _stroke(1.8));
+    canvas.drawCircle(const Offset(12, 12), 1.4, _fill(accent));
+  }
+
+  void _drawPdf(Canvas canvas) {
+    // Rounded page with folded top-right dogear + horizontal statement rules
+    final doc = Path()
+      ..moveTo(6.6, 3.8)
+      ..lineTo(14.4, 3.8)
+      ..lineTo(18.6, 8.0)
+      ..lineTo(18.6, 18.2)
+      ..quadraticBezierTo(18.6, 20.2, 16.6, 20.2)
+      ..lineTo(6.6, 20.2)
+      ..quadraticBezierTo(4.6, 20.2, 4.6, 18.2)
+      ..lineTo(4.6, 5.8)
+      ..quadraticBezierTo(4.6, 3.8, 6.6, 3.8)
+      ..close();
+    canvas.drawPath(doc, _stroke(1.9));
+    // Fold line + gold corner seal
+    final fold = Path()
+      ..moveTo(14.2, 3.8)
+      ..lineTo(14.2, 8.2)
+      ..lineTo(18.6, 8.2);
+    canvas.drawPath(fold, _stroke(1.6));
+    canvas.drawLine(
+      const Offset(8.0, 12.0),
+      const Offset(15.2, 12.0),
+      _stroke(1.8),
+    );
+    canvas.drawLine(
+      const Offset(8.0, 15.6),
+      const Offset(13.2, 15.6),
+      _stroke(1.8),
+    );
+    canvas.drawCircle(const Offset(8.8, 7.6), 1.4, _fill(accent));
+  }
+
+  void _drawScan(Canvas canvas) {
+    // 4 crisp corner brackets + horizontal receipt beam + gold corner dot
+    const c = 4.2;
+    const e = 19.8;
+    const arm = 4.0;
+    // Top-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(c, c + arm)
+        ..lineTo(c, c + 1.4)
+        ..quadraticBezierTo(c, c, c + 1.4, c)
+        ..lineTo(c + arm, c),
+      _stroke(2.0),
+    );
+    // Top-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(e - arm, c)
+        ..lineTo(e - 1.4, c)
+        ..quadraticBezierTo(e, c, e, c + 1.4)
+        ..lineTo(e, c + arm),
+      _stroke(2.0),
+    );
+    // Bottom-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(c, e - arm)
+        ..lineTo(c, e - 1.4)
+        ..quadraticBezierTo(c, e, c + 1.4, e)
+        ..lineTo(c + arm, e),
+      _stroke(2.0),
+    );
+    // Bottom-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(e - arm, e)
+        ..lineTo(e - 1.4, e)
+        ..quadraticBezierTo(e, e, e, e - 1.4)
+        ..lineTo(e, e - arm),
+      _stroke(2.0),
+    );
+    // Horizontal scan beam + focus coin
+    canvas.drawLine(
+      const Offset(6.4, 12.0),
+      const Offset(17.6, 12.0),
+      _stroke(1.9, accent),
+    );
+    canvas.drawCircle(const Offset(12.0, 12.0), 1.5, _fill(accent));
   }
 
   @override

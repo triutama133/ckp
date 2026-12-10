@@ -1019,6 +1019,7 @@ class TransactionHistoryScreen extends HookWidget {
                               const SizedBox(height: 60),
                               EmptyState(
                                 icon: Icons.receipt_long_outlined,
+                                customIcon: CoinVloIconKind.history,
                                 title: tr(
                                   'Tidak ada transaksi',
                                   'No transactions found',

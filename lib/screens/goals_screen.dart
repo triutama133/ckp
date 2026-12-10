@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
@@ -975,6 +976,7 @@ class GoalsScreen extends HookWidget {
                         child: goals.value.isEmpty
                             ? EmptyState(
                                 icon: Icons.flag_outlined,
+                                customIcon: CoinVloIconKind.goal,
                                 title: tr('Belum ada target', 'No goals yet'),
                                 message: tr(
                                   'Buat target seperti dana darurat, liburan, atau Haji, lalu setor sedikit demi sedikit.',

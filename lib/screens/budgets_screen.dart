@@ -13,6 +13,7 @@ import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
@@ -533,6 +534,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             ] else if (_items.isEmpty) ...[
               EmptyState(
                 icon: Icons.pie_chart_outline_rounded,
+                customIcon: CoinVloIconKind.budget,
                 title: tr('Belum ada anggaran', 'No budgets yet'),
                 message: tr(
                   'Tetapkan batas pengeluaran bulanan per kategori dan dapatkan peringatan otomatis sebelum kebablasan.',

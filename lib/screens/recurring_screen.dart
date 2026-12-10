@@ -10,6 +10,7 @@ import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/recurring_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:flutter/material.dart';
@@ -292,6 +293,7 @@ class _RecurringScreenState extends State<RecurringScreen> {
                               const SizedBox(height: 48),
                               EmptyState(
                                 icon: Icons.event_repeat_rounded,
+                                customIcon: CoinVloIconKind.recurring,
                                 title: tr(
                                   'Belum ada tagihan atau jadwal rutin',
                                   'No bills or recurring rules yet',

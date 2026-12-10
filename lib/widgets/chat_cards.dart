@@ -905,6 +905,7 @@ class _PdfReportViewState extends State<_PdfReportView> {
           context,
           isCsv ? Icons.table_chart_outlined : Icons.picture_as_pdf_outlined,
           d.title,
+          customIcon: isCsv ? null : CoinVloIconKind.pdf,
           color: cs.primary,
           trailing: formatBadge,
         ),
