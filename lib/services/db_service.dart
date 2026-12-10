@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:path/path.dart';
@@ -71,7 +72,7 @@ class DBService {
     final balance = await getUnassignedBalance(groupId: groupId);
     return Account(
       id: _virtualUnassignedAccountIdFor(groupId),
-      name: 'Belum Dialokasikan',
+      name: tr('Belum Dialokasikan', 'Unassigned'),
       type: 'virtual',
       icon: '🧩',
       balance: balance,
@@ -636,7 +637,7 @@ class DBService {
         // seed default account (Cash)
         await db.insert('accounts', {
           'id': 'default_cash',
-          'name': 'Kas',
+          'name': tr('Kas', 'Cash'),
           'type': 'cash',
           'icon': '💵',
           'balance': 0,
@@ -796,7 +797,7 @@ class DBService {
           // Seed default cash account
           await db.insert('accounts', {
             'id': 'default_cash',
-            'name': 'Kas',
+            'name': tr('Kas', 'Cash'),
             'type': 'cash',
             'icon': '💵',
             'balance': 0,
