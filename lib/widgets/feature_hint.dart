@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 /// Widget untuk menampilkan hint/tips di berbagai fitur
 class FeatureHint extends StatefulWidget {
@@ -190,11 +191,11 @@ class WelcomeHintsDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.tips_and_updates, color: Colors.orange),
-          SizedBox(width: 8),
-          Text('Tips & Hints'),
+          const Icon(Icons.tips_and_updates, color: Colors.orange),
+          const SizedBox(width: 8),
+          Text(tr('Selamat datang', 'Welcome')),
         ],
       ),
       content: SingleChildScrollView(
@@ -204,31 +205,29 @@ class WelcomeHintsDialog extends StatelessWidget {
           children: [
             _buildHintItem(
               Icons.chat,
-              'Chat AI',
-              'Gunakan chat untuk bertanya tentang keuangan dan mencatat transaksi otomatis',
+              tr('Catat lewat Chat', 'Record by chatting'),
+              tr(
+                'Ketik atau ucapkan "makan siang 25rb" untuk mencatat. Tanya "pengeluaran terbesar bulan ini" untuk melihat ringkasan.',
+                'Type or say "lunch 15" to record. Ask "biggest expense this month" to see a summary.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            _buildHintItem(
+              Icons.lock_outline,
+              tr('Data pribadi tetap di HP', 'Your data stays on this phone'),
+              tr(
+                'Catatan pribadi disimpan di HP ini dan tidak diunggah. Simpan cadangan dari Pengaturan.',
+                'Personal records are stored on this phone and not uploaded. Back up from Settings.',
+              ),
             ),
             const SizedBox(height: 12),
             _buildHintItem(
               Icons.group,
-              'Grup Kolaborasi',
-              'Buat grup untuk berbagi keuangan dengan keluarga atau teman',
-            ),
-            const SizedBox(height: 12),
-            _buildHintItem(
-              Icons.sync,
-              'Sinkronisasi Cloud',
-              'Data otomatis sync ke cloud. Akses dari device mana saja!',
-            ),
-            const SizedBox(height: 12),
-            _buildHintItem(
-              Icons.notifications,
-              'Notifikasi',
-              'Cek notifikasi untuk undangan grup dan update penting',
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Hint akan muncul saat Anda pertama kali menggunakan fitur baru.',
-              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
+              tr('Grup untuk berbagi', 'Groups for sharing'),
+              tr(
+                'Hanya catatan di Grup yang disinkronkan, agar keluarga atau teman melihat hal yang sama.',
+                'Only Group records sync, so family or friends see the same entries.',
+              ),
             ),
           ],
         ),
@@ -236,7 +235,7 @@ class WelcomeHintsDialog extends StatelessWidget {
       actions: [
         ElevatedButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Mengerti'),
+          child: Text(tr('Mengerti', 'Got it')),
         ),
       ],
     );

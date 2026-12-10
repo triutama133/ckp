@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 👋 First-run clean-up (1.0.37)
+- New users are no longer asked to "set up categories" and "set up accounts" (Indonesian-only, technical, and it created duplicates). Categories and the default accounts are simply there.
+- The welcome dialog follows the app language and no longer claims that all data syncs to the cloud: personal records stay on the phone, only Group records sync.
+
 ### 🔧 Audit fixes (1.0.36)
 - **Fixed on Android:** "Sync now" failed with a database error ("Cannot bind argument … 0 parameters") because of how chat messages were queried. Syncing now works; as a guest it tells you to sign in instead of showing an error.
 - Chat understands "biggest expense this month" / "pengeluaran terbesar" and answers with your top categories.

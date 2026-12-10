@@ -238,37 +238,13 @@ class OnboardingService {
     await prefs.setBool(_keyHintsShown, true);
   }
 
-  /// Show complete onboarding flow
+  /// First-run flow. Categories (built in) and the default accounts
+  /// (Cash / Unassigned) already exist, so there is nothing to ask: asking a
+  /// new user to "generate" them only created duplicates and confusion.
+  /// The old dialogs above are kept for reference but no longer shown.
   static Future<void> showOnboardingFlow(BuildContext context) async {
-    // 1. Categories setup
-    final setupCategories = await showCategoriesSetupDialog(context);
-    if (setupCategories == true) {
-      await generateDefaultCategories();
-    } else {
-      await markCategoriesManualSetup();
-    }
-
-    if (!context.mounted) return;
-
-    // 2. Accounts setup
-    final setupAccounts = await showAccountsSetupDialog(context);
-    if (setupAccounts == true) {
-      await generateDefaultAccounts();
-    } else {
-      await markAccountsManualSetup();
-    }
-
-    // 3. Mark onboarding complete
+    await markCategoriesManualSetup();
+    await markAccountsManualSetup();
     await markOnboardingComplete();
-
-    if (!context.mounted) return;
-
-    // 4. Show welcome message
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('🎉 Setup selesai! Selamat menggunakan CoinVlo'),
-        duration: Duration(seconds: 3),
-      ),
-    );
   }
 }
