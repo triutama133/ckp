@@ -1267,7 +1267,7 @@ class ManualTransactionScreen extends HookWidget {
                                           Icons.search,
                                           size: 16,
                                         ),
-                                        label: const Text('Lainnya'),
+                                        label: Text(tr('Lainnya', 'More')),
                                         onPressed: () async {
                                           final selected =
                                               await showSearch<Category?>(
@@ -1777,7 +1777,10 @@ class ManualTransactionScreen extends HookWidget {
                                   value: selectedGoal.value,
                                   decoration: _fieldDecoration(
                                     context,
-                                    label: 'Target (opsional)',
+                                    label: tr(
+                                      'Target (opsional)',
+                                      'Goal (optional)',
+                                    ),
                                     prefix: const Icon(
                                       Icons.flag_outlined,
                                       size: 18,

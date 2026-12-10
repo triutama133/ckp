@@ -313,10 +313,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Pulihkan cadangan JSON?'),
-        content: const Text(
-          'Data dari file cadangan akan digabungkan ke perangkat ini. '
-          'Baris dengan ID yang sama akan diperbarui.',
+        title: Text(tr('Pulihkan cadangan JSON?', 'Restore JSON backup?')),
+        content: Text(
+          tr(
+            'Data dari file cadangan akan digabungkan ke perangkat ini. Baris dengan ID yang sama akan diperbarui.',
+            'Data from the backup file will be merged into this device. Rows with the same ID will be updated.',
+          ),
         ),
         actions: [
           TextButton(

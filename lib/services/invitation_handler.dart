@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -34,19 +35,21 @@ class InvitationHandler {
           context: context,
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
-            title: const Text('Undangan Grup'),
+            title: Text(tr('Undangan Grup', 'Group invitation')),
             content: Text(
-              'Anda diundang untuk bergabung dengan grup: $groupName\n\n'
-              'Terima undangan?',
+              tr(
+                'Anda diundang untuk bergabung dengan grup: $groupName\n\nTerima undangan?',
+                'You are invited to join the group: $groupName\n\nAccept the invitation?',
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Tolak'),
+                child: Text(tr('Tolak', 'Decline')),
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Terima'),
+                child: Text(tr('Terima', 'Accept')),
               ),
             ],
           ),

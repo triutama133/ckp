@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
@@ -80,7 +81,7 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
               children: [
                 ChoiceChip(
                   avatar: const Icon(Icons.person_outline, size: 16),
-                  label: const Text('Pribadi'),
+                  label: Text(tr('Pribadi', 'Personal')),
                   selected: current == null,
                   onSelected: (_) => ActiveSpace.instance.select(null),
                 ),

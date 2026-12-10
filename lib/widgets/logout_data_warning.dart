@@ -26,8 +26,10 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${summary.describe()} hanya ada di HP ini. Data Pribadi '
-                'tidak diunggah ke cloud.',
+                tr(
+                  '${summary.describe()} hanya ada di HP ini. Data Pribadi tidak diunggah ke cloud.',
+                  '${summary.describe()} exists only on this phone. Personal data is never uploaded to the cloud.',
+                ),
               ),
               const SizedBox(height: 12),
               Text(

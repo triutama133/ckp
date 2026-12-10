@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 
 /// Widget untuk menampilkan hint/bantuan pada setiap fitur
@@ -17,7 +18,7 @@ class HintIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       icon: Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
-      tooltip: 'Bantuan',
+      tooltip: tr('Bantuan', 'Help'),
       onPressed: () {
         showDialog(
           context: context,

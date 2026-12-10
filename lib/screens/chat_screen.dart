@@ -3512,7 +3512,9 @@ class ChatScreen extends HookWidget {
                                                         Navigator.of(
                                                           ctx,
                                                         ).pop(false),
-                                                    child: const Text('Batal'),
+                                                    child: Text(
+                                                      tr('Batal', 'Cancel'),
+                                                    ),
                                                   ),
                                                   ElevatedButton(
                                                     style:
@@ -3526,7 +3528,9 @@ class ChatScreen extends HookWidget {
                                                         Navigator.of(
                                                           ctx,
                                                         ).pop(true),
-                                                    child: const Text('Hapus'),
+                                                    child: Text(
+                                                      tr('Hapus', 'Delete'),
+                                                    ),
                                                   ),
                                                 ],
                                               ),
