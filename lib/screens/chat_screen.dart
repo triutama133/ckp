@@ -25,6 +25,7 @@ import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
+import 'package:catatan_keuangan_pintar/services/smart_suggestions_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/voice_service.dart';
@@ -77,6 +78,8 @@ class ChatScreen extends HookWidget {
     final groupsState = useState<List<Group>>(<Group>[]);
     final selectedGroupId = useState<String?>(null);
     final quickReplies = useState<List<QuickReply>>(<QuickReply>[]);
+    final habitTemplates = useState<List<HabitQuickTemplate>>([]);
+    final openIouCount = useState<int>(0);
     final pendingCategory = useRef<Map<String, dynamic>?>(null);
     final pendingAmount = useRef<Map<String, dynamic>?>(null);
     final pendingEditAmount = useRef<Map<String, dynamic>?>(null);
@@ -89,6 +92,19 @@ class ChatScreen extends HookWidget {
         ? null
         : cardCache.value.putIfAbsent(m.id, () => decodeCard(m.card));
     final batchCard = useRef<BatchCardData?>(null);
+
+    Future<void> refreshSmartHints([String? groupOverride]) async {
+      try {
+        final g = groupOverride ?? selectedGroupId.value;
+        final templates = await SmartSuggestionsService.instance
+            .loadHabitTemplates(groupId: g, limit: 2);
+        final ious = await DBService.instance.getOpenIous(groupId: g);
+        if (context.mounted) {
+          habitTemplates.value = templates;
+          openIouCount.value = ious.length;
+        }
+      } catch (_) {}
+    }
 
     // Helper: check if same day
     bool _isSameDay(DateTime a, DateTime b) {
@@ -1657,8 +1673,12 @@ class ChatScreen extends HookWidget {
       );
 
       clearReplies();
-      if (await handlePendingReply(text)) return;
+      if (await handlePendingReply(text)) {
+        unawaited(refreshSmartHints());
+        return;
+      }
       await handleTextRef(text, id, timestamp);
+      unawaited(refreshSmartHints());
     }
 
     TransactionModel? txForMessage(Message m) {
@@ -2531,6 +2551,7 @@ class ChatScreen extends HookWidget {
 
         await subscribeRealtime(selectedGroupId.value);
         await catchUpMessages();
+        await refreshSmartHints(selectedGroupId.value);
       }
 
       init();
@@ -2552,6 +2573,7 @@ class ChatScreen extends HookWidget {
         setMessages(await DBService.instance.getMessagesForGroup(id));
         await subscribeRealtime(id);
         await catchUpMessages();
+        await refreshSmartHints(id);
       }
 
       void onChanged() => unawaited(follow());
@@ -3809,6 +3831,17 @@ class ChatScreen extends HookWidget {
             replies: quickReplies.value.isNotEmpty || isListening.value
                 ? quickReplies.value
                 : [
+                    for (final habit in habitTemplates.value)
+                      QuickReply(
+                        '⚡ ${habit.label}',
+                        onTap: () => sendMessage(habit.chatPhrase),
+                      ),
+                    QuickReply(
+                      tr('✅ Aman jajan?', '✅ Safe to spend?'),
+                      onTap: () => sendMessage(
+                        tr('aman jajan berapa hari ini?', 'safe to spend today'),
+                      ),
+                    ),
                     QuickReply(
                       tr('📊 Ringkasan bulan ini', '📊 This month'),
                       onTap: () => sendMessage(
@@ -3816,22 +3849,48 @@ class ChatScreen extends HookWidget {
                       ),
                     ),
                     QuickReply(
-                      tr('💰 Sisa budget', '💰 Budgets'),
+                      openIouCount.value > 0
+                          ? tr(
+                              '🤝 Piutang (${openIouCount.value})',
+                              '🤝 IOUs (${openIouCount.value})',
+                            )
+                          : tr('🤝 Piutang', '🤝 IOUs'),
                       onTap: () => sendMessage(
-                        tr('sisa budget bulan ini', 'remaining budget'),
+                        tr('cek piutang', 'check ious'),
                       ),
                     ),
                     QuickReply(
-                      tr('📈 Bandingkan bulan lalu', '📈 Compare'),
+                      tr('📄 PDF bulan ini', '📄 Monthly PDF'),
                       onTap: () => sendMessage(
-                        tr('bandingin bulan lalu', 'compare last month'),
+                        tr(
+                          'buat laporan pdf bulan ini',
+                          'export pdf this month',
+                        ),
                       ),
                     ),
                     QuickReply(
-                      tr('🎯 Target', '🎯 Goals'),
-                      onTap: () => sendMessage(
-                        tr('progress target berapa', 'goal progress'),
-                      ),
+                      tr('⚖️ Koreksi saldo', '⚖️ Sync balance'),
+                      onTap: () {
+                        final prefix = tr('saldo ', 'balance ');
+                        controller.value = TextEditingValue(
+                          text: prefix,
+                          selection: TextSelection.collapsed(
+                            offset: prefix.length,
+                          ),
+                        );
+                      },
+                    ),
+                    QuickReply(
+                      tr('💡 Talangin teman', '💡 Spot a friend'),
+                      onTap: () {
+                        final prefix = tr('talangin ', 'spotted ');
+                        controller.value = TextEditingValue(
+                          text: prefix,
+                          selection: TextSelection.collapsed(
+                            offset: prefix.length,
+                          ),
+                        );
+                      },
                     ),
                   ],
           ),

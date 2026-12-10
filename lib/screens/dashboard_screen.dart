@@ -22,6 +22,7 @@ import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
+import 'package:catatan_keuangan_pintar/widgets/iou_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -63,6 +64,7 @@ class DashboardScreen extends HookWidget {
     final budgetProgress = useState<List<BudgetProgress>>([]);
     final accountCards = useState<List<Account>>([]);
     final upcomingBills = useState<List<RecurringRule>>([]);
+    final openIous = useState<List<IouEntry>>([]);
     final cashflowSnapshot = useState<CashflowInsightSnapshot?>(null);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
     final touchedPieIndex = useState<int>(-1);
@@ -154,6 +156,16 @@ class DashboardScreen extends HookWidget {
     Future<void> loadCashflow() async {
       try {
         cashflowSnapshot.value = await CashflowService.instance.loadSnapshot(
+          groupId: selectedGroupId.value,
+        );
+      } catch (_) {
+        // Silent fail
+      }
+    }
+
+    Future<void> loadIous() async {
+      try {
+        openIous.value = await DBService.instance.getOpenIous(
           groupId: selectedGroupId.value,
         );
       } catch (_) {
@@ -326,6 +338,7 @@ class DashboardScreen extends HookWidget {
         loadAccountCards();
         loadUpcomingBills();
         loadCashflow();
+        loadIous();
         return null;
       },
       [
@@ -1029,6 +1042,7 @@ class DashboardScreen extends HookWidget {
             loadAccountCards(),
             loadUpcomingBills(),
             loadCashflow(),
+            loadIous(),
           ]);
         },
         child: AnimatedSwitcher(
@@ -1055,6 +1069,16 @@ class DashboardScreen extends HookWidget {
                           loadBudgets();
                           loadGoals();
                           loadCashflow();
+                          loadIous();
+                        },
+                      ),
+                      OpenIousBanner(
+                        items: openIous.value,
+                        onSettled: () {
+                          loadStats();
+                          loadAccountCards();
+                          loadCashflow();
+                          loadIous();
                         },
                       ),
                       const SizedBox(height: 8),

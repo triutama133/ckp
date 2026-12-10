@@ -1730,8 +1730,23 @@ class ParserService {
       }
     }
 
-    // 3c) Phase 2 command intents (transfers, gold gram logs, recurring bills,
-    // goal deposits, group split-bill) — checked before generic create.
+    // 3c) Phase 2 command intents (transfers, balance sync, IOUs, gold gram logs,
+    // recurring bills, goal deposits, group split-bill) — checked before generic create.
+    final balanceSyncCmd = _parseBalanceSyncCommand(text, lower);
+    if (balanceSyncCmd != null) {
+      return {...balanceSyncCmd, 'period': period, 'raw': text};
+    }
+
+    final iouSettleCmd = _parseIouSettleCommand(text, lower);
+    if (iouSettleCmd != null) {
+      return {...iouSettleCmd, 'period': period, 'raw': text};
+    }
+
+    final iouCmd = _parseIouCreateCommand(text, lower);
+    if (iouCmd != null) {
+      return {...iouCmd, 'period': period, 'raw': text};
+    }
+
     final transferCmd = _parseTransferCommand(text, lower);
     if (transferCmd != null) {
       return {...transferCmd, 'period': period, 'raw': text};
@@ -1882,6 +1897,16 @@ class ParserService {
       r'\b(banding\w*|dibanding\w*|vs\s+bulan\s+lalu|compare|last\s+month\s+vs)\b',
     ).hasMatch(normalized)) {
       return const {'queryType': 'compare', 'target': null};
+    }
+
+    // Open IOU / Talangan / Reimburse query: "cek piutang", "siapa masih hutang", "reimburse belum cair"
+    if (RegExp(
+      r'\b(piutang|talangan|kasbon|hutang\w*|utang\w*|reimburse?\w*|who\s+owes|check\s+ious?)\b',
+    ).hasMatch(normalized) &&
+        RegExp(
+          r'\b(cek|daftar|list|siapa|belum|status|ada|berapa|who|check|show|open)\b',
+        ).hasMatch(normalized)) {
+      return const {'queryType': 'iou', 'target': null};
     }
 
     // Remaining budget query: "sisa budget makan", "budget transportasi berapa", "remaining budget food"
@@ -2226,6 +2251,162 @@ class ParserService {
       'shareAmount': total / peopleCount,
       'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
       'date': _parseDate(text),
+      'raw': text,
+    };
+  }
+
+  Map<String, dynamic>? _parseBalanceSyncCommand(String text, String lower) {
+    final normalized = lower.replaceAll(RegExp(r'[?!]'), ' ').trim();
+    final hasSaldoWord = RegExp(r'\b(saldo|balance)\b').hasMatch(normalized);
+    if (!hasSaldoWord) return null;
+
+    final amount = _parseAmount(text);
+    if (amount == null || amount < 0) return null;
+
+    String? accountName;
+    final m1 = RegExp(
+      r'^(?:update|koreksi|sesuaikan|atur|set|ganti|ubah|reconcile)?\s*(?:saldo|balance)\s+(?:di\s+|akun\s+|rekening\s+|dompet\s+|of\s+|for\s+)?([a-z0-9\s\-]+?)\s*(?:sekarang|saat\s+ini|jadi|menjadi|ke|tinggal|is\s+now|now|is|to|=|:)?\s*(?:rp\.?\s*)?\d',
+      caseSensitive: false,
+    ).firstMatch(normalized);
+    if (m1 != null) {
+      accountName = (m1.group(1) ?? '').trim();
+    } else {
+      final m2 = RegExp(
+        r'^([a-z0-9\s\-]+?)\s+(?:saldo|balance)\s*(?:sekarang|is\s+now|now|is|to|=)?\s*(?:rp\.?\s*)?\d',
+        caseSensitive: false,
+      ).firstMatch(normalized);
+      if (m2 != null) {
+        accountName = (m2.group(1) ?? '').trim();
+      }
+    }
+
+    if (accountName == null || accountName.isEmpty) return null;
+    accountName = accountName
+        .replaceAll(
+          RegExp(
+            r'\b(sekarang|saat ini|jadi|menjadi|tinggal|now|is|to|akun|rekening)\b',
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (accountName.isEmpty) return null;
+
+    return {
+      'intent': 'balance_sync',
+      'confidence': 0.94,
+      'accountName': accountName,
+      'targetBalance': amount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+    };
+  }
+
+  Map<String, dynamic>? _parseIouCreateCommand(String text, String lower) {
+    final isReceivable = RegExp(
+      r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|reimburs\w*|spotted|lent)\b',
+    ).hasMatch(lower);
+    final isPayable = RegExp(
+      r'\b(hutang|utang|ngutang|pinjam|borrowed)\b',
+    ).hasMatch(lower);
+    if (!isReceivable && !isPayable) return null;
+
+    final amount = _parseAmount(text);
+    if (amount == null || amount <= 0) return null;
+
+    final direction = isReceivable ? 'receivable' : 'payable';
+    String person = '';
+
+    final explicitPerson = RegExp(
+      r'\b(?:talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|hutang(?:\s+ke|\s+sama)?|utang(?:\s+ke|\s+sama)?|ngutang(?:\s+ke|\s+sama)?|pinjam(?:\s+dari|\s+ke|\s+sama)?|spotted|lent|borrowed\s+from|reimburs\w*(?:\s+ke|\s+dari|\s+for|\s+to)?)\s+([a-z][a-z0-9\-]{1,20})',
+      caseSensitive: false,
+    ).firstMatch(lower);
+
+    const stopWords = {
+      'makan',
+      'minum',
+      'kopi',
+      'uang',
+      'duit',
+      'duid',
+      'buat',
+      'untuk',
+      'ke',
+      'dari',
+      'sama',
+      'rp',
+      'idr',
+      'pakai',
+      'pake',
+      'via',
+      'di',
+      'tim',
+    };
+
+    if (explicitPerson != null) {
+      final candidate = (explicitPerson.group(1) ?? '').trim();
+      if (candidate.isNotEmpty && !stopWords.contains(candidate)) {
+        person = candidate[0].toUpperCase() + candidate.substring(1);
+      }
+    }
+    if (person.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(lower)) {
+      person = tr('Kantor / Reimburse', 'Office / Reimburse');
+    } else if (person.isEmpty) {
+      person = isReceivable ? tr('Teman', 'Friend') : tr('Pemberi pinjaman', 'Lender');
+    }
+
+    return {
+      'intent': 'iou_create',
+      'confidence': 0.92,
+      'direction': direction,
+      'person': person,
+      'amount': amount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+      'raw': text,
+    };
+  }
+
+  Map<String, dynamic>? _parseIouSettleCommand(String text, String lower) {
+    final normalized = lower.replaceAll(RegExp(r'[?!.]'), ' ').trim();
+    if (normalized.isEmpty) return null;
+
+    String? personRaw;
+    final paidBackMatch = RegExp(
+      r'^(.+?)\s+(?:udah|sudah|telah)\s+(?:bayar|lunas|balikin|balik|transfer|cair|dibayar|settled|paid(?:\s+back)?)\b',
+      caseSensitive: false,
+    ).firstMatch(normalized);
+    final verbFirstMatch = RegExp(
+      r'^(?:lunas(?:in)?|pelunasan|settle|tandai\s+lunas|bayar\s+hutang(?:\s+ke)?|terima\s+bayaran(?:\s+dari)?)\s+(?:piutang\s+|talangan\s+|reimburse\s+)?(.+?)(?:\s+(?:pakai|ke|via)\s+[a-z0-9]+)?$',
+      caseSensitive: false,
+    ).firstMatch(normalized);
+
+    if (paidBackMatch != null) {
+      personRaw = (paidBackMatch.group(1) ?? '').trim();
+    } else if (verbFirstMatch != null) {
+      personRaw = (verbFirstMatch.group(1) ?? '').trim();
+    } else {
+      return null;
+    }
+
+    personRaw = personRaw
+        .replaceAll(
+          RegExp(r'\b(reimburse|piutang|talangan|hutang|utang|kasbon|ke|dari|si)\b'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (personRaw.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(normalized)) {
+      personRaw = 'kantor';
+    }
+    if (personRaw.isEmpty) return null;
+
+    final partialAmount = _parseAmount(text);
+    return {
+      'intent': 'iou_settle',
+      'confidence': 0.91,
+      'person': personRaw,
+      'amount': partialAmount,
       'raw': text,
     };
   }

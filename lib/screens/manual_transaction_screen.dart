@@ -13,9 +13,12 @@ import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/category_ranking.dart';
+import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/smart_suggestions_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
@@ -66,6 +69,8 @@ class ManualTransactionScreen extends HookWidget {
     final accounts = useState<List<Account>>([]);
     final goals = useState<List<Goal>>([]);
     final groups = useState<List<Group>>([]);
+    final habitTemplates = useState<List<HabitQuickTemplate>>([]);
+    final noteAutoHint = useState<String?>(null);
     final activeCurrency = CurrencyService.instance.spec.value;
     final manualTourStarted = useState<bool>(false);
     final manualShowcaseContext = useState<BuildContext?>(null);
@@ -259,6 +264,10 @@ class ManualTransactionScreen extends HookWidget {
                 if ((t.type ?? (t.isIncome ? 'income' : 'expense')) == type)
                   t.category,
             ]);
+            habitTemplates.value = SmartSuggestionsService.buildTemplatesFromTransactions(
+              txs,
+              limit: 4,
+            );
           });
       return () => cancelled = true;
     }, [selectedGroupId.value, transactionType.value, refreshOnSave.value]);
@@ -1016,6 +1025,71 @@ class ManualTransactionScreen extends HookWidget {
                           'Pilih Pribadi atau grup sebelum mencatat, supaya transaksi masuk ke tempat yang tepat. Pilihan ini sama di semua tab.',
                       child: const SpaceSwitcher(showWhenAlone: true),
                     ),
+                    if (habitTemplates.value.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        tr('Kebiasaan cepat', 'Quick repeat'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final h in habitTemplates.value)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ActionChip(
+                                  avatar: CoinVloIcon(
+                                    h.isIncome
+                                        ? CoinVloIconKind.income
+                                        : CoinVloIconKind.expense,
+                                    size: 16,
+                                    color: h.isIncome
+                                        ? context.finance.income
+                                        : context.finance.expense,
+                                  ),
+                                  label: Text(h.label),
+                                  onPressed: () {
+                                    isBatchMode.value = false;
+                                    transactionType.value = h.type;
+                                    amountCtrl.text =
+                                        h.amount.truncateToDouble() == h.amount
+                                        ? h.amount.toStringAsFixed(0)
+                                        : h.amount.toStringAsFixed(2);
+                                    updateFormattedAmount(amountCtrl.text);
+                                    if (h.description != null) {
+                                      descriptionCtrl.text = h.description!;
+                                    }
+                                    if (h.category != null) {
+                                      final catMatch = categories.value
+                                          .where(
+                                            (c) =>
+                                                c.type == h.type &&
+                                                c.name.toLowerCase() ==
+                                                    h.category!.toLowerCase(),
+                                          )
+                                          .firstOrNull;
+                                      selectedCategory.value = catMatch?.id;
+                                    }
+                                    if (h.accountId != null &&
+                                        availableAccounts.any(
+                                          (a) => a.id == h.accountId,
+                                        )) {
+                                      selectedAccount.value = h.accountId;
+                                    }
+                                    noteAutoHint.value = null;
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
 
                     // 2. Pengeluaran or Pemasukan: the two things most entries are
@@ -1824,6 +1898,51 @@ class ManualTransactionScreen extends HookWidget {
                               TextField(
                                 controller: descriptionCtrl,
                                 maxLines: 2,
+                                onChanged: (val) async {
+                                  final trimmed = val.trim();
+                                  if (trimmed.length < 3) {
+                                    noteAutoHint.value = null;
+                                    return;
+                                  }
+                                  final mem =
+                                      await ChatMemoryStore.instance.memory();
+                                  final habit = mem.guess(trimmed);
+                                  var guessedCat = habit.category;
+                                  var guessedAccId = habit.accountId;
+                                  if (guessedCat == null) {
+                                    final parsed = await ParserService.instance
+                                        .parseText(
+                                          '$trimmed 1000',
+                                          groupId: selectedGroupId.value,
+                                        );
+                                    guessedCat = parsed?.category;
+                                    guessedAccId ??= parsed?.accountId;
+                                  }
+                                  if (selectedCategory.value == null &&
+                                      guessedCat != null) {
+                                    final matchCat = filteredCategories
+                                        .where(
+                                          (c) =>
+                                              c.name.toLowerCase() ==
+                                              guessedCat!.toLowerCase(),
+                                        )
+                                        .firstOrNull;
+                                    if (matchCat != null) {
+                                      selectedCategory.value = matchCat.id;
+                                      noteAutoHint.value = categoryLabel(
+                                        matchCat.name,
+                                        type: matchCat.type,
+                                      );
+                                    }
+                                  }
+                                  if (selectedAccount.value == null &&
+                                      guessedAccId != null &&
+                                      availableAccounts.any(
+                                        (a) => a.id == guessedAccId,
+                                      )) {
+                                    selectedAccount.value = guessedAccId;
+                                  }
+                                },
                                 decoration: _fieldDecoration(
                                   context,
                                   label: tr(
@@ -1837,6 +1956,21 @@ class ManualTransactionScreen extends HookWidget {
                                   ),
                                 ),
                               ),
+                              if (noteAutoHint.value != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    tr(
+                                      '💡 Kategori otomatis dipilih: ${noteAutoHint.value}',
+                                      '💡 Auto-matched category: ${noteAutoHint.value}',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: cs.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
                               if (transactionType.value == 'expense' &&
                                   !isExpenseBatch) ...[
                                 const SizedBox(height: 8),

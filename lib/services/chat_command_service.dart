@@ -36,6 +36,24 @@ class ChatCommandService {
     switch (name) {
       case 'transfer':
         return _executeTransfer(intent, groupId: groupId, messageId: messageId);
+      case 'balance_sync':
+        return _executeBalanceSync(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
+      case 'iou_create':
+        return _executeIouCreate(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
+      case 'iou_settle':
+        return _executeIouSettle(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
       case 'gold':
         return _executeGold(intent, groupId: groupId);
       case 'recurring':
@@ -436,5 +454,241 @@ class ChatCommandService {
             '  • Your share: ${formatCurrency(share, currencyCode: currency)} · $category',
       ),
     );
+  }
+
+  static Future<ChatCommandResult> _executeBalanceSync(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final accountName = intent['accountName']?.toString() ?? '';
+    final targetBalance = (intent['targetBalance'] as num?)?.toDouble() ?? 0;
+    final currency =
+        intent['currency']?.toString() ?? CurrencyService.instance.code;
+    final date = (intent['date'] as DateTime?) ?? DateTime.now();
+
+    final accounts = await _scopedAccounts(groupId);
+    final acc = _matchAccount(accounts, accountName);
+    if (acc == null) {
+      final available = accounts.isEmpty
+          ? tr('(belum ada akun)', '(no accounts yet)')
+          : accounts.map((a) => a.name).join(', ');
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '🏦 Akun "$accountName" tidak ditemukan. Akun tersedia: $available.',
+          '🏦 Account "$accountName" not found. Available: $available.',
+        ),
+      );
+    }
+
+    final diff = targetBalance - acc.balance;
+    if (diff.abs() < 0.01) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '✅ Saldo ${acc.name} sudah sesuai di ${formatCurrency(targetBalance, currencyCode: currency)}.',
+          '✅ ${acc.name} balance is already at ${formatCurrency(targetBalance, currencyCode: currency)}.',
+        ),
+      );
+    }
+
+    final isUp = diff > 0;
+    final tx = TransactionModel(
+      id: _uuid.v4(),
+      messageId: messageId,
+      amount: diff.abs(),
+      currency: currency,
+      category: tr('Penyesuaian Saldo', 'Balance Sync'),
+      description: tr(
+        'Koreksi saldo ${acc.name} → ${formatCurrency(targetBalance, currencyCode: currency)}',
+        'Balance sync ${acc.name} → ${formatCurrency(targetBalance, currencyCode: currency)}',
+      ),
+      date: date,
+      createdAt: DateTime.now(),
+      isIncome: isUp,
+      type: isUp ? 'adjustment_in' : 'adjustment_out',
+      accountId: acc.id,
+      scope: groupId == null ? 'personal' : 'group',
+      groupId: groupId,
+    );
+    await TransactionRecorder.record(tx);
+
+    final signedDiff =
+        '${isUp ? '+' : '-'}${formatCurrency(diff.abs(), currencyCode: currency)}';
+    return ChatCommandResult(
+      handled: true,
+      transactions: [tx],
+      replyText: tr(
+        '⚖️ Saldo ${acc.name} disesuaikan!\n'
+            '  • ${formatCurrency(acc.balance, currencyCode: currency)} → ${formatCurrency(targetBalance, currencyCode: currency)} ($signedDiff · tidak mengubah total pemasukan/pengeluaran).',
+        '⚖️ ${acc.name} balance updated!\n'
+            '  • ${formatCurrency(acc.balance, currencyCode: currency)} → ${formatCurrency(targetBalance, currencyCode: currency)} ($signedDiff · does not inflate income/expense).',
+      ),
+    );
+  }
+
+  static Future<ChatCommandResult> _executeIouCreate(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final direction = intent['direction']?.toString() ?? 'receivable';
+    final person = intent['person']?.toString().trim() ?? tr('Teman', 'Friend');
+    final amount = (intent['amount'] as num?)?.toDouble() ?? 0;
+    final currency =
+        intent['currency']?.toString() ?? CurrencyService.instance.code;
+    final date = (intent['date'] as DateTime?) ?? DateTime.now();
+    final raw = intent['raw']?.toString() ?? '';
+
+    final parsed = await ParserService.instance.parseText(
+      raw,
+      groupId: groupId,
+    );
+    final accounts = await _scopedAccounts(groupId);
+    final resolvedAccountId =
+        parsed?.accountId ?? (accounts.length == 1 ? accounts.first.id : null);
+
+    final isRecv = direction == 'receivable';
+    final txId = _uuid.v4();
+    final now = DateTime.now();
+    final scope = groupId == null ? 'personal' : 'group';
+
+    final tx = TransactionModel(
+      id: txId,
+      messageId: messageId,
+      amount: amount,
+      currency: currency,
+      category: isRecv
+          ? tr('Talangan / Piutang', 'Receivable / Reimburse')
+          : tr('Hutang', 'Payable / Loan'),
+      description: isRecv
+          ? '${tr('Talangan untuk', 'Fronted for')} $person: $raw'
+          : '${tr('Pinjam dari', 'Borrowed from')} $person: $raw',
+      date: date,
+      createdAt: now,
+      isIncome: !isRecv,
+      type: isRecv ? 'receivable_out' : 'debt_in',
+      accountId: resolvedAccountId,
+      scope: scope,
+      groupId: groupId,
+    );
+    await TransactionRecorder.record(tx);
+
+    final entry = IouEntry(
+      id: 'iou_${_uuid.v4()}',
+      direction: direction,
+      person: person,
+      amount: amount,
+      currency: currency,
+      note: raw,
+      accountId: resolvedAccountId,
+      txId: txId,
+      scope: scope,
+      groupId: groupId,
+      createdAt: now,
+    );
+    await DBService.instance.insertIou(entry);
+
+    final accLabel = resolvedAccountId != null
+        ? accounts
+            .where((a) => a.id == resolvedAccountId)
+            .map((a) => a.name)
+            .firstOrNull
+        : null;
+    final accSuffix = accLabel != null ? ' ($accLabel)' : '';
+    return ChatCommandResult(
+      handled: true,
+      transactions: [tx],
+      replyText: isRecv
+          ? tr(
+              '🤝 Piutang / talangan dicatat$accSuffix!\n'
+                  '  • $person: ${formatCurrency(amount, currencyCode: currency)}\n'
+                  '  • Saldo akun diperbarui tanpa membebani budget pengeluaranmu. Ketik "$person udah bayar" saat lunas.',
+              '🤝 Receivable logged$accSuffix!\n'
+                  '  • $person: ${formatCurrency(amount, currencyCode: currency)}\n'
+                  '  • Account balance updated without distorting your budgets. Type "$person paid back" when settled.',
+            )
+          : tr(
+              '🧾 Hutang dicatat$accSuffix!\n'
+                  '  • Dari $person: ${formatCurrency(amount, currencyCode: currency)}\n'
+                  '  • Saldo bertambah. Ketik "bayar hutang ke $person" saat melunasi.',
+              '🧾 Payable logged$accSuffix!\n'
+                  '  • From $person: ${formatCurrency(amount, currencyCode: currency)}\n'
+                  '  • Balance updated. Type "pay $person back" when settled.',
+            ),
+    );
+  }
+
+  static Future<ChatCommandResult> _executeIouSettle(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final person = intent['person']?.toString().trim() ?? '';
+    final matches = await DBService.instance.findOpenIousByPerson(
+      person,
+      groupId: groupId,
+    );
+    if (matches.isEmpty) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '🔍 Tidak ada piutang/hutang aktif atas nama "$person". Ketik "cek piutang" untuk melihat daftarnya.',
+          '🔍 No open receivables/payables matching "$person". Type "check ious" to inspect.',
+        ),
+      );
+    }
+
+    final target = matches.first;
+    final tx = await settleIouEntry(target, messageId: messageId);
+    return ChatCommandResult(
+      handled: true,
+      transactions: [tx],
+      replyText: target.isReceivable
+          ? tr(
+              '✅ Piutang dari ${target.person} lunas! ${formatCurrency(target.remainingAmount, currencyCode: target.currency)} dikembalikan ke saldo.',
+              '✅ ${target.person} settled! ${formatCurrency(target.remainingAmount, currencyCode: target.currency)} credited back to your balance.',
+            )
+          : tr(
+              '✅ Hutang ke ${target.person} lunas! ${formatCurrency(target.remainingAmount, currencyCode: target.currency)} dipotong dari saldo.',
+              '✅ Paid back ${target.person}! ${formatCurrency(target.remainingAmount, currencyCode: target.currency)} deducted from balance.',
+            ),
+    );
+  }
+
+  /// Shared helper used by both Chat commands and 1-tap UI settle buttons.
+  static Future<TransactionModel> settleIouEntry(
+    IouEntry entry, {
+    String? accountId,
+    String? messageId,
+  }) async {
+    final remaining = entry.remainingAmount;
+    final resolvedAcc = accountId ?? entry.accountId;
+    final isRecv = entry.isReceivable;
+    final now = DateTime.now();
+
+    final tx = TransactionModel(
+      id: _uuid.v4(),
+      messageId: messageId,
+      amount: remaining,
+      currency: entry.currency,
+      category: isRecv
+          ? tr('Pelunasan Piutang', 'Receivable Settled')
+          : tr('Pelunasan Hutang', 'Debt Settled'),
+      description: isRecv
+          ? '${tr('Pelunasan dari', 'Settled by')} ${entry.person}'
+          : '${tr('Bayar hutang ke', 'Paid back')} ${entry.person}',
+      date: now,
+      createdAt: now,
+      isIncome: isRecv,
+      type: isRecv ? 'receivable_in' : 'debt_out',
+      accountId: resolvedAcc,
+      scope: entry.scope,
+      groupId: entry.groupId,
+    );
+    await TransactionRecorder.record(tx);
+    await DBService.instance.markIouSettled(entry.id);
+    return tx;
   }
 }

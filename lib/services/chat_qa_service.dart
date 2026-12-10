@@ -8,8 +8,9 @@ import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 class ChatQueryAnswer {
   final String text;
   final List<TransactionModel>? transactions;
+  final List<IouEntry>? ious;
 
-  const ChatQueryAnswer({required this.text, this.transactions});
+  const ChatQueryAnswer({required this.text, this.transactions, this.ious});
 }
 
 /// Shared financial Q&A responder used by both in-app [ChatScreen] and
@@ -53,6 +54,8 @@ class ChatQaService {
         return _answerGoal(target: target, groupId: groupId);
       case 'compare':
         return _answerCompare(groupId: groupId);
+      case 'iou':
+        return _answerIou(groupId: groupId);
       case 'top_expense':
         return _answerTopExpense(
           start: start,
@@ -406,5 +409,63 @@ class ChatQaService {
       ),
       transactions: biggest.take(3).toList(),
     );
+  }
+
+  static Future<ChatQueryAnswer> _answerIou({String? groupId}) async {
+    final open = await DBService.instance.getOpenIous(groupId: groupId);
+    if (open.isEmpty) {
+      return ChatQueryAnswer(
+        text: tr(
+          '✅ Tidak ada piutang, talangan, atau hutang aktif saat ini.',
+          '✅ No open receivables, reimbursements, or debts right now.',
+        ),
+        ious: const [],
+      );
+    }
+    final receivables = open.where((e) => e.isReceivable).toList();
+    final payables = open.where((e) => !e.isReceivable).toList();
+    final totalRecv = receivables.fold<double>(
+      0,
+      (s, e) => s + e.remainingAmount,
+    );
+    final totalPay = payables.fold<double>(
+      0,
+      (s, e) => s + e.remainingAmount,
+    );
+
+    final buf = StringBuffer();
+    if (receivables.isNotEmpty) {
+      buf.writeln(
+        tr(
+          '🤝 Piutang / Talangan aktif (${formatCurrency(totalRecv)}):',
+          '🤝 Open Receivables / Reimbursements (${formatCurrency(totalRecv)}):',
+        ),
+      );
+      for (final e in receivables.take(6)) {
+        buf.writeln(
+          '  • ${e.person}: ${formatCurrency(e.remainingAmount)}${e.note != null && e.note!.isNotEmpty ? ' (${e.note})' : ''}',
+        );
+      }
+    }
+    if (payables.isNotEmpty) {
+      buf.writeln(
+        tr(
+          '🧾 Hutang yang harus dibayar (${formatCurrency(totalPay)}):',
+          '🧾 Open Payables (${formatCurrency(totalPay)}):',
+        ),
+      );
+      for (final e in payables.take(6)) {
+        buf.writeln(
+          '  • ${e.person}: ${formatCurrency(e.remainingAmount)}${e.note != null && e.note!.isNotEmpty ? ' (${e.note})' : ''}',
+        );
+      }
+    }
+    buf.write(
+      tr(
+        'Ketik "<nama> udah bayar" untuk melunasi otomatis.',
+        'Type "<name> paid back" to settle automatically.',
+      ),
+    );
+    return ChatQueryAnswer(text: buf.toString(), ious: open);
   }
 }

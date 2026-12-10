@@ -384,7 +384,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          30, // v30 adds top-up pair columns on detected_transactions; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          31, // v31 adds ious (hutang-piutang/reimburse); v30 adds top-up pair columns on detected_transactions; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -655,6 +655,25 @@ class DBService {
             detectedAt INTEGER NOT NULL,
             resolvedAt INTEGER,
             savedTxId TEXT
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE ious (
+            id TEXT PRIMARY KEY,
+            direction TEXT NOT NULL,
+            person TEXT NOT NULL,
+            amount REAL NOT NULL,
+            paidAmount REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'IDR',
+            note TEXT,
+            accountId TEXT,
+            txId TEXT,
+            scope TEXT NOT NULL DEFAULT 'personal',
+            groupId TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            createdAt INTEGER NOT NULL,
+            settledAt INTEGER
           )
         ''');
 
@@ -1259,6 +1278,33 @@ class DBService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 31) {
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS ious (
+                id TEXT PRIMARY KEY,
+                direction TEXT NOT NULL,
+                person TEXT NOT NULL,
+                amount REAL NOT NULL,
+                paidAmount REAL NOT NULL DEFAULT 0,
+                currency TEXT NOT NULL DEFAULT 'IDR',
+                note TEXT,
+                accountId TEXT,
+                txId TEXT,
+                scope TEXT NOT NULL DEFAULT 'personal',
+                groupId TEXT,
+                status TEXT NOT NULL DEFAULT 'open',
+                createdAt INTEGER NOT NULL,
+                settledAt INTEGER
+              )
+            ''');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_ious_status ON ious(status, groupId, createdAt DESC)',
+            );
+          } catch (_) {}
+        }
       },
       onOpen: (db) async {
         // Seed the built-in category catalog ONCE per install, then clean out
@@ -1353,6 +1399,7 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_recurring_group ON recurring_rules(groupId, deletedAt)',
       'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
       'CREATE INDEX IF NOT EXISTS idx_detected_tx_status ON detected_transactions(status, detectedAt DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_ious_status ON ious(status, groupId, createdAt DESC)',
     ];
     for (final sql in statements) {
       try {
@@ -4570,5 +4617,80 @@ class DBService {
       'rawTitle': '',
       'rawBody': '',
     }, where: "status = 'pending'");
+  }
+
+  // ------------------------- IOUs (Hutang-Piutang / Reimburse) --------------
+
+  Future<void> insertIou(IouEntry entry) async {
+    final db = await database;
+    await db.insert(
+      'ious',
+      entry.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<IouEntry?> getIouById(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'ious',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : IouEntry.fromMap(rows.first);
+  }
+
+  Future<List<IouEntry>> getOpenIous({String? groupId, int limit = 50}) async {
+    final db = await database;
+    String where;
+    List<Object?> args;
+    if (groupId == 'all') {
+      where = "status = 'open'";
+      args = const [];
+    } else if (groupId != null && groupId.isNotEmpty) {
+      where = "status = 'open' AND groupId = ?";
+      args = [groupId];
+    } else {
+      where = "status = 'open' AND (groupId IS NULL OR scope = 'personal')";
+      args = const [];
+    }
+    final rows = await db.query(
+      'ious',
+      where: where,
+      whereArgs: args,
+      orderBy: 'createdAt DESC',
+      limit: limit,
+    );
+    return rows.map((r) => IouEntry.fromMap(r)).toList();
+  }
+
+  Future<List<IouEntry>> findOpenIousByPerson(
+    String person, {
+    String? groupId,
+  }) async {
+    final open = await getOpenIous(groupId: groupId);
+    final needle = person.trim().toLowerCase();
+    if (needle.isEmpty) return const [];
+    return open.where((e) {
+      final p = e.person.toLowerCase();
+      return p == needle || p.contains(needle) || needle.contains(p);
+    }).toList();
+  }
+
+  Future<void> markIouSettled(String id, {double? paidAmount}) async {
+    final db = await database;
+    final existing = await getIouById(id);
+    if (existing == null) return;
+    await db.update(
+      'ious',
+      {
+        'status': 'settled',
+        'paidAmount': paidAmount ?? existing.amount,
+        'settledAt': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 }
