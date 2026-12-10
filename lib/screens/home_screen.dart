@@ -488,7 +488,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Pilih menu favorit',
+                      tr('Pilih menu favorit', 'Choose favorite menus'),
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -500,8 +500,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Muncul di Beranda. Pilih sampai $maxFavorites '
-                      '(${chosen.length}/$maxFavorites).',
+                      tr(
+                        'Muncul di Beranda. Pilih sampai $maxFavorites (${chosen.length}/$maxFavorites).',
+                        'Shown on Home. Pick up to $maxFavorites (${chosen.length}/$maxFavorites).',
+                      ),
                       style: TextStyle(color: cs.onSurfaceVariant),
                     ),
                   ),
@@ -536,7 +538,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onPressed: chosen.isEmpty
                           ? null
                           : () => Navigator.pop(ctx, chosen),
-                      child: const Text('Simpan'),
+                      child: Text(tr('Simpan', 'Save')),
                     ),
                   ),
                 ),
@@ -720,14 +722,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       final confirm = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: const Text('Logout'),
-                          content: const Text(
-                            'Apakah Anda yakin ingin keluar?',
+                          title: Text(tr('Logout', 'Log out')),
+                          content: Text(
+                            tr(
+                              'Apakah Anda yakin ingin keluar?',
+                              'Are you sure you want to log out?',
+                            ),
                           ),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Batal'),
+                              child: Text(tr('Batal', 'Cancel')),
                             ),
                             ElevatedButton(
                               onPressed: () => Navigator.pop(ctx, true),
@@ -759,22 +764,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               context: context,
                               barrierDismissible: false,
                               builder: (d) => AlertDialog(
-                                title: const Text('Perubahan belum tersimpan'),
-                                content: const Text(
-                                  'Terdapat perubahan lokal yang belum tersinkronisasi ke cloud. Sinkron sekarang atau logout tanpa menyimpan perubahan?',
+                                title: Text(
+                                  tr(
+                                    'Perubahan belum tersimpan',
+                                    'Unsaved changes',
+                                  ),
+                                ),
+                                content: Text(
+                                  tr(
+                                    'Terdapat perubahan lokal yang belum tersinkronisasi ke cloud. Sinkron sekarang atau logout tanpa menyimpan perubahan?',
+                                    'Some changes on this phone have not synced to the cloud yet. Sync now, or log out without saving them?',
+                                  ),
                                 ),
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(d, 2),
-                                    child: const Text('Batal'),
+                                    child: Text(tr('Batal', 'Cancel')),
                                   ),
                                   TextButton(
                                     onPressed: () => Navigator.pop(d, 1),
-                                    child: const Text('Logout saja'),
+                                    child: Text(
+                                      tr('Logout saja', 'Log out anyway'),
+                                    ),
                                   ),
                                   ElevatedButton(
                                     onPressed: () => Navigator.pop(d, 0),
-                                    child: const Text('Sinkron sekarang'),
+                                    child: Text(
+                                      tr('Sinkron sekarang', 'Sync now'),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -790,16 +807,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               try {
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Menyinkronkan...'),
+                                  SnackBar(
+                                    content: Text(
+                                      tr('Menyinkronkan...', 'Syncing...'),
+                                    ),
                                   ),
                                 );
                                 await SyncService.instance.syncAll();
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                  SnackBar(
                                     content: Text(
-                                      'Sinkron selesai. Melakukan logout...',
+                                      tr(
+                                        'Sinkron selesai. Melakukan logout...',
+                                        'Sync done. Logging out...',
+                                      ),
                                     ),
                                   ),
                                 );
@@ -808,19 +830,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 final forceLogout = await showDialog<bool>(
                                   context: context,
                                   builder: (d) => AlertDialog(
-                                    title: const Text('Sinkron gagal'),
+                                    title: Text(
+                                      tr('Sinkron gagal', 'Sync failed'),
+                                    ),
                                     content: Text(
-                                      'Sinkronisasi gagal: $syncErr\n\nLanjut logout tanpa sinkron?',
+                                      tr(
+                                        'Sinkronisasi gagal: $syncErr\n\nLanjut logout tanpa sinkron?',
+                                        'Sync failed: $syncErr\n\nLog out without syncing?',
+                                      ),
                                     ),
                                     actions: [
                                       TextButton(
                                         onPressed: () =>
                                             Navigator.pop(d, false),
-                                        child: const Text('Batal'),
+                                        child: Text(tr('Batal', 'Cancel')),
                                       ),
                                       FilledButton(
                                         onPressed: () => Navigator.pop(d, true),
-                                        child: const Text('Logout saja'),
+                                        child: Text(
+                                          tr('Logout saja', 'Log out anyway'),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -842,7 +871,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Logout gagal: $e'),
+                                content: Text(
+                                  tr('Logout gagal: $e', 'Log out failed: $e'),
+                                ),
                                 backgroundColor: Colors.red,
                               ),
                             );
@@ -851,7 +882,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       }
                     },
                     icon: const Icon(Icons.logout),
-                    label: const Text('Logout'),
+                    label: Text(tr('Logout', 'Log out')),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.red,
                       side: const BorderSide(color: Colors.red),
@@ -887,13 +918,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Mode Guest',
+                Text(
+                  tr('Mode Guest', 'Guest mode'),
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Login untuk sinkronisasi data ke cloud dan akses dari berbagai perangkat',
+                  tr(
+                    'Login untuk sinkronisasi data ke cloud dan akses dari berbagai perangkat',
+                    'Sign in to sync your data to the cloud and use it on several devices',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -908,7 +942,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       context.go('/login');
                     },
                     icon: const Icon(Icons.login),
-                    label: const Text('Login / Daftar'),
+                    label: Text(tr('Login / Daftar', 'Sign in / Sign up')),
                   ),
                 ),
               ],
