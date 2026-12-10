@@ -53,6 +53,13 @@ class ChatQaService {
         return _answerGoal(target: target, groupId: groupId);
       case 'compare':
         return _answerCompare(groupId: groupId);
+      case 'top_expense':
+        return _answerTopExpense(
+          start: start,
+          end: end,
+          periodLabel: periodLabel,
+          groupId: groupId,
+        );
       case 'safe_spend':
         final snap = await CashflowService.instance.loadSnapshot(
           groupId: groupId,
@@ -339,6 +346,65 @@ class ChatQaService {
         '💸 Total for "$target" ($periodLabel): ${formatCurrency(total)} across ${matching.length} transactions.',
       ),
       transactions: matching.take(10).toList(),
+    );
+  }
+
+  static Future<ChatQueryAnswer> _answerTopExpense({
+    required DateTime start,
+    required DateTime end,
+    required String periodLabel,
+    String? groupId,
+  }) async {
+    final txs = await DBService.instance.getTransactionsBetween(
+      start,
+      end,
+      groupId: groupId,
+    );
+    final spent = txs
+        .where(
+          (t) => countsAsExpense(
+            isIncome: t.isIncome,
+            type: t.type,
+            goalId: t.goalId,
+          ),
+        )
+        .toList();
+    if (spent.isEmpty) {
+      return ChatQueryAnswer(
+        text: tr(
+          '🔍 Belum ada pengeluaran pada $periodLabel.',
+          '🔍 No spending recorded in $periodLabel yet.',
+        ),
+      );
+    }
+
+    final byCategory = <String, double>{};
+    for (final t in spent) {
+      final name = (t.category ?? '').trim().isEmpty
+          ? tr('Lainnya', 'Other')
+          : t.category!.trim();
+      byCategory[name] = (byCategory[name] ?? 0) + t.amount;
+    }
+    final top = byCategory.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final total = spent.fold<double>(0, (s, t) => s + t.amount);
+    final lines = top
+        .take(3)
+        .map((e) {
+          final pct = total > 0 ? (e.value / total * 100).round() : 0;
+          return '  • ${e.key}: ${formatCurrency(e.value)} ($pct%)';
+        })
+        .join('\n');
+
+    final biggest = [...spent]..sort((a, b) => b.amount.compareTo(a.amount));
+    return ChatQueryAnswer(
+      text: tr(
+        '🏆 Pengeluaran terbesar ($periodLabel):\n$lines\n'
+            'Total: ${formatCurrency(total)}',
+        '🏆 Biggest spending ($periodLabel):\n$lines\n'
+            'Total: ${formatCurrency(total)}',
+      ),
+      transactions: biggest.take(3).toList(),
     );
   }
 }

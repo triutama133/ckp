@@ -1819,6 +1819,14 @@ class ParserService {
       return const {'queryType': 'cashflow', 'target': null};
     }
 
+    // Biggest spending: "pengeluaran terbesar", "biggest expense this month",
+    // "top spending", "paling boros", "kategori terbesar"
+    if (RegExp(
+      r'\b(?:(?:pengeluaran|pengeluarannya|belanja|expense|expenses|spending)\s+(?:terbesar|tertinggi|paling\s+besar)|(?:terbesar|tertinggi)\s+(?:pengeluaran|belanja)|(?:biggest|largest|highest|top)\s+(?:expense|expenses|spending|spend|category|categories)|paling\s+boros|kategori\s+(?:terbesar|terboros)|boros\s+di\s+mana|where\s+(?:did|does)\s+my\s+money\s+go)\b',
+    ).hasMatch(normalized)) {
+      return const {'queryType': 'top_expense', 'target': null};
+    }
+
     // Month-over-month comparison
     if (RegExp(
       r'\b(banding\w*|dibanding\w*|vs\s+bulan\s+lalu|compare|last\s+month\s+vs)\b',

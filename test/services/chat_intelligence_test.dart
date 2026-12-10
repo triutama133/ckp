@@ -106,6 +106,20 @@ void main() {
     },
   );
 
+  test('biggest-spending questions are queries, in both languages', () async {
+    for (final q in [
+      'biggest expense this month',
+      'top spending',
+      'pengeluaran terbesar bulan ini',
+      'kategori terbesar',
+      'paling boros apa?',
+    ]) {
+      final r = await ParserService.instance.parseIntent(q);
+      expect(r['intent'], 'query', reason: q);
+      expect(r['queryType'], 'top_expense', reason: q);
+    }
+  });
+
   test(
     'ParserService.parseIntent classifies budget, account, goal, compare, and category queries',
     () async {
