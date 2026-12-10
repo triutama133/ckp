@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -523,7 +524,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                             border: const OutlineInputBorder(),
                           ),
                           child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
+                            child: SearchableDropdown<String>(
                               value: typeVar,
                               items: [
                                 DropdownMenuItem(
@@ -558,7 +559,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                             border: const OutlineInputBorder(),
                           ),
                           child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
+                            child: SearchableDropdown<String>(
                               value: dropdownScopeValue,
                               items: [
                                 DropdownMenuItem(

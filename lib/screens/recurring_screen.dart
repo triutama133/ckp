@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -920,7 +921,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
               ),
               const SizedBox(height: 12),
               if (cats.isNotEmpty)
-                DropdownButtonFormField<String>(
+                SearchableDropdown<String>(
                   initialValue: _category,
                   decoration: InputDecoration(
                     labelText: tr('Kategori', 'Category'),
@@ -936,7 +937,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                   onChanged: (v) => setState(() => _category = v),
                 ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
+              SearchableDropdown<String?>(
                 initialValue: _accountId,
                 decoration: InputDecoration(
                   labelText: tr('Akun (opsional)', 'Account (optional)'),
@@ -958,7 +959,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                 onChanged: (v) => setState(() => _accountId = v),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              SearchableDropdown<String>(
                 initialValue: _frequency,
                 decoration: InputDecoration(
                   labelText: tr('Frekuensi', 'Frequency'),

@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -338,7 +339,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: DropdownButtonFormField<int>(
+                      child: SearchableDropdown<int>(
                         initialValue: _intervalMinutes,
                         items: [
                           DropdownMenuItem(
@@ -390,7 +391,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
+                      SearchableDropdown<String>(
                         initialValue: _strategy,
                         items: [
                           DropdownMenuItem(

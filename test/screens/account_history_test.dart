@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -157,10 +158,9 @@ void main() {
       await tester.pump();
     }
 
-    final accountField = find.byWidgetPredicate(
-      (w) =>
-          w is DropdownButtonFormField<String> &&
-          (w.decoration.labelText ?? '').startsWith('Akun'),
+    final accountField = find.descendant(
+      of: find.byType(SearchableDropdown<String>),
+      matching: find.textContaining('Akun'),
     );
     expect(accountField, findsOneWidget);
     await tester.tap(accountField);

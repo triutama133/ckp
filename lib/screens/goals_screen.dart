@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
@@ -338,7 +339,7 @@ class GoalsScreen extends HookWidget {
                               border: Border.all(color: cs.outlineVariant),
                             ),
                             child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String?>(
+                              child: SearchableDropdown<String?>(
                                 value: validGoalGroupId,
                                 isExpanded: true,
                                 items: [
@@ -427,7 +428,7 @@ class GoalsScreen extends HookWidget {
                                     ),
                                   ),
                                   child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String?>(
+                                    child: SearchableDropdown<String?>(
                                       value: validAccountId,
                                       isExpanded: true,
                                       hint: Text(

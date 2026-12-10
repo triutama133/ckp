@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/listening_panel.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
@@ -1523,7 +1524,7 @@ class ChatScreen extends HookWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DropdownButtonFormField<String>(
+                      SearchableDropdown<String>(
                         initialValue: txTypeValue,
                         decoration: InputDecoration(
                           labelText: tr('Tipe', 'Type'),

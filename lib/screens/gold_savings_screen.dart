@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -365,7 +366,7 @@ class GoldSavingsScreen extends HookWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        DropdownButtonFormField<String>(
+                        SearchableDropdown<String>(
                           initialValue:
                               types.value.any((t) => t.id == selectedTypeId)
                               ? selectedTypeId
@@ -596,7 +597,7 @@ class GoldSavingsScreen extends HookWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DropdownButtonFormField<String>(
+                      SearchableDropdown<String>(
                         initialValue:
                             types.value.any((t) => t.id == selectedTypeId)
                             ? selectedTypeId
@@ -636,7 +637,7 @@ class GoldSavingsScreen extends HookWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
+                      SearchableDropdown<String>(
                         initialValue: txType,
                         items: [
                           DropdownMenuItem(
@@ -661,7 +662,7 @@ class GoldSavingsScreen extends HookWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
+                      SearchableDropdown<String>(
                         initialValue: mode,
                         items: [
                           DropdownMenuItem(

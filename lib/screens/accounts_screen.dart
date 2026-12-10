@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
@@ -394,7 +395,7 @@ class AccountsScreen extends HookWidget {
                                     ),
                                   )
                                 else
-                                  DropdownButtonFormField<String>(
+                                  SearchableDropdown<String>(
                                     initialValue: validGroupId,
                                     decoration: InputDecoration(
                                       labelText: tr(

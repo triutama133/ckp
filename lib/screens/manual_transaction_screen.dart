@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
@@ -899,7 +900,7 @@ class ManualTransactionScreen extends HookWidget {
       required ValueChanged<String?> onChanged,
       String? exclude,
     }) {
-      return DropdownButtonFormField<String?>(
+      return SearchableDropdown<String?>(
         value: availableAccounts.any((a) => a.id == value) ? value : null,
         decoration: _fieldDecoration(
           context,
@@ -1532,7 +1533,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ],
                                         ),
                                         const SizedBox(height: 8),
-                                        DropdownButtonFormField<String?>(
+                                        SearchableDropdown<String?>(
                                           initialValue:
                                               filteredCategories.any(
                                                 (c) => c.id == item.categoryId,
@@ -1673,7 +1674,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ),
                                         ),
                                         const SizedBox(height: 8),
-                                        DropdownButtonFormField<String?>(
+                                        SearchableDropdown<String?>(
                                           initialValue:
                                               availableAccounts.any(
                                                 (a) => a.id == item.accountId,
@@ -1786,7 +1787,7 @@ class ManualTransactionScreen extends HookWidget {
                               ],
                               if (transactionType.value == 'saving' ||
                                   transactionType.value == 'investment') ...[
-                                DropdownButtonFormField<String?>(
+                                SearchableDropdown<String?>(
                                   value: selectedGoal.value,
                                   decoration: _fieldDecoration(
                                     context,

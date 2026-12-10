@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -241,7 +242,7 @@ class _DetectedTxInboxSheet extends StatelessWidget {
                     ),
                     if (scopedAccounts.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String?>(
+                      SearchableDropdown<String?>(
                         initialValue: selectedAccountId,
                         decoration: InputDecoration(
                           labelText: isTransfer
@@ -264,7 +265,7 @@ class _DetectedTxInboxSheet extends StatelessWidget {
                       ),
                       if (isTransfer) ...[
                         const SizedBox(height: 12),
-                        DropdownButtonFormField<String?>(
+                        SearchableDropdown<String?>(
                           initialValue: selectedPairAccountId,
                           decoration: InputDecoration(
                             labelText: tr('Ke Akun', 'To Account'),

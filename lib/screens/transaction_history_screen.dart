@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
@@ -328,7 +329,7 @@ class TransactionHistoryScreen extends HookWidget {
                         ),
                         const SizedBox(height: 12),
                         if (filteredCategories.isNotEmpty)
-                          DropdownButtonFormField<String>(
+                          SearchableDropdown<String>(
                             initialValue: dropdownValue,
                             decoration: InputDecoration(
                               labelText: tr('Kategori', 'Category'),
@@ -358,7 +359,7 @@ class TransactionHistoryScreen extends HookWidget {
                           ),
                         if (accountChoices.isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
+                          SearchableDropdown<String>(
                             initialValue: selectedAccountId,
                             isExpanded: true,
                             decoration: InputDecoration(

@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:flutter/material.dart';
 
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
@@ -79,7 +80,7 @@ class SafeToSpendCard extends StatelessWidget {
                         style: tt.bodyMedium,
                       ),
                       const SizedBox(width: 12),
-                      DropdownButton<int>(
+                      SearchableDropdown<int>(
                         value: selected,
                         items: [
                           for (var d = 1; d <= 31; d++)
