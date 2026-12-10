@@ -1022,7 +1022,7 @@ class ParserService {
           // never creates one, or "nonton bioskop" would make a bank called
           // "bioskop".)
           RegExp(
-            r'\b(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk|from|using|with|on|paid\s+with)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            r'\b(?:dari|pakai|gunakan|lewat|via|melalui|dengan|ke|untuk|from|using|with|on|into|paid\s+with)\s+([a-zA-Z0-9\s\.\-\(\)]+?)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
           // Account type patterns: "rekening [account]", "card [account]", "wallet [account]"
@@ -1325,6 +1325,15 @@ class ParserService {
 
   Future<Map<String, dynamic>?> parseDeleteIntent(String text) async {
     final lower = text.toLowerCase();
+    // English: "delete last transaction", "remove last 2", "undo".
+    final enLast = RegExp(
+      r'^\s*(?:(?:delete|remove)\s+(?:the\s+)?last(?:\s+(\d+))?(?:\s+(?:transactions?|entries|entry|one|ones))?|undo(?:\s+(?:the\s+)?last(?:\s+(?:transaction|entry))?)?)\s*[.!]?\s*$',
+    ).firstMatch(lower);
+    if (enLast != null) {
+      final n = int.tryParse(enLast.group(1) ?? '') ?? 1;
+      if (n > 0) return {'mode': 'last', 'count': n};
+    }
+
     if (!lower.contains('hapus') &&
         !lower.contains('delete') &&
         !lower.contains('hapuskan'))
@@ -1880,14 +1889,16 @@ class ParserService {
     }
 
     // 4) parse transactions (single or batch) -- only if not explicitly asking for list/summary
-    final parts = text
-        .split(
-          RegExp(
-            // A comma inside a number ("1,5jt") is not a separator, and "lalu"
-            // after a time word ("2 hari lalu", "senin lalu") means "ago",
-            // not "then".
-            r'(?<!\d),|,(?!\d)|[;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|(?<!\b(?:hari|minggu|bulan|tahun|jam|menit|senin|selasa|rabu|kamis|jumat|sabtu|ahad)\s)\blalu\b|\bterus\b|\bserta\b',
-            caseSensitive: false,
+    final parts = _splitImplicitItems(text)
+        .expand(
+          (chunk) => chunk.split(
+            RegExp(
+              // A comma inside a number ("1,5jt") is not a separator, and "lalu"
+              // after a time word ("2 hari lalu", "senin lalu") means "ago",
+              // not "then".
+              r'(?<!\d),|,(?!\d)|[;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|(?<!\b(?:hari|minggu|bulan|tahun|jam|menit|senin|selasa|rabu|kamis|jumat|sabtu|ahad)\s)\blalu\b|\bterus\b|\bserta\b',
+              caseSensitive: false,
+            ),
           ),
         )
         .map((s) => s.trim())
@@ -1921,6 +1932,40 @@ class ParserService {
 
     // 6) fallback: return unknown with low confidence
     return {'intent': 'unknown', 'confidence': 0.3, 'raw': text};
+  }
+
+  /// "parkir 5rb tol 20rb" is two entries even without "dan" or a comma.
+  /// Only splits at amounts that carry a clear money marker (5rb, 1,5jt, 25k,
+  /// Rp 20.000), when each part starts with a word, so "beli 2 roti 15000"
+  /// and "sepatu 500rb diskon 50rb" stay as one.
+  List<String> _splitImplicitItems(String text) {
+    final amt = RegExp(
+      r'(?:rp\.?\s*)?\d+(?:[.,]\d+)*\s*(?:rb|ribu|jt|juta|k)\b|\brp\.?\s*\d+(?:[.,]\d+)*',
+      caseSensitive: false,
+    );
+    final hits = amt.allMatches(text).toList();
+    if (hits.length < 2) return [text];
+    // Not for multipliers ("2x 15rb") or quantity phrases.
+    if (RegExp(r'\d\s*[x×]\s*\d', caseSensitive: false).hasMatch(text)) {
+      return [text];
+    }
+    final blocked = RegExp(
+      r'^(?:diskon|discount|potongan|promo|cashback|kembalian|change|ongkir|tip|pajak|tax|admin|dari|ke|pakai|pake|via|lewat|with|from|using|at|di|untuk|for|kemarin|tadi|yesterday|today|hari|minggu|bulan|tahun|lalu|ago)\b',
+      caseSensitive: false,
+    );
+    final letters = RegExp(r'[a-zA-Z]');
+    if (!letters.hasMatch(text.substring(0, hits.first.start))) return [text];
+
+    final out = <String>[];
+    var from = 0;
+    for (var i = 0; i < hits.length - 1; i++) {
+      final middle = text.substring(hits[i].end, hits[i + 1].start).trim();
+      if (!letters.hasMatch(middle) || blocked.hasMatch(middle)) continue;
+      out.add(text.substring(from, hits[i].end));
+      from = hits[i].end;
+    }
+    out.add(text.substring(from));
+    return out.length > 1 ? out : [text];
   }
 
   Map<String, dynamic>? _parseReportCommand(String lower) {
@@ -2522,12 +2567,16 @@ class ParserService {
   }
 
   Map<String, dynamic>? _parseIouSettleCommand(String text, String lower) {
-    final normalized = lower.replaceAll(RegExp(r'[?!.]'), ' ').trim();
+    // "aku bayar utang ke budi" is the same as "bayar utang ke budi".
+    final normalized = lower
+        .replaceAll(RegExp(r'[?!.]'), ' ')
+        .trim()
+        .replaceFirst(RegExp(r'^(?:aku|saya|gue|gw|i)\s+'), '');
     if (normalized.isEmpty) return null;
 
     String? personRaw;
     final paidBackMatch = RegExp(
-      r'^(.+?)\s+(?:(?:udah|sudah|telah)\s+(?:bayar|lunas|balikin|balik|transfer|cair|dibayar|settled|paid(?:\s+back)?)|paid\s+me(?:\s+back)?|repaid(?:\s+me)?)\b',
+      r'^(.+?)\s+(?:(?:udah|sudah|telah)\s+(?:bayar|lunas|balikin|balik|transfer|cair|dibayar|settled|paid(?:\s+back)?)|(?:(?:udah|sudah|telah)\s+)?bayar\s+(?:hutang|utang)|paid\s+me(?:\s+back)?|repaid(?:\s+me)?)\b',
       caseSensitive: false,
     ).firstMatch(normalized);
     final verbFirstMatch = RegExp(

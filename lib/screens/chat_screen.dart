@@ -16,6 +16,7 @@ import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -3073,6 +3074,28 @@ class ChatScreen extends HookWidget {
                     'Create a new group or join via invite',
                   ),
                   onPressed: () async {
+                    // Groups are the one thing that syncs, so they need an
+                    // account. A guest would create a group that can never
+                    // sync and has no owner.
+                    if (!AuthService.instance.isLoggedIn) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              tr(
+                                'Masuk dulu untuk membuat atau bergabung ke grup. Catatan pribadimu tetap di HP ini.',
+                                'Sign in to create or join a group. Your personal records stay on this phone.',
+                              ),
+                            ),
+                            action: SnackBarAction(
+                              label: tr('Masuk', 'Sign in'),
+                              onPressed: () => context.go('/login'),
+                            ),
+                          ),
+                        );
+                      return;
+                    }
                     final choice = await showModalBottomSheet<String>(
                       context: context,
                       showDragHandle: true,

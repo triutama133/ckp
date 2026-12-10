@@ -290,18 +290,52 @@ List<MenuItem> filterMenuItems({
   bool includeHidden = false,
 }) {
   final q = query.trim().toLowerCase();
-  return [
+  final visible = [
     for (final m in menuItems)
       if ((includeHidden || FeatureVisibility.instance.isOn(m.id)) &&
-          (group == null || m.group == group) &&
-          (q.isEmpty ||
-              m.title.toLowerCase().contains(q) ||
-              (m.titleEn?.toLowerCase().contains(q) ?? false) ||
-              m.subtitle.toLowerCase().contains(q) ||
-              (m.subtitleEn?.toLowerCase().contains(q) ?? false) ||
-              m.keywords.any((k) => k.toLowerCase().contains(q))))
+          (group == null || m.group == group))
         m,
   ];
+  if (q.isEmpty) return visible;
+
+  final scored = <(int, MenuItem)>[];
+  for (final m in visible) {
+    final score = _menuMatchScore(m, q);
+    if (score != null) scored.add((score, m));
+  }
+  // Best match first; the catalogue order breaks ties (sort is stable here
+  // because the index is part of the key).
+  final order = {for (var i = 0; i < menuItems.length; i++) menuItems[i].id: i};
+  scored.sort((a, b) {
+    final c = a.$1.compareTo(b.$1);
+    return c != 0 ? c : order[a.$2.id]!.compareTo(order[b.$2.id]!);
+  });
+  return [for (final e in scored) e.$2];
+}
+
+bool _wordStartsWith(String text, String q) {
+  final t = text.toLowerCase();
+  var i = t.indexOf(q);
+  while (i >= 0) {
+    if (i == 0 || !RegExp(r'[a-z0-9]').hasMatch(t[i - 1])) return true;
+    i = t.indexOf(q, i + 1);
+  }
+  return false;
+}
+
+/// Lower is better; null means no match. A name or keyword beats a hit in the
+/// description, and a description only counts at the start of a word, so
+/// "emas" finds Gold and not "pemasukan" (income).
+int? _menuMatchScore(MenuItem m, String q) {
+  final titles = [m.title, if (m.titleEn != null) m.titleEn!];
+  final subtitles = [m.subtitle, if (m.subtitleEn != null) m.subtitleEn!];
+  if (titles.any((t) => t.toLowerCase().startsWith(q))) return 0;
+  if (titles.any((t) => _wordStartsWith(t, q))) return 1;
+  if (m.keywords.any((k) => k.toLowerCase().startsWith(q))) return 2;
+  if (titles.any((t) => t.toLowerCase().contains(q))) return 3;
+  if (m.keywords.any((k) => k.toLowerCase().contains(q))) return 4;
+  if (subtitles.any((t) => _wordStartsWith(t, q))) return 5;
+  return null;
 }
 
 /// The person's chosen Beranda tiles, shared by Beranda and the Menu page.

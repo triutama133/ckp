@@ -308,7 +308,7 @@ class BackupService {
     String two(int v) => v.toString().padLeft(2, '0');
     final stamp =
         '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
-    final file = File('${dir.path}/catatan-keuangan-cadangan-$stamp.json');
+    final file = File('${dir.path}/coinvlo-backup-$stamp.json');
     return file.writeAsString(json, flush: true);
   }
 

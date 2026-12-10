@@ -13,6 +13,9 @@
 - **Cleaner notes:** the note stored with an entry no longer contains the amount, date or account ("makan siang 25rb" becomes "makan siang"), so Quick repeat groups the same habit together.
 - **No more pop-up tours on every screen:** the old Indonesian-only first-visit tours on Add Transaction, Categories, Accounts, Goals, Gold and Sync are off (each screen keeps its "?" help). Editing a History entry shows category icons instead of a person emoji.
 - **Fixed on Android:** the notification reply box ("Chat cepat di notifikasi"), the Save / Dismiss buttons on suggestions from the notification reader, and the daily-insight reminder were silently dropped because the app never registered their receivers. They now work, and reminders survive a reboot.
+- **More forgiving Chat:** "parkir 5rb tol 20rb" becomes two entries (it used to drop the second), "budi bayar utang 50rb" settles Budi's debt to you (it used to create a new debt), "delete last transaction" / "undo" work in English, "into <account>" is understood, and "nongkrong" is Food & Drinks.
+- **Menu search ranks names first:** "emas" now finds Gold at the top instead of Categories (whose description contains "pemasukan").
+- **Groups need an account:** a guest tapping Group is asked to sign in instead of creating a group that can never sync. Backups are now named "coinvlo-backup-…".
 - **Fixed:** the app icon on the launch screen is centred; the History tab no longer disappears from the bottom bar; "[name] bank" in a sentence no longer creates a junk bank account.
 - **Android 16 KB pages:** native libraries are rebuilt and aligned for 16 KB memory pages (needed for Android 15+ devices and Google Play).
 

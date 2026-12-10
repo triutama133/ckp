@@ -303,4 +303,50 @@ void main() {
       expect((await parse('show last 5 transactions'))['intent'], 'list');
     });
   });
+
+  group('stress pass: splitting, repayments, undo', () {
+    test('two amounts with no "dan" become two entries', () async {
+      final t = await txs('parkir 5rb tol 20rb');
+      expect(t.map((e) => e.amount), [5000, 20000]);
+      expect(t.map((e) => e.description), ['parkir', 'tol']);
+      expect((await txs('kopi 20rb roti 15rb')).length, 2);
+    });
+
+    test('but one item with a modifier or a quantity stays one', () async {
+      expect((await txs('sepatu 500rb diskon 50rb')).length, 1);
+      expect((await txs('makan 2x 25rb')).length, 1);
+      expect((await txs('beli 2 roti 15000')).length, 1);
+      expect((await txs('kopi 25rb pakai gopay')).length, 1);
+      expect((await txs('bayar kos 1,5jt')).length, 1);
+    });
+
+    test('"<name> bayar utang" means they repaid me', () async {
+      final r = await parse('budi bayar utang 50rb');
+      expect(r['intent'], 'iou_settle');
+      expect((r['person'] as String).toLowerCase(), 'budi');
+      expect(r['amount'], 50000);
+      // And my own repayment is unchanged, with or without "aku".
+      for (final t in ['bayar utang ke budi', 'aku bayar utang ke budi']) {
+        final m = await parse(t);
+        expect(m['intent'], 'iou_settle', reason: t);
+        expect((m['person'] as String).toLowerCase(), 'budi', reason: t);
+      }
+      expect((await parse('utang ke budi 50rb'))['intent'], 'iou_create');
+    });
+
+    test('English undo / delete last', () async {
+      await LocaleService.instance.set(AppLanguage.en);
+      for (final t in ['delete last transaction', 'remove last', 'undo']) {
+        final r = await parse(t);
+        expect(r['intent'], 'delete', reason: t);
+        expect(r['delete'], {'mode': 'last', 'count': 1}, reason: t);
+      }
+      final three = await parse('delete last 3 transactions');
+      expect(three['delete'], {'mode': 'last', 'count': 3});
+    });
+
+    test('"nongkrong" is food and drinks', () async {
+      expect((await txs('nongkrong 120rb')).first.category, 'Food & Drinks');
+    });
+  });
 }

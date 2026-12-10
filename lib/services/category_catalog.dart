@@ -66,6 +66,9 @@ class CategoryCatalog {
       keywords: [
         'makan',
         'minum',
+        'nongkrong',
+        'ngopi',
+        'hangout',
         'sarapan',
         'lunch',
         'dinner',

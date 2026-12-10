@@ -732,7 +732,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     color: f.saving,
                     size: 40,
                   ),
-                  title: Text(tr('Auto-save voice', 'Auto-save voice')),
+                  title: Text(tr('Simpan suara otomatis', 'Auto-save voice')),
                   subtitle: Text(
                     tr(
                       'Simpan otomatis jika tidak ada konfirmasi 5 detik',

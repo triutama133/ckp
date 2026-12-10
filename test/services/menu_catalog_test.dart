@@ -36,6 +36,18 @@ void main() {
     expect(filterMenuItems(query: '  ').length, menuItems.length);
   });
 
+  test('search ranks names first and ignores mid-word description hits', () {
+    // "emas" sits inside "pemasukan" (income) in other descriptions.
+    final emas = filterMenuItems(query: 'emas').map((m) => m.id).toList();
+    expect(emas.first, 'gold');
+    expect(emas, isNot(contains('categories')));
+    expect(emas, isNot(contains('recurring')));
+
+    // A name match comes before a description-only match.
+    final riwayat = filterMenuItems(query: 'riwayat').map((m) => m.id).toList();
+    expect(riwayat.first, 'history');
+  });
+
   test('each group has items and groups add up to the whole', () {
     var total = 0;
     for (final g in MenuGroup.values) {
