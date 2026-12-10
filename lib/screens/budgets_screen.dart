@@ -487,11 +487,14 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(tr('Anggaran Bulanan', 'Monthly Budgets'))),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(),
-        icon: const Icon(Icons.add),
-        label: Text(tr('Atur anggaran', 'Set budget')),
-      ),
+      // The empty state already has its own big button.
+      floatingActionButton: (!_loading && _items.isEmpty)
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.add),
+              label: Text(tr('Atur anggaran', 'Set budget')),
+            ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(

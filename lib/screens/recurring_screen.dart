@@ -264,11 +264,14 @@ class _RecurringScreenState extends State<RecurringScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(tr('Tagihan & Rutin', 'Bills & Recurring'))),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(),
-        icon: const Icon(Icons.add_rounded),
-        label: Text(tr('Tambah Rutin', 'Add Recurring')),
-      ),
+      // The empty state already has its own big button.
+      floatingActionButton: (!_loading && rules.isEmpty)
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(tr('Tambah Rutin', 'Add Recurring')),
+            ),
       body: Column(
         children: [
           if (widget.showSpaceSwitcher)
