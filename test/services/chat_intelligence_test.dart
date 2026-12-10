@@ -144,6 +144,21 @@ void main() {
   );
 
   test(
+    'summary requests in English and Indonesian are not read as entries',
+    () async {
+      for (final text in [
+        'summary this month',
+        'ringkasan bulan ini',
+        'rekap minggu ini',
+        'monthly recap',
+      ]) {
+        final r = await ParserService.instance.parseIntent(text);
+        expect(r['intent'], 'summary', reason: text);
+      }
+    },
+  );
+
+  test(
     'QuickReplyNotificationService logs transactions, handles follow-up edits, and answers Q&A headlessly',
     () async {
       final now = DateTime.now();

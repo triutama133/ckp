@@ -2,6 +2,10 @@
 
 ## [Unreleased] - 2026-11-01
 
+### ✏️ Move an entry between accounts (1.0.28)
+- In **History**, editing an entry now has an **Akun / Dompet** picker, so an entry saved to the wrong account (or none) can be moved; balances are recalculated.
+- Chat understands "summary this month", "recap" and "rekap" (it used to ask "How much was it?").
+
 ### 🏦 History per account (1.0.27)
 - In **Accounts & Wallets**, tap an account to see only its entries (income and expenses), with its balance in the title. Savings envelopes show their goal's entries, and "not assigned" shows entries with no account.
 - Edit, adjust balance and delete moved behind the ⋮ button on each account.

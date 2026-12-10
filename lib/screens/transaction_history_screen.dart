@@ -260,6 +260,35 @@ class TransactionHistoryScreen extends HookWidget {
       final txType = tx.type ?? (tx.isIncome ? 'income' : 'expense');
       String? selectedCategoryName = initialCategory;
 
+      // Accounts this entry could live in: the same space, real accounts only.
+      // Entries tied to a savings goal keep their goal instead of an account.
+      final allAccounts = tx.goalId == null
+          ? await DBService.instance.getAccounts()
+          : <Account>[];
+      final accountChoices = allAccounts
+          .where(
+            (a) =>
+                !a.id.startsWith('saving_') &&
+                !DBService.instance.isVirtualUnassignedAccountId(a.id) &&
+                (tx.groupId == null
+                    ? (a.scope == 'personal' || a.groupId == null)
+                    : (a.scope == 'group' && a.groupId == tx.groupId)),
+          )
+          .toList();
+      var ownAccountId = tx.accountId ?? '';
+      if (ownAccountId.isNotEmpty &&
+          !accountChoices.any((a) => a.id == ownAccountId)) {
+        ownAccountId = '';
+      }
+      String selectedAccountId = ownAccountId;
+      if (!context.mounted) {
+        amountCtrl.dispose();
+        categoryCtrl.dispose();
+        descCtrl.dispose();
+        dateCtrl.dispose();
+        return;
+      }
+
       ModalRoute<dynamic>? route;
       try {
         final result = await showDialog<bool>(
@@ -324,6 +353,37 @@ class TransactionHistoryScreen extends HookWidget {
                               ),
                             ),
                           ),
+                        if (accountChoices.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: selectedAccountId,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: tr(
+                                'Akun / Dompet',
+                                'Account / Wallet',
+                              ),
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: '',
+                                child: Text(tr('Tanpa akun', 'No account')),
+                              ),
+                              ...accountChoices.map(
+                                (a) => DropdownMenuItem(
+                                  value: a.id,
+                                  child: Text(
+                                    a.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) => setStateDialog(
+                              () => selectedAccountId = v ?? '',
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         TextField(
                           controller: descCtrl,
@@ -407,7 +467,11 @@ class TransactionHistoryScreen extends HookWidget {
                           type: tx.type,
                           scope: tx.scope,
                           groupId: tx.groupId,
-                          accountId: tx.accountId,
+                          accountId: accountChoices.isEmpty
+                              ? tx.accountId
+                              : (selectedAccountId.isEmpty
+                                    ? null
+                                    : selectedAccountId),
                           goalId: tx.goalId,
                         );
 

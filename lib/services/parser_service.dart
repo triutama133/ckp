@@ -1324,6 +1324,10 @@ class ParserService {
     // 3) check for summary/list intents
     final wantsSummary = [
       'ringkasan',
+      'rekap',
+      'summary',
+      'recap',
+      'overview',
       'total',
       'berapa',
       'pendapatan',

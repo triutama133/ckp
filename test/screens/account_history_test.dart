@@ -133,4 +133,51 @@ void main() {
     expect(find.textContaining('bonus ke BRI'), findsOneWidget);
     expect(find.textContaining('bensin di BCA'), findsNothing);
   });
+
+  testWidgets('an entry can be moved to another account from History', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TransactionHistoryScreen(initialPocket: 'personal'),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+
+    await tester.tap(find.textContaining('bensin di BCA'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+
+    final accountField = find.byWidgetPredicate(
+      (w) =>
+          w is DropdownButtonFormField<String> &&
+          (w.decoration.labelText ?? '').startsWith('Akun'),
+    );
+    expect(accountField, findsOneWidget);
+    await tester.tap(accountField);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BRI').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Simpan'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+
+    final moved = await tester.runAsync(
+      () => DBService.instance.getTransactionById('t2'),
+    );
+    expect(moved?.accountId, 'bri');
+  });
 }
