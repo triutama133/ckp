@@ -337,8 +337,13 @@ class SyncService {
 
       for (final table in tablesToCheck) {
         try {
+          // Personal rows (no groupId) are never uploaded, so they are not
+          // "pending" either.
+          final scope = _isGroupScopedCloudTable(table)
+              ? ' AND groupId IS NOT NULL'
+              : '';
           final res = await db.rawQuery(
-            'SELECT COUNT(1) as c FROM $table WHERE (updatedAt IS NULL OR updatedAt >= ? OR (deletedAt IS NOT NULL AND deletedAt >= ?))',
+            'SELECT COUNT(1) as c FROM $table WHERE (updatedAt IS NULL OR updatedAt >= ? OR (deletedAt IS NOT NULL AND deletedAt >= ?))$scope',
             [lastSyncWithBuffer, lastSyncWithBuffer],
           );
           if (res.isNotEmpty) {

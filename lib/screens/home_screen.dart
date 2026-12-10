@@ -814,8 +814,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 ),
                                 content: Text(
                                   tr(
-                                    'Terdapat perubahan lokal yang belum tersinkronisasi ke cloud. Sinkron sekarang atau logout tanpa menyimpan perubahan?',
-                                    'Some changes on this phone have not synced to the cloud yet. Sync now, or log out without saving them?',
+                                    'Ada perubahan Grup yang belum terkirim ke cloud. Sinkron sekarang atau logout tanpa mengirimnya?',
+                                    'Some Group changes have not been sent to the cloud yet. Sync now, or log out without sending them?',
                                   ),
                                 ),
                                 actions: [
@@ -967,8 +967,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const SizedBox(height: 8),
                 Text(
                   tr(
-                    'Login untuk sinkronisasi data ke cloud dan akses dari berbagai perangkat',
-                    'Sign in to sync your data to the cloud and use it on several devices',
+                    'Catatan pribadimu tetap di HP ini. Masuk untuk memakai Grup bersama keluarga atau pasangan.',
+                    'Your personal records stay on this phone. Sign in to use Groups with family or a partner.',
                   ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
