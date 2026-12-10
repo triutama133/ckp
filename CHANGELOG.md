@@ -9,6 +9,10 @@
 - **Every dropdown is searchable:** pickers with five or more choices open a sheet with a search box.
 - **Guided tour redone:** four short steps with a step count, Skip and Next. It shows once (not on every launch), taps on the dark area no longer skip steps, and Back closes it instead of leaving the app.
 - **Notification reader (Android):** the consent text now lists what is read, SMS is a separate switch (off by default), the original notification text is erased once you save or dismiss a suggestion, old suggestions are cleared automatically, lock-screen alerts no longer show amounts, and the background alert follows your language. "Hotpot" is no longer mistaken for an OTP.
+- **Chat is smarter:** "john owes me 50", "i owe sara 20", "paid back john 20" and "bayar utang ke budi" create or settle the right IOU; "tarik tunai 500rb dari bca" moves money into Cash; "transfer ke ibu" goes to Kids & Family; "gas 30" is fuel in English and cooking gas in Indonesian. With only one account, entries go to it instead of "Unassigned".
+- **Cleaner notes:** the note stored with an entry no longer contains the amount, date or account ("makan siang 25rb" becomes "makan siang"), so Quick repeat groups the same habit together.
+- **No more pop-up tours on every screen:** the old Indonesian-only first-visit tours on Add Transaction, Categories, Accounts, Goals, Gold and Sync are off (each screen keeps its "?" help). Editing a History entry shows category icons instead of a person emoji.
+- **Fixed:** the app icon on the launch screen is centred; the History tab no longer disappears from the bottom bar; "[name] bank" in a sentence no longer creates a junk bank account.
 - **Android 16 KB pages:** native libraries are rebuilt and aligned for 16 KB memory pages (needed for Android 15+ devices and Google Play).
 
 ### 👋 First-run clean-up (1.0.37)
