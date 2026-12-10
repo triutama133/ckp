@@ -2546,6 +2546,18 @@ class ParserService {
         person = candidate[0].toUpperCase() + candidate.substring(1);
       }
     }
+    if (person.isEmpty) {
+      // "pinjam 50rb dari rudi", "talangin 30rb ke budi": the name comes after
+      // the amount, so look for a preposition followed by a name.
+      final afterAmount = RegExp(
+        r'\b(?:dari|sama|ke|from|to)\s+([a-z][a-z0-9\-]{1,20})',
+        caseSensitive: false,
+      ).firstMatch(lower);
+      final candidate = (afterAmount?.group(1) ?? '').trim();
+      if (candidate.isNotEmpty && !stopWords.contains(candidate)) {
+        person = candidate[0].toUpperCase() + candidate.substring(1);
+      }
+    }
     if (person.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(lower)) {
       person = tr('Kantor / Reimburse', 'Office / Reimburse');
     } else if (person.isEmpty) {

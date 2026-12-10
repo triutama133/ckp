@@ -101,6 +101,18 @@ void main() {
       expect(parseFollowUpEdit('ganti oli 50rb'), isNull);
       expect(parseFollowUpEdit('dari pak joko 500rb'), isNull);
       expect(parseFollowUpEdit('ubah 35rb')?.kind, FollowUpEditKind.amount);
+      for (final t in [
+        'edit terakhir jadi 30rb',
+        'ubah yang terakhir jadi 30rb',
+        'koreksi tadi jadi 30rb',
+        'harusnya 30rb',
+        'should be 30',
+        'make it 30',
+        'change last to 30',
+      ]) {
+        expect(parseFollowUpEdit(t)?.kind, FollowUpEditKind.amount, reason: t);
+      }
+      expect(parseFollowUpEdit('edit terakhir bensin 30rb'), isNull);
       expect(parseFollowUpEdit('beli kopi 25rb kemarin'), isNull);
       expect(parseFollowUpEdit('bayar bensin 50rb pakai BCA'), isNull);
     },

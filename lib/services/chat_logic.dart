@@ -263,7 +263,7 @@ FollowUpEdit? parseFollowUpEdit(String text) {
 
   // Amount correction: "ubah jadi 35rb", "revisi 25rb", "koreksi jadi 12.5".
   final amtMatch = RegExp(
-    r'^(?:ubah|ganti|revisi|koreksi|edit|change)(?:\s+(?:nominal|jumlah|angka|amount))?(?:\s+(?:jadi|ke|to))?\s+(.+)$',
+    r'^(?:(?:ubah|ganti|revisi|koreksi|edit|change)(?:\s+(?:nominal|jumlah|angka|amount))?(?:\s+(?:yang\s+)?(?:terakhir|barusan|tadi|last(?:\s+one)?|that|it))?(?:\s+(?:jadi|ke|to))?|harusnya|seharusnya|should\s+be|make\s+it)\s+(.+)$',
     caseSensitive: false,
   ).firstMatch(trimmed);
   if (amtMatch != null) {

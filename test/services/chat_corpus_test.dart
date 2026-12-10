@@ -348,5 +348,20 @@ void main() {
     test('"nongkrong" is food and drinks', () async {
       expect((await txs('nongkrong 120rb')).first.category, 'Food & Drinks');
     });
+
+    test('the name can come after the amount in a loan', () async {
+      for (final (text, person, dir) in [
+        ('pinjam 50rb dari rudi', 'Rudi', 'payable'),
+        ('pinjam 1jt ke bank', 'Bank', 'payable'),
+        ('talangin 30rb ke budi', 'Budi', 'receivable'),
+        ('pinjamin 100rb ke siti', 'Siti', 'receivable'),
+        ('borrowed 50 from sam', 'Sam', 'payable'),
+      ]) {
+        final r = await parse(text);
+        expect(r['intent'], 'iou_create', reason: text);
+        expect(r['person'], person, reason: text);
+        expect(r['direction'], dir, reason: text);
+      }
+    });
   });
 }
