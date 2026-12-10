@@ -4,6 +4,7 @@ import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:convert';
@@ -575,6 +576,14 @@ class ParserService {
 
           // If no explicit category, use intelligent keyword matching
           if (foundCategory == null) {
+            // A word like "motor" or "rumah" names a savings goal only when the
+            // sentence is about saving; in "bensin motor" it is just context.
+            double typeBias(String t) {
+              if (t == 'saving' && !likelySaving) return 0.5;
+              if (t == 'investment' && !likelyInvestment) return 0.5;
+              return 1.0;
+            }
+
             // Enhanced keyword scoring system
             Map<String, double> categoryScores = {};
             final categoryTypes = <String, String>{};
@@ -591,7 +600,7 @@ class ParserService {
                 double score = 0.0;
 
                 for (final kw in kws) {
-                  if (lower.contains(kw)) {
+                  if (CategoryCatalog.keywordHit(lower, kw)) {
                     // Exact match gets higher score
                     score += 1.0;
                     // Bonus for longer keywords (more specific)
@@ -605,6 +614,7 @@ class ParserService {
                   }
                 }
 
+                score *= typeBias(cat.type);
                 if (score > 0) {
                   categoryScores[cat.name] =
                       (categoryScores[cat.name] ?? 0) + score;
@@ -619,7 +629,7 @@ class ParserService {
               double score = 0.0;
 
               for (final kw in keywords) {
-                if (lower.contains(kw)) {
+                if (CategoryCatalog.keywordHit(lower, kw)) {
                   score += 1.0;
                   // Context bonuses
                   if (kw.length > 4)
@@ -635,6 +645,7 @@ class ParserService {
                 }
               }
 
+              score *= typeBias(entry['type'] as String);
               if (score > 0) {
                 final catName = entry['category'] as String;
                 categoryScores[catName] =
@@ -915,6 +926,16 @@ class ParserService {
         }
         // Last resort: nothing else fits, so the bank/wallet name is all we know.
         category ??= paymentCategory;
+        // Old/legacy names ("Bensin", "Eating Out", "Utilitas"…) fold into
+        // whatever the user already has for the same meaning, or the
+        // catalog's own name. Custom and bank/wallet names pass through.
+        if (category != null) {
+          category = CategoryCatalog.canonicalName(
+            category,
+            type: finalType,
+            existing: _customCategoriesCache.map((c) => c.name),
+          );
+        }
 
         // Enhanced account/source detection with better patterns
         final accountPatterns = [
@@ -1335,7 +1356,8 @@ class ParserService {
       'pendapatan',
       'pengeluaran',
       'saldo',
-    ].any((k) => lower.contains(k));
+    ].any((k) => RegExp('\\b${RegExp.escape(k)}\\b').hasMatch(lower));
+    // Whole words only: "list" must not fire inside "listrik" (electricity).
     final wantsList = [
       'daftar',
       'tampilkan',
@@ -1343,7 +1365,7 @@ class ParserService {
       'list',
       'show',
       'lihat',
-    ].any((k) => lower.contains(k));
+    ].any((k) => RegExp('\\b${RegExp.escape(k)}\\b').hasMatch(lower));
 
     // 4) attempt to parse period from text (basic)
     Map<String, dynamic> parsePeriod(String input) {

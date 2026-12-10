@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1260,27 +1261,83 @@ class DBService {
         }
       },
       onOpen: (db) async {
-        // ensure builtin categories exist (idempotent)
+        // Seed the built-in category catalog ONCE per install, then clean out
+        // the old Indonesian-only seed rows nobody used. (It used to re-seed
+        // on every open, so a deleted built-in category came back.)
         try {
-          for (final entry in BUILTIN_CATEGORIES) {
-            final name = entry['category'] as String;
-            final type = entry['type'] as String;
-            final kws = (entry['keywords'] as List).cast<String>().join(',');
-            final id =
-                'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
-            await db.insert('categories', {
-              'id': id,
-              'name': name,
-              'type': type,
-              'keywords': kws,
-              'createdAt': DateTime.now().millisecondsSinceEpoch,
-            }, conflictAlgorithm: ConflictAlgorithm.ignore);
-          }
+          await _seedCategoryCatalogOnce(db);
         } catch (_) {
           // ignore - safe best-effort
         }
       },
     );
+  }
+
+  static const _catalogSeedFlag = 'category_catalog_seeded_v2';
+
+  /// Inserts the built-in catalog and removes unused legacy seed rows. Runs
+  /// once (flag in SharedPreferences); safe to call again.
+  static Future<void> _seedCategoryCatalogOnce(Database db) async {
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_catalogSeedFlag) == true) return;
+    } catch (_) {
+      // No prefs available (e.g. unit tests): still seed, just don't persist.
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final stored = <String>{};
+    for (final entry in BUILTIN_CATEGORIES) {
+      final name = entry['category'] as String;
+      stored.add(name);
+      final kws = (entry['keywords'] as List).cast<String>().join(',');
+      await db.insert('categories', {
+        'id': 'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}',
+        'name': name,
+        'type': entry['type'] as String,
+        'keywords': kws,
+        'createdAt': now,
+        'updatedAt': now,
+        'version': 1,
+        'userId': 'local_user',
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+
+    // Drop old built-in rows that are not part of the new catalog AND that no
+    // transaction, budget or recurring bill refers to. Anything in use stays
+    // (it still resolves to an icon and a translated label).
+    try {
+      final legacy = await db.query(
+        'categories',
+        columns: ['id', 'name'],
+        where: "id LIKE 'builtin_%' AND (groupId IS NULL OR groupId = '')",
+      );
+      for (final row in legacy) {
+        final name = row['name'] as String?;
+        if (name == null || stored.contains(name)) continue;
+        var used = false;
+        for (final t in const ['transactions', 'budgets', 'recurring_rules']) {
+          try {
+            final n = Sqflite.firstIntValue(
+              await db.rawQuery(
+                'SELECT COUNT(*) FROM $t WHERE category = ?',
+                [name],
+              ),
+            );
+            if ((n ?? 0) > 0) used = true;
+          } catch (_) {
+            used = true; // unknown → keep, never lose data
+          }
+        }
+        if (!used) {
+          await db.delete('categories', where: 'id = ?', whereArgs: [row['id']]);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      await prefs?.setBool(_catalogSeedFlag, true);
+    } catch (_) {}
   }
 
   /// Creates query and sync indexes on core tables (safe to run repeatedly).
