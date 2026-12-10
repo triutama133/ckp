@@ -5,6 +5,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/models/account.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -164,6 +165,49 @@ void main() {
       await CurrencyService.instance.setCurrency('USD');
       expect((await txs('coffee 2x 5')).first.description, 'coffee');
       expect((await txs('gas 30 yesterday')).first.description, 'gas');
+    });
+  });
+
+  group('account default', () {
+    late List<Map<String, Object?>> saved;
+
+    Account acc(String id, String name) => Account(
+      id: id,
+      name: name,
+      type: 'bank',
+      balance: 0,
+      createdAt: DateTime.now(),
+    );
+
+    setUp(() async {
+      saved = await db.query('accounts');
+      await db.delete('accounts');
+    });
+
+    tearDown(() async {
+      await db.delete('accounts');
+      for (final row in saved) {
+        await db.insert('accounts', row);
+      }
+    });
+
+    test('a single real account is used without asking', () async {
+      await DBService.instance.insertAccount(acc('acc_only', 'Dompet Utama'));
+      final tx = (await txs('makan siang 25rb')).first;
+      expect(tx.accountId, 'acc_only');
+    });
+
+    test('with two accounts it stays unassigned so the chat can ask', () async {
+      await DBService.instance.insertAccount(acc('acc_a', 'Dompet Utama'));
+      await DBService.instance.insertAccount(acc('acc_b', 'Zebra Bank'));
+      expect((await txs('makan siang 25rb')).first.accountId, isNull);
+    });
+
+    test('an account named in the text still wins', () async {
+      await DBService.instance.insertAccount(acc('acc_a', 'Dompet Utama'));
+      await DBService.instance.insertAccount(acc('acc_b', 'Zebra Bank'));
+      final tx = (await txs('makan siang 25rb pakai zebra bank')).first;
+      expect(tx.accountId, 'acc_b');
     });
   });
 

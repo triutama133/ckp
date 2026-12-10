@@ -1032,7 +1032,7 @@ class ParserService {
           ),
           // Bank patterns: "bank [bank_name]", "[bank_name] bank"
           RegExp(
-            r'(?:bank\s+([a-zA-Z0-9\s\.\-\(\)]+?)|([a-zA-Z0-9\s\.\-\(\)]+?)\s+bank)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
+            r'(?:bank\s+([a-zA-Z0-9\s\.\-\(\)]+?)|\b([a-zA-Z0-9\.\-]+)\s+bank\b)(?:\s+(?:beli|bayar|transfer|kirim|ke|untuk|\d+)|[\s\.,;!?]|$)',
             caseSensitive: false,
           ),
           // Digital wallet & global bank patterns
@@ -1241,6 +1241,33 @@ class ParserService {
           if (isIncome) {
             finalType = 'income';
           }
+        }
+
+        // With a single real account there is nothing to ask: use it.
+        if (accountId == null &&
+            accountName == null &&
+            goalId == null &&
+            goalName == null &&
+            (finalType == 'expense' || finalType == 'income')) {
+          try {
+            final real =
+                (await DBService.instance.getAccountsWithSavings(
+                      groupId: groupId,
+                    ))
+                    .where(
+                      (a) =>
+                          a.deletedAt == null &&
+                          !DBService.instance.isVirtualUnassignedAccountId(
+                            a.id,
+                          ) &&
+                          !a.id.startsWith('saving_'),
+                    )
+                    .toList();
+            if (real.length == 1) {
+              accountId = real.first.id;
+              accountName = real.first.name;
+            }
+          } catch (_) {}
         }
 
         final detectedCurrency =
