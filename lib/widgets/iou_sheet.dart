@@ -44,11 +44,7 @@ class OpenIousBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CoinVloBadge(
-            CoinVloIconKind.transfer,
-            color: cs.primary,
-            size: 36,
-          ),
+          CoinVloBadge(CoinVloIconKind.transfer, color: cs.primary, size: 36),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -75,8 +71,11 @@ class OpenIousBanner extends StatelessWidget {
             ),
           ),
           TextButton(
-            onPressed: () =>
-                showOpenIousSheet(context, initialItems: items, onSettled: onSettled),
+            onPressed: () => showOpenIousSheet(
+              context,
+              initialItems: items,
+              onSettled: onSettled,
+            ),
             style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             child: Text(tr('Kelola', 'Manage')),
           ),
@@ -109,11 +108,7 @@ class _OpenIousModal extends StatefulWidget {
   final String? groupId;
   final VoidCallback? onSettled;
 
-  const _OpenIousModal({
-    this.initialItems,
-    this.groupId,
-    this.onSettled,
-  });
+  const _OpenIousModal({this.initialItems, this.groupId, this.onSettled});
 
   @override
   State<_OpenIousModal> createState() => _OpenIousModalState();
@@ -133,7 +128,9 @@ class _OpenIousModalState extends State<_OpenIousModal> {
   Future<void> _reload() async {
     setState(() => _loading = true);
     try {
-      final list = await DBService.instance.getOpenIous(groupId: widget.groupId);
+      final list = await DBService.instance.getOpenIous(
+        groupId: widget.groupId,
+      );
       if (mounted) setState(() => _items = list);
     } finally {
       if (mounted) setState(() => _loading = false);

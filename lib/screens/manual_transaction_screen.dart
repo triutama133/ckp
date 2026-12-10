@@ -264,10 +264,11 @@ class ManualTransactionScreen extends HookWidget {
                 if ((t.type ?? (t.isIncome ? 'income' : 'expense')) == type)
                   t.category,
             ]);
-            habitTemplates.value = SmartSuggestionsService.buildTemplatesFromTransactions(
-              txs,
-              limit: 4,
-            );
+            habitTemplates.value =
+                SmartSuggestionsService.buildTemplatesFromTransactions(
+                  txs,
+                  limit: 4,
+                );
           });
       return () => cancelled = true;
     }, [selectedGroupId.value, transactionType.value, refreshOnSave.value]);
@@ -1904,8 +1905,8 @@ class ManualTransactionScreen extends HookWidget {
                                     noteAutoHint.value = null;
                                     return;
                                   }
-                                  final mem =
-                                      await ChatMemoryStore.instance.memory();
+                                  final mem = await ChatMemoryStore.instance
+                                      .memory();
                                   final habit = mem.guess(trimmed);
                                   var guessedCat = habit.category;
                                   var guessedAccId = habit.accountId;
@@ -2243,16 +2244,15 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
   Widget buildSuggestions(BuildContext context) {
     final filteredCategories = query.isEmpty
         ? categories
-        : categories
-              .where((cat) {
-                final q = query.toLowerCase().trim();
-                return cat.name.toLowerCase().contains(q) ||
-                    categoryLabel(cat.name, type: cat.type)
-                        .toLowerCase()
-                        .contains(q) ||
-                    cat.keywords.toLowerCase().contains(q);
-              })
-              .toList();
+        : categories.where((cat) {
+            final q = query.toLowerCase().trim();
+            return cat.name.toLowerCase().contains(q) ||
+                categoryLabel(
+                  cat.name,
+                  type: cat.type,
+                ).toLowerCase().contains(q) ||
+                cat.keywords.toLowerCase().contains(q);
+          }).toList();
 
     if (filteredCategories.isEmpty) {
       return Center(

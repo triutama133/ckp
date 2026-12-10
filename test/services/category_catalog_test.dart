@@ -66,17 +66,23 @@ void main() {
     });
 
     test('a name shared by two types resolves by type', () {
-      expect(CategoryCatalog.defFor('Kontrakan', type: 'income')?.key,
-          'rental_income');
-      expect(CategoryCatalog.defFor('Kontrakan', type: 'expense')?.key,
-          'housing');
+      expect(
+        CategoryCatalog.defFor('Kontrakan', type: 'income')?.key,
+        'rental_income',
+      );
+      expect(
+        CategoryCatalog.defFor('Kontrakan', type: 'expense')?.key,
+        'housing',
+      );
     });
 
     test('custom names pass through untouched', () {
       expect(CategoryCatalog.defFor('Arisan RT'), isNull);
       expect(CategoryCatalog.displayName('Arisan RT'), 'Arisan RT');
-      expect(CategoryCatalog.iconFor('Arisan RT', type: 'expense'),
-          Icons.label_rounded);
+      expect(
+        CategoryCatalog.iconFor('Arisan RT', type: 'expense'),
+        Icons.label_rounded,
+      );
     });
 
     test('display name follows the app language', () async {
@@ -92,8 +98,11 @@ void main() {
 
     test('canonicalName keeps the user\'s own row for the same meaning', () {
       expect(
-        CategoryCatalog.canonicalName('Fuel',
-            type: 'expense', existing: ['Bensin', 'Listrik']),
+        CategoryCatalog.canonicalName(
+          'Fuel',
+          type: 'expense',
+          existing: ['Bensin', 'Listrik'],
+        ),
         'Bensin',
       );
       expect(CategoryCatalog.canonicalName('Fuel', type: 'expense'), 'Fuel');
@@ -108,8 +117,10 @@ void main() {
       expect(CategoryCatalog.keywordHit('uang cair 500rb', 'air'), isFalse);
       expect(CategoryCatalog.keywordHit('beli kursi 200rb', 'rs'), isFalse);
       expect(CategoryCatalog.keywordHit('makanan kucing', 'makan'), isTrue);
-      expect(CategoryCatalog.keywordHit('beli token listrik', 'token listrik'),
-          isTrue);
+      expect(
+        CategoryCatalog.keywordHit('beli token listrik', 'token listrik'),
+        isTrue,
+      );
     });
   });
 
@@ -137,13 +148,16 @@ void main() {
       if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
     });
 
-    test('fresh install seeds the catalog, not the old Indonesian list', () async {
-      final rows = await db.query('categories');
-      final names = rows.map((r) => r['name']).toSet();
-      expect(names, containsAll(['Food & Drinks', 'Fuel', 'Salary']));
-      expect(names, isNot(contains('Bonus Anak Sekolah')));
-      expect(names, isNot(contains('Bahan Memasak')));
-    });
+    test(
+      'fresh install seeds the catalog, not the old Indonesian list',
+      () async {
+        final rows = await db.query('categories');
+        final names = rows.map((r) => r['name']).toSet();
+        expect(names, containsAll(['Food & Drinks', 'Fuel', 'Salary']));
+        expect(names, isNot(contains('Bonus Anak Sekolah')));
+        expect(names, isNot(contains('Bahan Memasak')));
+      },
+    );
 
     Future<String?> cat(String text) async {
       final r = await ParserService.instance.parseIntent(text);

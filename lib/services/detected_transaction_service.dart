@@ -26,6 +26,7 @@ class DetectedTransactionService {
       DetectedTransactionService._();
 
   static const String prefEnabledKey = 'notif_tx_reader_enabled';
+
   /// Reading bank SMS notifications is a separate, explicit opt-in.
   static const String prefSmsKey = 'notif_tx_reader_sms_enabled';
   static const String saveActionId = 'save_detected_tx';

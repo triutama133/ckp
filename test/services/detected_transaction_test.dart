@@ -258,57 +258,94 @@ void main() {
     },
   );
 
-  test('saving or dismissing a suggestion erases the original notification text',
-      () async {
-    final item = await DetectedTransactionService.instance.ingestRawNotification({
-      'id': 'ntx_privacy_1',
-      'package': 'com.bca',
-      'appName': 'BCA',
-      'title': 'Transfer berhasil',
-      'body': 'Transfer ke Siti rek 1234567890 sebesar Rp 77.000 berhasil',
-      'timestamp': DateTime.now().millisecondsSinceEpoch,
-    }, notify: false);
-    expect(item, isNotNull);
-    final before = await DBService.instance.getDetectedTransactionById(item!.id);
-    expect(before!.rawBody, contains('1234567890'));
+  test(
+    'saving or dismissing a suggestion erases the original notification text',
+    () async {
+      final item = await DetectedTransactionService.instance
+          .ingestRawNotification({
+            'id': 'ntx_privacy_1',
+            'package': 'com.bca',
+            'appName': 'BCA',
+            'title': 'Transfer berhasil',
+            'body':
+                'Transfer ke Siti rek 1234567890 sebesar Rp 77.000 berhasil',
+            'timestamp': DateTime.now().millisecondsSinceEpoch,
+          }, notify: false);
+      expect(item, isNotNull);
+      final before = await DBService.instance.getDetectedTransactionById(
+        item!.id,
+      );
+      expect(before!.rawBody, contains('1234567890'));
 
-    await DetectedTransactionService.instance.dismissSuggestion(item.id);
-    final after = await DBService.instance.getDetectedTransactionById(item.id);
-    expect(after!.status, 'dismissed');
-    expect(after.rawBody, isEmpty);
-    expect(after.rawTitle, isEmpty);
-  });
+      await DetectedTransactionService.instance.dismissSuggestion(item.id);
+      final after = await DBService.instance.getDetectedTransactionById(
+        item.id,
+      );
+      expect(after!.status, 'dismissed');
+      expect(after.rawBody, isEmpty);
+      expect(after.rawTitle, isEmpty);
+    },
+  );
 
-  test('old suggestions are pruned: stale pending dismissed, old resolved deleted',
-      () async {
-    final database = await DBService.instance.database;
-    final now = DateTime.now();
-    Future<void> put(String id, String status, DateTime at, {DateTime? resolved}) =>
-        database.insert('detected_transactions', {
-          'id': id,
-          'sourcePackage': 'com.bca',
-          'sourceApp': 'BCA',
-          'rawTitle': 't',
-          'rawBody': 'b',
-          'amount': 1000.0,
-          'currency': 'IDR',
-          'isIncome': 0,
-          'type': 'expense',
-          'status': status,
-          'detectedAt': at.millisecondsSinceEpoch,
-          'resolvedAt': resolved?.millisecondsSinceEpoch,
-        });
-    await put('old_pending', 'pending', now.subtract(const Duration(days: 9)));
-    await put('fresh_pending', 'pending', now.subtract(const Duration(days: 1)));
-    await put('old_saved', 'saved', now.subtract(const Duration(days: 50)),
-        resolved: now.subtract(const Duration(days: 45)));
+  test(
+    'old suggestions are pruned: stale pending dismissed, old resolved deleted',
+    () async {
+      final database = await DBService.instance.database;
+      final now = DateTime.now();
+      Future<void> put(
+        String id,
+        String status,
+        DateTime at, {
+        DateTime? resolved,
+      }) => database.insert('detected_transactions', {
+        'id': id,
+        'sourcePackage': 'com.bca',
+        'sourceApp': 'BCA',
+        'rawTitle': 't',
+        'rawBody': 'b',
+        'amount': 1000.0,
+        'currency': 'IDR',
+        'isIncome': 0,
+        'type': 'expense',
+        'status': status,
+        'detectedAt': at.millisecondsSinceEpoch,
+        'resolvedAt': resolved?.millisecondsSinceEpoch,
+      });
+      await put(
+        'old_pending',
+        'pending',
+        now.subtract(const Duration(days: 9)),
+      );
+      await put(
+        'fresh_pending',
+        'pending',
+        now.subtract(const Duration(days: 1)),
+      );
+      await put(
+        'old_saved',
+        'saved',
+        now.subtract(const Duration(days: 50)),
+        resolved: now.subtract(const Duration(days: 45)),
+      );
 
-    await DBService.instance.pruneDetectedTransactions();
+      await DBService.instance.pruneDetectedTransactions();
 
-    expect((await DBService.instance.getDetectedTransactionById('old_pending'))!.status,
-        'dismissed');
-    expect((await DBService.instance.getDetectedTransactionById('fresh_pending'))!.status,
-        'pending');
-    expect(await DBService.instance.getDetectedTransactionById('old_saved'), isNull);
-  });
+      expect(
+        (await DBService.instance.getDetectedTransactionById(
+          'old_pending',
+        ))!.status,
+        'dismissed',
+      );
+      expect(
+        (await DBService.instance.getDetectedTransactionById(
+          'fresh_pending',
+        ))!.status,
+        'pending',
+      );
+      expect(
+        await DBService.instance.getDetectedTransactionById('old_saved'),
+        isNull,
+      );
+    },
+  );
 }

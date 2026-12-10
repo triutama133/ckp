@@ -103,7 +103,8 @@ class SmartSuggestionsService {
 
       // Normalize note/category so "Kopi Kenangan" and "kopi kenangan" group together.
       final keyTopic = topic.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-      final bucketKey = '${isInc ? 'income' : 'expense'}|${cat.toLowerCase()}|$keyTopic';
+      final bucketKey =
+          '${isInc ? 'income' : 'expense'}|${cat.toLowerCase()}|$keyTopic';
       buckets.putIfAbsent(bucketKey, () => []).add(tx);
     }
 

@@ -1338,7 +1338,8 @@ class DBService {
       stored.add(name);
       final kws = (entry['keywords'] as List).cast<String>().join(',');
       await db.insert('categories', {
-        'id': 'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}',
+        'id':
+            'builtin_${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}',
         'name': name,
         'type': entry['type'] as String,
         'keywords': kws,
@@ -1365,10 +1366,9 @@ class DBService {
         for (final t in const ['transactions', 'budgets', 'recurring_rules']) {
           try {
             final n = Sqflite.firstIntValue(
-              await db.rawQuery(
-                'SELECT COUNT(*) FROM $t WHERE category = ?',
-                [name],
-              ),
+              await db.rawQuery('SELECT COUNT(*) FROM $t WHERE category = ?', [
+                name,
+              ]),
             );
             if ((n ?? 0) > 0) used = true;
           } catch (_) {
@@ -1376,7 +1376,11 @@ class DBService {
           }
         }
         if (!used) {
-          await db.delete('categories', where: 'id = ?', whereArgs: [row['id']]);
+          await db.delete(
+            'categories',
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
         }
       }
     } catch (_) {}
@@ -4588,9 +4592,12 @@ class DBService {
   Future<void> pruneDetectedTransactions() async {
     final db = await database;
     final now = DateTime.now();
-    final weekAgo = now.subtract(const Duration(days: 7)).millisecondsSinceEpoch;
-    final monthAgo =
-        now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+    final weekAgo = now
+        .subtract(const Duration(days: 7))
+        .millisecondsSinceEpoch;
+    final monthAgo = now
+        .subtract(const Duration(days: 30))
+        .millisecondsSinceEpoch;
     await db.update(
       'detected_transactions',
       {
@@ -4604,7 +4611,8 @@ class DBService {
     );
     await db.delete(
       'detected_transactions',
-      where: "status != 'pending' AND resolvedAt IS NOT NULL AND resolvedAt < ?",
+      where:
+          "status != 'pending' AND resolvedAt IS NOT NULL AND resolvedAt < ?",
       whereArgs: [monthAgo],
     );
   }

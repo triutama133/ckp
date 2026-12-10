@@ -2407,7 +2407,10 @@ class _RecentTxRow extends StatelessWidget {
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
         : (tx.category != null
-              ? categoryLabel(tx.category, type: tx.isIncome ? 'income' : tx.type)
+              ? categoryLabel(
+                  tx.category,
+                  type: tx.isIncome ? 'income' : tx.type,
+                )
               : tr('Transaksi', 'Transaction'));
     final subtitle = [
       if (tx.category != null &&

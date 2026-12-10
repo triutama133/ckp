@@ -428,10 +428,7 @@ class ChatQaService {
       0,
       (s, e) => s + e.remainingAmount,
     );
-    final totalPay = payables.fold<double>(
-      0,
-      (s, e) => s + e.remainingAmount,
-    );
+    final totalPay = payables.fold<double>(0, (s, e) => s + e.remainingAmount);
 
     final buf = StringBuffer();
     if (receivables.isNotEmpty) {

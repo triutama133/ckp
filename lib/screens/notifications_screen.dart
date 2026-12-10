@@ -566,8 +566,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       value: _txReaderSms,
                       onChanged: (v) async {
                         setState(() => _txReaderSms = v);
-                        await DetectedTransactionService.instance
-                            .setSmsEnabled(v);
+                        await DetectedTransactionService.instance.setSmsEnabled(
+                          v,
+                        );
                       },
                     ),
                   ValueListenableBuilder<List<DetectedTransaction>>(

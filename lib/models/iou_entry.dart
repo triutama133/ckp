@@ -77,11 +77,7 @@ class IouEntry {
     );
   }
 
-  IouEntry copyWith({
-    double? paidAmount,
-    String? status,
-    DateTime? settledAt,
-  }) {
+  IouEntry copyWith({double? paidAmount, String? status, DateTime? settledAt}) {
     return IouEntry(
       id: id,
       direction: direction,

@@ -592,9 +592,9 @@ class ChatCommandService {
 
     final accLabel = resolvedAccountId != null
         ? accounts
-            .where((a) => a.id == resolvedAccountId)
-            .map((a) => a.name)
-            .firstOrNull
+              .where((a) => a.id == resolvedAccountId)
+              .map((a) => a.name)
+              .firstOrNull
         : null;
     final accSuffix = accLabel != null ? ' ($accLabel)' : '';
     return ChatCommandResult(
