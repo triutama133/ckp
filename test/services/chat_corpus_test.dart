@@ -320,6 +320,16 @@ void main() {
       expect((await txs('bayar kos 1,5jt')).length, 1);
     });
 
+    test('a discount lowers the amount that is saved', () async {
+      final a = await txs('beli baju 250rb diskon 20%');
+      expect(a.single.amount, 200000);
+      expect(a.single.description!.toLowerCase().contains('diskon'), false);
+      expect((await txs('sepatu 500rb diskon 50rb')).single.amount, 450000);
+      expect((await txs('shoes 100 discount 10%')).single.amount, 90);
+      // A discount bigger than the price is ignored.
+      expect((await txs('kopi 20rb diskon 50rb')).single.amount, 20000);
+    });
+
     test('"<name> bayar utang" means they repaid me', () async {
       final r = await parse('budi bayar utang 50rb');
       expect(r['intent'], 'iou_settle');

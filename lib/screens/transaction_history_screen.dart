@@ -1300,6 +1300,7 @@ class _HistoryRow extends StatelessWidget {
               const SizedBox(width: 8),
               MoneyText(
                 tx.isIncome ? tx.amount : -tx.amount,
+                currencyCode: tx.currency,
                 signed: true,
                 color: tx.isIncome ? f.income : cs.onSurface,
                 style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w700),

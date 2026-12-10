@@ -352,6 +352,7 @@ class _ListView extends StatelessWidget {
                   const SizedBox(width: 8),
                   MoneyText(
                     t.isIncome ? t.amount : -t.amount,
+                    currencyCode: t.currency,
                     signed: t.isIncome,
                     color: t.isIncome ? context.finance.income : null,
                     style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -559,6 +560,7 @@ class _DeleteView extends StatelessWidget {
                 ),
                 MoneyText(
                   t.amount,
+                  currencyCode: t.currency,
                   style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ],
@@ -767,6 +769,7 @@ class _SavedView extends StatelessWidget {
         const SizedBox(height: 6),
         MoneyText(
           isExpense ? -tx.amount : tx.amount,
+          currencyCode: tx.currency,
           signed: tx.isIncome,
           color: color,
           style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
@@ -817,11 +820,15 @@ class _AccountChip extends StatefulWidget {
 }
 
 class _AccountChipState extends State<_AccountChip> {
+  /// Names seen so far, so a card scrolled back into view shows its account
+  /// at once instead of popping it in a moment later.
+  static final Map<String, String> _known = {};
   String? _name;
 
   @override
   void initState() {
     super.initState();
+    _name = _known[widget.accountId];
     _load();
   }
 
@@ -839,6 +846,7 @@ class _AccountChipState extends State<_AccountChip> {
     }
     try {
       final account = await DBService.instance.getAccount(id);
+      if (account != null) _known[id] = account.name;
       if (mounted) setState(() => _name = account?.name);
     } catch (_) {
       // No database (for example in a widget test): show nothing extra.

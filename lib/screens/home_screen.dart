@@ -366,6 +366,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _goToTab(int i) => setState(() {
     if (i == 0 && _selected != 0) _dashboardRefreshKey++;
     if (i == 4 && _selected != 4) _historyRefreshKey++;
+    // Coming back to Menu later starts from the full list, not an old search.
+    if (_selected == 3 && i != 3) {
+      _menuSearch.clear();
+      _menuGroup = null;
+    }
     _selected = i;
     _visited.add(i);
   });
@@ -1000,10 +1005,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pages = [
       DashboardScreen(
         refreshTick: _dashboardRefreshKey,
-        onNavigateTab: (i) => setState(() {
-          _selected = i;
-          _visited.add(i);
-        }),
+        onNavigateTab: _goToTab,
         onOpenMenuItem: _openMenuItem,
       ),
       _visited.contains(1) ? ChatScreen() : const SizedBox.shrink(),

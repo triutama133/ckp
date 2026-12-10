@@ -923,8 +923,10 @@ class ManualTransactionScreen extends HookWidget {
               value: null,
               child: Text(tr('Tidak dipilih', 'Not selected')),
             ),
+          // "Unassigned" is a view of entries with no account, not a real
+          // account, so it is never a place to move money from or to.
           ...availableAccounts
-              .where((a) => a.id != exclude)
+              .where((a) => a.id != exclude && a.type != 'virtual')
               .map(
                 (a) => DropdownMenuItem(
                   value: a.id,

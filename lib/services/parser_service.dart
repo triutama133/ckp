@@ -301,7 +301,14 @@ class ParserService {
     return s.isEmpty ? text.trim() : s;
   }
 
-  DateTime? _parseDate(String text) => parseDate(text);
+  /// A day named in the text ("kemarin", "3 hari lalu") keeps the current time
+  /// of day, so the entry does not land at 00:00 in History.
+  DateTime? _parseDate(String text) {
+    final d = parseDate(text);
+    if (d == null || d.hour != 0 || d.minute != 0 || d.second != 0) return d;
+    final now = DateTime.now();
+    return DateTime(d.year, d.month, d.day, now.hour, now.minute);
+  }
 
   Future<ParsedTransaction?> parseText(String text, {String? groupId}) async {
     // Enhanced rule-based parsing with merchant detection and Indonesian number format
@@ -519,7 +526,14 @@ class ParserService {
       String? goalId;
 
       // Use enhanced amount parser
-      final amount = _parseAmount(text);
+      // "baju 250rb diskon 20%" is paid at the discounted price; the note
+      // keeps only the item.
+      final discount = splitDiscount(text);
+      final amount = discount.paid ?? _parseAmount(text);
+      final noteText = discount.paid != null
+          ? discount.textWithoutDiscount
+          : text;
+      final noteAmount = discount.paid != null ? discount.listPrice : amount;
       if (amount != null && amount > 0) {
         // Check merchant/brand detection first (asset-backed merchant map if present)
         await _loadMerchantMap();
@@ -1286,8 +1300,8 @@ class ParserService {
               currency: detectedCurrency,
               category: category,
               description: noteFrom(
-                text,
-                amount: amount,
+                noteText,
+                amount: noteAmount,
                 accountName: accountName,
               ),
               isIncome: isIncome,
@@ -1306,7 +1320,11 @@ class ParserService {
           amount: amount,
           currency: detectedCurrency,
           category: category,
-          description: noteFrom(text, amount: amount, accountName: accountName),
+          description: noteFrom(
+            noteText,
+            amount: noteAmount,
+            accountName: accountName,
+          ),
           isIncome: isIncome,
           type: finalType,
           scope: finalScope,

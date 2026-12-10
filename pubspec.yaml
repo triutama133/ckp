@@ -55,7 +55,7 @@ dependencies:
   
   # Image & OCR
   image_picker: ^1.0.7
-  google_mlkit_text_recognition: ^0.15.0
+  google_mlkit_text_recognition: ^1.0.3
   
   # Voice Input
   speech_to_text: ^7.3.0

@@ -86,7 +86,7 @@ class HomeWidgetService {
             '${formatCurrency(snapshot.dailySafeToSpend)} / day',
           );
     final subtitle = empty
-        ? tr('Ketuk Chat untuk mulai mencatat', 'Tap Chat to start tracking')
+        ? tr('Ketik di bawah untuk mulai', 'Type below to get started')
         : tr(
             'Gajian tgl ${snapshot.window.paydayDay} · Kas ${formatCurrency(snapshot.liquidCash)}',
             'Payday day ${snapshot.window.paydayDay} · Cash ${formatCurrency(snapshot.liquidCash)}',
@@ -133,8 +133,28 @@ class HomeWidgetService {
         : ((t.category ?? '').isNotEmpty
               ? CategoryCatalog.displayName(t.category!)
               : tr('Catat', 'Add'));
-    if (topic.length > 9) topic = '${topic.substring(0, 8)}…';
-    final amt = SmartSuggestionsService.compactAmountLabel(t.amount);
+    topic = _shortTopic(topic);
+    final amt = SmartSuggestionsService.displayAmountLabel(
+      t.amount,
+      t.currency,
+    );
     return '${t.isIncome ? '+' : ''}$topic $amt';
+  }
+
+  /// Keeps whole words that fit in about nine characters ("Makan & Minum" →
+  /// "Makan"); a single long word is cut with an ellipsis.
+  static String _shortTopic(String topic) {
+    const max = 9;
+    if (topic.length <= max) return topic;
+    final words = topic.split(RegExp(r'\s+'));
+    var out = '';
+    for (final w in words) {
+      final next = out.isEmpty ? w : '$out $w';
+      if (next.length > max) break;
+      out = next;
+    }
+    out = out.replaceAll(RegExp(r'\s*[&+/,-]\s*$'), '');
+    if (out.isEmpty) return '${topic.substring(0, max - 1)}…';
+    return out;
   }
 }

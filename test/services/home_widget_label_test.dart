@@ -32,10 +32,17 @@ void main() {
       startsWith('Kopi '),
     );
     // A long topic is cut so three buttons fit side by side.
-    final long = HomeWidgetService.habitLabel(
-      _t(description: 'Makan siang kantor'),
+    expect(
+      HomeWidgetService.habitLabel(_t(description: 'Makan siang kantor')),
+      startsWith('Makan '),
     );
-    expect(long, startsWith('Makan si'));
+    expect(
+      HomeWidgetService.habitLabel(_t(category: 'Food & Drinks')),
+      startsWith('Makan '),
+    );
+    final long = HomeWidgetService.habitLabel(
+      _t(description: 'Pembayaranlistrik'),
+    );
     expect(long, contains('…'));
     // With no description the category names the button, in the app language.
     expect(

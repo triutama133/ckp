@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
@@ -15,6 +16,7 @@ class HabitQuickTemplate {
   final String? category;
   final String? description;
   final String? accountId;
+  final String? currency;
   final String chatPhrase;
   final int count;
   final bool isTimeMatch;
@@ -28,6 +30,7 @@ class HabitQuickTemplate {
     this.category,
     this.description,
     this.accountId,
+    this.currency,
     required this.chatPhrase,
     required this.count,
     required this.isTimeMatch,
@@ -46,6 +49,17 @@ class SmartSuggestionsService {
     if (hour >= 11 && hour < 15) return 1; // midday/lunch
     if (hour >= 15 && hour < 22) return 2; // evening
     return 3; // late night
+  }
+
+  /// The amount on a button: "25rb" reads as money on its own, a bare "25"
+  /// does not, so it gets its currency symbol ("$25").
+  static String displayAmountLabel(double amount, String? currencyCode) {
+    final compact = compactAmountLabel(amount);
+    if (compact.endsWith('rb') || compact.endsWith('jt')) return compact;
+    final symbol = CurrencySpec.byCode(
+      currencyCode ?? CurrencyService.instance.code,
+    ).symbol;
+    return '$symbol$compact';
   }
 
   static String compactAmountLabel(double amount) {
@@ -142,7 +156,8 @@ class SmartSuggestionsService {
       final labelTopic = desc.isNotEmpty
           ? desc
           : (cat.isNotEmpty ? CategoryCatalog.displayName(cat) : topic);
-      final label = '$labelTopic · $amtStr';
+      final label =
+          '$labelTopic · ${displayAmountLabel(latest.amount, latest.currency)}';
 
       final recencyHours = math.max(
         1.0,
@@ -163,6 +178,7 @@ class SmartSuggestionsService {
           category: cat.isEmpty ? null : cat,
           description: desc.isEmpty ? null : desc,
           accountId: latest.accountId,
+          currency: latest.currency,
           chatPhrase: chatPhrase,
           count: items.length,
           isTimeMatch: bucketMatches > 0,

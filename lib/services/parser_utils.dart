@@ -81,6 +81,42 @@ String? parseCurrencyCode(String text) {
 /// `2 miliar`) and plain numbers (`Rp 12.000`). Suffixes must end a word, so
 /// `3 kopi` or `2 mangga` are not read as thousands/millions. When only plain
 /// numbers are present the largest one wins (`beli 2 roti 15000` → 15000).
+/// A discount named in an entry ("baju 250rb diskon 20%", "sepatu 500rb
+/// diskon 50rb"): the text without the discount clause, the list price found
+/// in it and the price actually paid. [paid] is null when there is no usable
+/// discount, so callers keep their normal amount.
+class DiscountSplit {
+  const DiscountSplit(this.textWithoutDiscount, this.listPrice, this.paid);
+  final String textWithoutDiscount;
+  final double? listPrice;
+  final double? paid;
+}
+
+DiscountSplit splitDiscount(String text) {
+  final m = RegExp(
+    r'\b(?:diskon|discount|potongan|disc|promo|off)\s*(?:sebesar\s*|of\s*)?'
+    r'(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(%|persen|percent|rb|ribu|k|jt|juta)?(?![a-z])',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (m == null) return DiscountSplit(text, null, null);
+  final without = text.replaceRange(m.start, m.end, ' ');
+  final price = parseAmount(without);
+  if (price == null || price <= 0) return DiscountSplit(text, null, null);
+  final unit = (m.group(2) ?? '').toLowerCase();
+  double? paid;
+  if (unit == '%' || unit == 'persen' || unit == 'percent') {
+    final pct = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+    if (pct != null && pct > 0 && pct < 100) paid = price * (1 - pct / 100);
+  } else {
+    final off = parseAmount(m.group(0)!.replaceFirst(
+      RegExp(r'^[a-z]+\s*(?:sebesar\s*|of\s*)?', caseSensitive: false),
+      '',
+    ));
+    if (off != null && off > 0 && off < price) paid = price - off;
+  }
+  return DiscountSplit(without, price, paid);
+}
+
 double? parseAmount(String text) {
   final lower = text.toLowerCase();
   final anySuffix = '(?:$_billionSuffix|$_thousandSuffix|$_millionSuffix)';

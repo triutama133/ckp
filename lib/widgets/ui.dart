@@ -101,20 +101,24 @@ class MoneyText extends StatelessWidget {
   final Color? color;
   final bool signed;
 
+  /// Currency the amount was recorded in. Leave null for the app currency.
+  final String? currencyCode;
+
   const MoneyText(
     this.amount, {
     super.key,
     this.style,
     this.color,
     this.signed = false,
+    this.currencyCode,
   });
 
   @override
   Widget build(BuildContext context) {
     final base = style ?? Theme.of(context).textTheme.bodyLarge;
     final text = signed && amount > 0
-        ? '+${formatRupiah(amount)}'
-        : formatRupiah(amount);
+        ? '+${formatCurrency(amount, currencyCode: currencyCode)}'
+        : formatCurrency(amount, currencyCode: currencyCode);
     return Text(
       text,
       maxLines: 1,
