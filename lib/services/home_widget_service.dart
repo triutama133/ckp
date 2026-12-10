@@ -47,9 +47,20 @@ class HomeWidgetService {
     unawaited(refreshFromLedger().catchError((_) {}));
   }
 
-  void _openRoute(String route) {
-    if (route == '/chat' || route == '/manual-transaction') {
-      AppRouter.router.push(route);
+  static const _notInAppYet = {'/', '/login', '/register', '/forgot-password'};
+
+  Future<void> _openRoute(String route) async {
+    if (route != '/chat' && route != '/manual-transaction') return;
+    // On a cold start the router is still on the splash / sign-in gate;
+    // pushing now would be redirected to Login and the tap would be lost.
+    // Wait until the app has reached the signed-in or guest area.
+    for (var i = 0; i < 60; i++) {
+      final path = AppRouter.router.routeInformationProvider.value.uri.path;
+      if (!_notInAppYet.contains(path)) {
+        AppRouter.router.push(route);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
   }
 
