@@ -54,6 +54,19 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
+        <!-- Popup opened from the home-screen widget: a see-through Flutter
+             screen (entry point quickAddMain) where the user types a line and
+             the parser saves it, without opening the whole app. -->
+        <activity
+            android:name=".QuickAddActivity"
+            android:exported="false"
+            android:theme="@style/QuickAddTheme"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="standard"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
         <!-- Default FCM notification channel & monochrome status bar icon -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

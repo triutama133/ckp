@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_emerald"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,8 +14,8 @@
         android:orientation="horizontal">
 
         <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
             android:contentDescription="CoinVlo"
             android:src="@drawable/ic_stat_coinvlo"
             android:tint="#F6BD32" />
@@ -30,23 +30,25 @@
             android:maxLines="1"
             android:text="Aman jajan hari ini"
             android:textColor="#D6EFE2"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/widget_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="CoinVlo"
-            android:textColor="#F6BD32"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="150dp"
+            android:text=""
+            android:textColor="#CCE6D8"
+            android:textSize="10sp" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/widget_amount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Rp 0 / hr"
@@ -54,46 +56,106 @@
         android:textSize="22sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/widget_subtitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="Ketuk Chat untuk catat transaksi"
-        android:textColor="#CCE6D8"
-        android:textSize="11sp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/widget_btn_chat"
+            android:id="@+id/widget_input"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_btn_gold"
+            android:background="@drawable/widget_input_pill"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="✏️  Ketik: kopi 20rb"
+            android:textColor="#E6F4EC"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_btn_chat"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_btn_outline"
+            android:contentDescription="Chat"
             android:gravity="center"
-            android:text="💬 Chat"
-            android:textColor="#0B673E"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:text="💬"
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/widget_btn_manual"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/widget_btn_outline"
+            android:contentDescription="Form"
             android:gravity="center"
-            android:text="➕ Catat"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:text="➕"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/widget_habits_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_habit_1"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="#0B673E"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_habit_2"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="#0B673E"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_habit_3"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="#0B673E"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

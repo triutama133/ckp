@@ -102,16 +102,7 @@ class MainActivity : FlutterActivity() {
 		wChannel.setMethodCallHandler { call, result ->
 			when (call.method) {
 				"updateWidget" -> {
-					val prefs = getSharedPreferences(CoinVloWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
-					prefs.edit().apply {
-						putString(CoinVloWidgetProvider.KEY_TITLE, call.argument<String>("titleLabel"))
-						putString(CoinVloWidgetProvider.KEY_AMOUNT, call.argument<String>("dailySafeText"))
-						putString(CoinVloWidgetProvider.KEY_SUBTITLE, call.argument<String>("subtitleText"))
-						putString(CoinVloWidgetProvider.KEY_CHAT_BTN, call.argument<String>("chatBtnLabel"))
-						putString(CoinVloWidgetProvider.KEY_MANUAL_BTN, call.argument<String>("manualBtnLabel"))
-						apply()
-					}
-					CoinVloWidgetProvider.refreshAllWidgets(this)
+					CoinVloWidgetProvider.storeAndRefresh(this, call)
 					result.success(true)
 				}
 				"getInitialRoute" -> {

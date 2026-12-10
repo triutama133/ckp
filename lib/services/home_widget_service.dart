@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,8 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/routing/app_router.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
+import 'package:catatan_keuangan_pintar/services/smart_suggestions_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 /// Synchronizes CoinVlo's live Safe-to-Spend & liquid cash snapshot to the
@@ -88,14 +92,49 @@ class HomeWidgetService {
             'Payday day ${snapshot.window.paydayDay} · Cash ${formatCurrency(snapshot.liquidCash)}',
           );
 
+    final habits = await _habitButtons();
+
     try {
       await _channel.invokeMethod('updateWidget', {
         'titleLabel': tr('Aman jajan hari ini', 'Safe to spend today'),
         'dailySafeText': dailyStr,
         'subtitleText': subtitle,
-        'chatBtnLabel': tr('💬 Chat', '💬 Chat'),
-        'manualBtnLabel': tr('➕ Catat', '➕ Add'),
+        'inputHint': tr('Ketik: kopi 20rb', 'Type: coffee 15'),
+        'habitsJson': jsonEncode(habits),
       });
     } catch (_) {}
+  }
+
+  /// Up to three things the user logs often, as `{label, text}`: the widget
+  /// shows `label` on a button and sends `text` through the Chat parser when
+  /// it is tapped.
+  Future<List<Map<String, String>>> _habitButtons() async {
+    try {
+      final templates = await SmartSuggestionsService.instance
+          .loadHabitTemplates(
+            groupId: ActiveSpace.instance.groupId.value,
+            limit: 3,
+          );
+      return [
+        for (final t in templates)
+          {'label': habitLabel(t), 'text': t.chatPhrase},
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Short enough for a third of the widget: "Kopi 20rb".
+  @visibleForTesting
+  static String habitLabel(HabitQuickTemplate t) {
+    final desc = (t.description ?? '').trim();
+    var topic = desc.isNotEmpty
+        ? desc
+        : ((t.category ?? '').isNotEmpty
+              ? CategoryCatalog.displayName(t.category!)
+              : tr('Catat', 'Add'));
+    if (topic.length > 9) topic = '${topic.substring(0, 8)}…';
+    final amt = SmartSuggestionsService.compactAmountLabel(t.amount);
+    return '${t.isIncome ? '+' : ''}$topic $amt';
   }
 }

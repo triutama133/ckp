@@ -42,10 +42,14 @@ class QuickReplyResult {
   final bool saved;
   final int savedCount;
 
+  /// Ids of the transactions this reply created, so the caller can offer Undo.
+  final List<String> savedIds;
+
   const QuickReplyResult({
     required this.replyText,
     this.saved = false,
     this.savedCount = 0,
+    this.savedIds = const [],
   });
 }
 
@@ -375,6 +379,7 @@ class QuickReplyNotificationService {
             intentName == 'gold' ||
             intentName == 'recurring',
         savedCount: cmdRes.transactions.length,
+        savedIds: [for (final t in cmdRes.transactions) t.id],
       );
     }
 
@@ -572,6 +577,7 @@ class QuickReplyNotificationService {
           replyText: reply,
           saved: true,
           savedCount: savedTxs.length,
+          savedIds: [for (final t in savedTxs) t.id],
         );
       }
     }

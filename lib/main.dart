@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
+import 'package:catatan_keuangan_pintar/screens/quick_add_screen.dart';
 import 'package:catatan_keuangan_pintar/core/routing/app_router.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/supabase_init.dart';
@@ -51,6 +52,11 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   AppLogger.info('📩 BG message: ${message.messageId}');
 }
+
+/// Entry point of the see-through popup the home-screen widget opens
+/// (`QuickAddActivity`). It never starts the full app.
+@pragma('vm:entry-point')
+Future<void> quickAddMain() => runQuickAdd();
 
 Future<void> main() async {
   // Logs include user IDs, emails and sync payloads; keep them out of
