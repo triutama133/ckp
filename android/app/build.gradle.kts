@@ -79,6 +79,14 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
+
+    packaging {
+        jniLibs {
+            // AndroidX DataStore's multi-process counter is not 16 KB aligned and
+            // is never used (shared_preferences uses single-process DataStore).
+            excludes += "**/libdatastore_shared_counter.so"
+        }
+    }
 }
 
 flutter {
