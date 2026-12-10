@@ -3052,9 +3052,7 @@ class ChatScreen extends HookWidget {
                                                         Icons.delete,
                                                         color: Colors.red,
                                                       ),
-                                                      title: const Text(
-                                                        'Hapus Pesan',
-                                                      ),
+                                                      title: Text(tr('Hapus Pesan', 'Delete message')),
                                                       onTap: () => Navigator.of(
                                                         ctx,
                                                       ).pop('delete'),
@@ -3081,15 +3079,13 @@ class ChatScreen extends HookWidget {
                                             context: context,
                                             builder: (ctx) => AlertDialog(
                                               title: const Text('Hapus Pesan'),
-                                              content: const Text(
-                                                'Yakin ingin menghapus pesan ini dan transaksi terkait?',
-                                              ),
+                                              content: Text(tr('Yakin ingin menghapus pesan ini dan transaksi terkait?', 'Delete this message and its linked entries?')),
                                               actions: [
                                                 TextButton(
                                                   onPressed: () => Navigator.of(
                                                     ctx,
                                                   ).pop(false),
-                                                  child: const Text('Batal'),
+                                                  child: Text(tr('Batal', 'Cancel')),
                                                 ),
                                                 ElevatedButton(
                                                   style:
@@ -3102,7 +3098,7 @@ class ChatScreen extends HookWidget {
                                                   onPressed: () => Navigator.of(
                                                     ctx,
                                                   ).pop(true),
-                                                  child: const Text('Hapus'),
+                                                  child: Text(tr('Hapus', 'Delete')),
                                                 ),
                                               ],
                                             ),
@@ -3136,10 +3132,7 @@ class ChatScreen extends HookWidget {
                                               ScaffoldMessenger.of(
                                                 context,
                                               ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    'Pesan berhasil dihapus',
-                                                  ),
+                                                SnackBar(content: Text(tr('Pesan berhasil dihapus', 'Message deleted')),
                                                 ),
                                               );
                                             }
@@ -3181,10 +3174,9 @@ class ChatScreen extends HookWidget {
                                               Text(
                                                 msg.isSystem
                                                     ? (fromOther
-                                                          ? 'Sistem · ${msg.senderName ?? 'Anggota'}'
-                                                          : 'Sistem')
-                                                    : (msg.senderName ??
-                                                          'Anggota'),
+                                                          ? '${tr('Sistem', 'System')} · ${msg.senderName ?? tr('Anggota', 'Member')}'
+                                                          : tr('Sistem', 'System'))
+                                                    : (msg.senderName ?? tr('Anggota', 'Member')),
                                                 style: TextStyle(
                                                   fontSize: 13,
                                                   fontWeight: FontWeight.w600,

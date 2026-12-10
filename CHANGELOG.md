@@ -4,6 +4,7 @@
 
 ### ✏️ Move an entry between accounts (1.0.28)
 - In **History**, editing an entry now has an **Akun / Dompet** picker, so an entry saved to the wrong account (or none) can be moved; balances are recalculated.
+- Chat cards (saved entry, summary, lists, delete confirmation) and labels such as "Sistem"/"Anggota" now follow the app language instead of always showing Indonesian.
 - Chat understands "summary this month", "recap" and "rekap" (it used to ask "How much was it?").
 
 ### 🏦 History per account (1.0.27)

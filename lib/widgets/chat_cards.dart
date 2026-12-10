@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart'
     show ParsedTransaction;
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -106,7 +107,7 @@ String transactionTitle(TransactionModel t) {
   final cat = t.category?.trim() ?? '';
   if (cat.isNotEmpty) return cat;
   final desc = t.description?.trim() ?? '';
-  return desc.isNotEmpty ? desc : 'Transaksi';
+  return desc.isNotEmpty ? desc : tr('Transaksi', 'Transaction');
 }
 
 class ChatCardView extends StatelessWidget {
@@ -217,20 +218,21 @@ class _SummaryView extends StatelessWidget {
         _header(
           context,
           Icons.insights_outlined,
-          'Ringkasan ${d.periodLabel.isNotEmpty ? d.periodLabel : 'periode'}',
-          trailing: '${d.count} transaksi',
+          '${tr('Ringkasan', 'Summary')} ${d.periodLabel.isNotEmpty ? d.periodLabel : tr('periode', 'period')}',
+          trailing: tr('${d.count} transaksi', '${d.count} transactions'),
         ),
         const SizedBox(height: 8),
-        row('Pemasukan', d.income, f.income),
-        row('Pengeluaran', d.expense, f.expense),
-        if (d.saving > 0) row('Tabungan', d.saving, f.saving),
-        if (d.investment > 0) row('Investasi', d.investment, f.investment),
+        row(tr('Pemasukan', 'Income'), d.income, f.income),
+        row(tr('Pengeluaran', 'Expenses'), d.expense, f.expense),
+        if (d.saving > 0) row(tr('Tabungan', 'Savings'), d.saving, f.saving),
+        if (d.investment > 0)
+          row(tr('Investasi', 'Investments'), d.investment, f.investment),
         Divider(height: 20, color: cs.outlineVariant),
         Row(
           children: [
             Expanded(
               child: Text(
-                'Saldo bersih',
+                tr('Saldo bersih', 'Net balance'),
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
@@ -274,7 +276,7 @@ class _ListView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'Tidak ada transaksi.',
+              tr('Tidak ada transaksi.', 'No transactions.'),
               style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
@@ -305,7 +307,7 @@ class _ListView extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          DateFormat('d MMM', 'id').format(t.date),
+                          formatLocalizedDate(t.date, 'd MMM'),
                           style: tt.bodySmall?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),
@@ -334,14 +336,22 @@ class _ListView extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 minimumSize: const Size(0, 36),
               ),
-              child: Text('+${d.hiddenCount} lainnya · Buka Riwayat'),
+              child: Text(
+                tr(
+                  '+${d.hiddenCount} lainnya · Buka Riwayat',
+                  '+${d.hiddenCount} more · Open History',
+                ),
+              ),
             ),
           ),
         if (shown.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'Ketuk baris untuk mengubah atau menghapus',
+              tr(
+                'Ketuk baris untuk mengubah atau menghapus',
+                'Tap a row to edit or delete',
+              ),
               style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
@@ -374,7 +384,10 @@ class _BatchView extends StatelessWidget {
         _header(
           context,
           Icons.playlist_add_check_rounded,
-          'Simpan ${d.items.length} transaksi?',
+          tr(
+            'Simpan ${d.items.length} transaksi?',
+            'Save ${d.items.length} transactions?',
+          ),
         ),
         const SizedBox(height: 6),
         for (var i = 0; i < d.items.length; i++)
@@ -395,7 +408,8 @@ class _BatchView extends StatelessWidget {
                       Text(
                         (d.items[i].category?.trim().isNotEmpty ?? false)
                             ? d.items[i].category!
-                            : (d.items[i].description ?? 'Transaksi'),
+                            : (d.items[i].description ??
+                                  tr('Transaksi', 'Transaction')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: tt.bodyMedium?.copyWith(
@@ -403,7 +417,9 @@ class _BatchView extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        d.items[i].isIncome ? 'Pemasukan' : 'Pengeluaran',
+                        d.items[i].isIncome
+                            ? tr('Pemasukan', 'Income')
+                            : tr('Pengeluaran', 'Expense'),
                         style: tt.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -418,13 +434,13 @@ class _BatchView extends StatelessWidget {
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'Ubah',
+                  tooltip: tr('Ubah', 'Edit'),
                   icon: Icon(Icons.edit_outlined, size: 18, color: cs.primary),
                   onPressed: () => d.onEdit(i),
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'Hapus dari daftar',
+                  tooltip: tr('Hapus dari daftar', 'Remove from list'),
                   icon: Icon(Icons.close, size: 18, color: cs.onSurfaceVariant),
                   onPressed: () => d.onRemove(i),
                 ),
@@ -436,7 +452,7 @@ class _BatchView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Total',
+                tr('Total', 'Total'),
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
@@ -475,7 +491,10 @@ class _DeleteView extends StatelessWidget {
         _header(
           context,
           Icons.warning_amber_rounded,
-          'Hapus ${d.txs.length} transaksi?',
+          tr(
+            'Hapus ${d.txs.length} transaksi?',
+            'Delete ${d.txs.length} transactions?',
+          ),
           color: cs.error,
         ),
         const SizedBox(height: 6),
@@ -487,7 +506,7 @@ class _DeleteView extends StatelessWidget {
                 SizedBox(
                   width: 44,
                   child: Text(
-                    DateFormat('d MMM', 'id').format(t.date),
+                    formatLocalizedDate(t.date, 'd MMM'),
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -510,7 +529,7 @@ class _DeleteView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '+$hidden transaksi lainnya',
+              tr('+$hidden transaksi lainnya', '+$hidden more transactions'),
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ),
@@ -519,7 +538,7 @@ class _DeleteView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Total',
+                tr('Total', 'Total'),
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
@@ -555,7 +574,7 @@ class _SavingsView extends StatelessWidget {
         _header(
           context,
           Icons.savings_outlined,
-          'Tabungan per kategori',
+          tr('Tabungan per kategori', 'Savings by category'),
           color: f.saving,
         ),
         const SizedBox(height: 6),
@@ -575,7 +594,10 @@ class _SavingsView extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'masuk ${formatRupiah(r.deposits)} · keluar ${formatRupiah(r.withdrawals)} · ${r.count}x',
+                        tr(
+                          'masuk ${formatRupiah(r.deposits)} · keluar ${formatRupiah(r.withdrawals)} · ${r.count}x',
+                          'in ${formatRupiah(r.deposits)} · out ${formatRupiah(r.withdrawals)} · ${r.count}x',
+                        ),
                         style: tt.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -596,7 +618,7 @@ class _SavingsView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Total saldo',
+                tr('Total saldo', 'Total balance'),
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
@@ -623,11 +645,17 @@ class _SavedView extends StatelessWidget {
   String get _typeLabel {
     switch ((tx.type ?? '').replaceAll('_out', '')) {
       case 'saving':
-        return tx.type!.endsWith('_out') ? 'Tarik tabungan' : 'Tabungan';
+        return tx.type!.endsWith('_out')
+            ? tr('Tarik tabungan', 'Savings withdrawal')
+            : tr('Tabungan', 'Savings');
       case 'investment':
-        return tx.type!.endsWith('_out') ? 'Jual investasi' : 'Investasi';
+        return tx.type!.endsWith('_out')
+            ? tr('Jual investasi', 'Investment sale')
+            : tr('Investasi', 'Investment');
       default:
-        return tx.isIncome ? 'Pemasukan' : 'Pengeluaran';
+        return tx.isIncome
+            ? tr('Pemasukan', 'Income')
+            : tr('Pengeluaran', 'Expense');
     }
   }
 
@@ -636,9 +664,9 @@ class _SavedView extends StatelessWidget {
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(tx.date.year, tx.date.month, tx.date.day);
     final diff = today.difference(day).inDays;
-    if (diff == 0) return 'Hari ini';
-    if (diff == 1) return 'Kemarin';
-    return DateFormat('d MMM yyyy', 'id').format(tx.date);
+    if (diff == 0) return tr('Hari ini', 'Today');
+    if (diff == 1) return tr('Kemarin', 'Yesterday');
+    return formatLocalizedDate(tx.date, 'd MMM yyyy');
   }
 
   @override
@@ -684,7 +712,7 @@ class _SavedView extends StatelessWidget {
             Icon(Icons.check_circle, size: 18, color: color),
             const SizedBox(width: 6),
             Text(
-              'Tercatat · $_typeLabel',
+              '${tr('Tercatat', 'Saved')} · $_typeLabel',
               style: tt.labelLarge?.copyWith(
                 color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
@@ -708,7 +736,7 @@ class _SavedView extends StatelessWidget {
               Icons.sell_outlined,
               (tx.category?.trim().isNotEmpty ?? false)
                   ? tx.category!
-                  : 'Tanpa kategori',
+                  : tr('Tanpa kategori', 'No category'),
             ),
             chip(Icons.calendar_today_outlined, _dateLabel),
             // Which account the money moved in or out of, so it is never a
