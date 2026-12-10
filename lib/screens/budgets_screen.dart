@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -159,8 +161,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         title: Text(tr('Hapus anggaran?', 'Delete budget?')),
         content: Text(
           tr(
-            'Anggaran bulanan untuk "${budget.category}" akan dihapus.',
-            'Monthly budget for "${budget.category}" will be deleted.',
+            'Anggaran bulanan untuk "${categoryLabel(budget.category, type: 'expense')}" akan dihapus.',
+            'Monthly budget for "${categoryLabel(budget.category, type: 'expense')}" will be deleted.',
           ),
         ),
         actions: [
@@ -212,7 +214,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final categoryNames = <String>{
       for (final c in _expenseCategories) c.name,
       if (existing != null) existing.category,
-    }.toList()..sort();
+    }.toList();
 
     ModalRoute<dynamic>? route;
     try {
@@ -267,9 +269,22 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final name in categoryNames.take(12))
+                              for (final name in categoryNames)
                                 ChoiceChip(
-                                  label: Text(name),
+                                  avatar: Icon(
+                                    CategoryCatalog.iconFor(
+                                      name,
+                                      type: 'expense',
+                                    ),
+                                    size: 16,
+                                    color: CategoryCatalog.colorFor(
+                                      name,
+                                      type: 'expense',
+                                    ),
+                                  ),
+                                  label: Text(
+                                    categoryLabel(name, type: 'expense'),
+                                  ),
                                   selected: selectedCat == name,
                                   onSelected: (_) {
                                     setSheetState(() {
@@ -289,8 +304,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                           decoration: InputDecoration(
                             labelText: tr('Nama kategori', 'Category name'),
                             hintText: tr(
-                              'Contoh: Makanan & Minuman',
-                              'Example: Food & Dining',
+                              'Contoh: Makan & Minum',
+                              'Example: Food & Drinks',
                             ),
                             prefixIcon: const Icon(Icons.category_outlined),
                           ),
@@ -685,7 +700,7 @@ class _BudgetCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  item.budget.category,
+                  categoryLabel(item.budget.category, type: 'expense'),
                   style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),

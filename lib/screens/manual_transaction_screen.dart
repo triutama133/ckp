@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -1251,10 +1253,16 @@ class ManualTransactionScreen extends HookWidget {
                                     for (final c in quickCategories)
                                       ChoiceChip(
                                         avatar: Icon(
-                                          _getCategoryIcon(c.name),
+                                          _getCategoryIcon(c.name, c.type),
                                           size: 16,
+                                          color: CategoryCatalog.colorFor(
+                                            c.name,
+                                            type: c.type,
+                                          ),
                                         ),
-                                        label: Text(c.name),
+                                        label: Text(
+                                          categoryLabel(c.name, type: c.type),
+                                        ),
                                         selected:
                                             selectedCategory.value == c.id,
                                         onSelected: (_) =>
@@ -1552,7 +1560,12 @@ class ManualTransactionScreen extends HookWidget {
                                             ...filteredCategories.map(
                                               (c) => DropdownMenuItem(
                                                 value: c.id,
-                                                child: Text(c.name),
+                                                child: Text(
+                                                  categoryLabel(
+                                                    c.name,
+                                                    type: c.type,
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ],
@@ -1855,23 +1868,8 @@ class ManualTransactionScreen extends HookWidget {
     );
   }
 
-  IconData _getCategoryIcon(String categoryName) {
-    final name = categoryName.toLowerCase();
-    if (name.contains('makanan') || name.contains('makan')) {
-      return Icons.restaurant;
-    }
-    if (name.contains('transport')) return Icons.directions_car;
-    if (name.contains('belanja')) return Icons.shopping_cart;
-    if (name.contains('hiburan')) return Icons.movie;
-    if (name.contains('kesehatan')) return Icons.local_hospital;
-    if (name.contains('pendidikan')) return Icons.school;
-    if (name.contains('tagihan')) return Icons.receipt;
-    if (name.contains('gaji')) return Icons.account_balance_wallet;
-    if (name.contains('bonus')) return Icons.card_giftcard;
-    if (name.contains('investasi')) return Icons.trending_up;
-    if (name.contains('tabungan')) return Icons.savings;
-    return Icons.category;
-  }
+  IconData _getCategoryIcon(String categoryName, [String? type]) =>
+      CategoryCatalog.iconFor(categoryName, type: type);
 }
 
 InputDecoration _fieldDecoration(
@@ -2111,9 +2109,14 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
     final filteredCategories = query.isEmpty
         ? categories
         : categories
-              .where(
-                (cat) => cat.name.toLowerCase().contains(query.toLowerCase()),
-              )
+              .where((cat) {
+                final q = query.toLowerCase().trim();
+                return cat.name.toLowerCase().contains(q) ||
+                    categoryLabel(cat.name, type: cat.type)
+                        .toLowerCase()
+                        .contains(q) ||
+                    cat.keywords.toLowerCase().contains(q);
+              })
               .toList();
 
     if (filteredCategories.isEmpty) {
@@ -2146,14 +2149,9 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
         final isSelected = cat.id == selectedId;
 
         return ListTile(
-          leading: Icon(
-            _getCategoryIcon(cat.name),
-            color: isSelected
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          leading: CategoryBadge(cat.name, type: cat.type, size: 36),
           title: Text(
-            cat.name,
+            categoryLabel(cat.name, type: cat.type),
             style: TextStyle(
               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               color: isSelected ? Theme.of(context).colorScheme.primary : null,

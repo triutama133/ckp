@@ -20,6 +20,10 @@ class CategoryDef {
   final List<String> keywords;
   final List<String> aliases;
 
+  /// Which of [aliases] are English (all other aliases are Indonesian). Needed
+  /// so a name is only translated when it is in the *other* language.
+  final List<String> enAliases;
+
   const CategoryDef({
     required this.key,
     required this.type,
@@ -29,6 +33,7 @@ class CategoryDef {
     required this.color,
     required this.keywords,
     this.aliases = const [],
+    this.enAliases = const [],
   });
 
   String get label => tr(idName, stored);
@@ -69,6 +74,7 @@ class CategoryCatalog {
         'Eating Out', 'Jajan', 'Makanan', 'Makan', 'Minuman',
         'Makanan & Minuman', 'Food', 'Food & Beverage',
       ],
+      enAliases: ['Eating Out', 'Food', 'Food & Beverage'],
     ),
     CategoryDef(
       key: 'groceries',
@@ -87,6 +93,7 @@ class CategoryCatalog {
       aliases: [
         'Belanja', 'Beras', 'Buah', 'Bahan Memasak', 'Galon', 'Supermarket',
       ],
+      enAliases: ['Supermarket'],
     ),
     CategoryDef(
       key: 'transport',
@@ -101,6 +108,7 @@ class CategoryCatalog {
         'parkir', 'angkot', 'bluebird', 'tiket kereta', 'ongkos',
       ],
       aliases: ['Transport', 'Transportasi'],
+      enAliases: ['Transport'],
     ),
     CategoryDef(
       key: 'fuel',
@@ -132,6 +140,7 @@ class CategoryCatalog {
         'Listrik', 'PDAM (AIR)', 'Gas', 'Sampah', 'Tagihan', 'Utilitas',
         'Utilities',
       ],
+      enAliases: ['Utilities'],
     ),
     CategoryDef(
       key: 'phone',
@@ -159,6 +168,7 @@ class CategoryCatalog {
         'furniture', 'laundry', 'tukang', 'cat rumah', 'home repair',
       ],
       aliases: ['Kontrakan', 'Perbaikan Rumah', 'Rent', 'Rumah Tangga'],
+      enAliases: ['Rent'],
     ),
     CategoryDef(
       key: 'health',
@@ -257,6 +267,7 @@ class CategoryCatalog {
         'charity', 'donation', 'present',
       ],
       aliases: ['Zakat', 'Infaq', 'Gift', 'Hadiah'],
+      enAliases: ['Gift'],
     ),
     CategoryDef(
       key: 'debt',
@@ -314,6 +325,7 @@ class CategoryCatalog {
       color: _grey,
       keywords: ['lain-lain', 'lain lain', 'lainnya', 'other', 'misc'],
       aliases: ['Lain-lain', 'Lainnya', 'Others'],
+      enAliases: ['Others'],
     ),
 
     // ───────────── Income ─────────────
@@ -543,10 +555,23 @@ class CategoryCatalog {
     return hits.first;
   }
 
-  /// Name to show the user: translated for built-ins, untouched for custom.
+  /// Name to show the user. Built-ins are translated only when they are in the
+  /// OTHER language: "Groceries" becomes "Belanja Dapur" in Indonesian, and
+  /// "Bensin" becomes "Fuel" in English, but a name the user (or an older
+  /// version) wrote in the current language stays exactly as it is. Custom
+  /// categories are never touched.
   static String displayName(String? name, {String? type}) {
     if (name == null || name.trim().isEmpty) return '';
-    return defFor(name, type: type)?.label ?? name;
+    final d = defFor(name, type: type);
+    if (d == null) return name;
+    final low = name.trim().toLowerCase();
+    final isEn =
+        low == d.stored.toLowerCase() ||
+        d.enAliases.any((a) => a.toLowerCase() == low);
+    if (LocaleService.instance.isIndonesian) {
+      return isEn ? d.idName : name;
+    }
+    return isEn ? (low == d.stored.toLowerCase() ? name : d.stored) : d.stored;
   }
 
   /// Icon for any category name; falls back to a type icon, then a generic one.

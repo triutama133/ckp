@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
@@ -134,10 +136,13 @@ class PdfReportCardData extends ChatCardData {
   });
 }
 
+String _catType(TransactionModel t) =>
+    t.isIncome ? 'income' : (t.type ?? 'expense').replaceAll('_out', '');
+
 /// One-line title for a transaction row.
 String transactionTitle(TransactionModel t) {
   final cat = t.category?.trim() ?? '';
-  if (cat.isNotEmpty) return cat;
+  if (cat.isNotEmpty) return categoryLabel(cat, type: _catType(t));
   final desc = t.description?.trim() ?? '';
   return desc.isNotEmpty ? desc : tr('Transaksi', 'Transaction');
 }
@@ -436,7 +441,12 @@ class _BatchView extends StatelessWidget {
                     children: [
                       Text(
                         (d.items[i].category?.trim().isNotEmpty ?? false)
-                            ? d.items[i].category!
+                            ? categoryLabel(
+                                d.items[i].category!,
+                                type: d.items[i].isIncome
+                                    ? 'income'
+                                    : d.items[i].type,
+                              )
                             : (d.items[i].description ??
                                   tr('Transaksi', 'Transaction')),
                         maxLines: 1,
@@ -618,7 +628,7 @@ class _SavingsView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        r.category,
+                        categoryLabel(r.category),
                         style: tt.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -767,9 +777,11 @@ class _SavedView extends StatelessWidget {
           runSpacing: 6,
           children: [
             chip(
-              Icons.sell_outlined,
               (tx.category?.trim().isNotEmpty ?? false)
-                  ? tx.category!
+                  ? CategoryCatalog.iconFor(tx.category, type: _catType(tx))
+                  : Icons.sell_outlined,
+              (tx.category?.trim().isNotEmpty ?? false)
+                  ? categoryLabel(tx.category, type: _catType(tx))
                   : tr('Tanpa kategori', 'No category'),
             ),
             chip(Icons.calendar_today_outlined, _dateLabel),

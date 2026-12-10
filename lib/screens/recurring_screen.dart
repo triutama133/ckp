@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
@@ -53,20 +54,20 @@ class RecurringScreen extends StatefulWidget {
 
 class _RecurringScreenState extends State<RecurringScreen> {
   static const List<String> _fallbackExpenseCategories = [
-    'Tagihan',
-    'Belanja',
-    'Makanan & Minuman',
-    'Transportasi',
-    'Hiburan',
-    'Kesehatan',
-    'Lainnya',
+    'Bills',
+    'Groceries',
+    'Food & Drinks',
+    'Transport',
+    'Entertainment',
+    'Health',
+    'Other',
   ];
   static const List<String> _fallbackIncomeCategories = [
-    'Gaji',
-    'Freelance',
+    'Salary',
+    'Business & Freelance',
     'Bonus',
-    'Investasi',
-    'Lainnya',
+    'Investment Returns',
+    'Other Income',
   ];
 
   RecurringSnapshot? _snapshot;
@@ -553,7 +554,7 @@ class _RecurringRuleTile extends StatelessWidget {
                           if (rule.category != null &&
                               rule.category!.isNotEmpty)
                             _MiniBadge(
-                              label: rule.category!,
+                              label: categoryLabel(rule.category!),
                               background: cs.surfaceContainerHigh,
                               foreground: cs.onSurfaceVariant,
                             ),
@@ -925,7 +926,12 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                     labelText: tr('Kategori', 'Category'),
                   ),
                   items: cats
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(categoryLabel(c)),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setState(() => _category = v),
                 ),

@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
@@ -1204,12 +1206,20 @@ class _HistoryRow extends StatelessWidget {
     final type = (tx.type ?? '').replaceAll('_out', '');
     final color = f.forType(type, isIncome: tx.isIncome);
     final customKind = coinVloIconForTxType(tx.type, isIncome: tx.isIncome);
+    final catType = tx.isIncome ? 'income' : type;
+    final hasCat =
+        categoryName != null &&
+        categoryName != '-' &&
+        categoryName!.trim().isNotEmpty;
+    final catLabel = hasCat
+        ? categoryLabel(categoryName, type: catType)
+        : null;
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
-        : (categoryName ?? tr('Transaksi', 'Transaction'));
+        : (catLabel ?? tr('Transaksi', 'Transaction'));
     final subtitle = [
       _typeLabel,
-      if (categoryName != null && categoryName != title) categoryName!,
+      if (catLabel != null && catLabel != title) catLabel,
       DateFormat('HH:mm').format(tx.date),
     ].join(' · ');
 
@@ -1237,7 +1247,11 @@ class _HistoryRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              CoinVloBadge(customKind, color: color, size: 40),
+              if (hasCat &&
+                  CategoryCatalog.defFor(categoryName, type: catType) != null)
+                CategoryBadge(categoryName, type: catType, size: 40)
+              else
+                CoinVloBadge(customKind, color: color, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

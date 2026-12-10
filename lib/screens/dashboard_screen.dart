@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_tiles.dart';
@@ -2380,9 +2382,14 @@ class _RecentTxRow extends StatelessWidget {
     final iconKind = coinVloIconForTxType(tx.type, isIncome: tx.isIncome);
     final title = (tx.description?.trim().isNotEmpty ?? false)
         ? tx.description!.trim()
-        : (tx.category ?? tr('Transaksi', 'Transaction'));
+        : (tx.category != null
+              ? categoryLabel(tx.category, type: tx.isIncome ? 'income' : tx.type)
+              : tr('Transaksi', 'Transaction'));
     final subtitle = [
-      if (tx.category != null && tx.category != title) tx.category!,
+      if (tx.category != null &&
+          categoryLabel(tx.category, type: tx.isIncome ? 'income' : tx.type) !=
+              title)
+        categoryLabel(tx.category, type: tx.isIncome ? 'income' : tx.type),
       formatLocalizedDate(tx.date, 'd MMM'),
     ].join(' · ');
     return Padding(
@@ -2448,7 +2455,7 @@ class _DashboardBudgetRow extends StatelessWidget {
             Expanded(
               child: Text.rich(
                 TextSpan(
-                  text: item.budget.category,
+                  text: categoryLabel(item.budget.category, type: 'expense'),
                   children: [
                     if (item.status != BudgetStatus.ok)
                       TextSpan(

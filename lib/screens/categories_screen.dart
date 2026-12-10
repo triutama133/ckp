@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
@@ -1043,8 +1044,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         title: Text(tr('Hapus kategori?', 'Delete category?')),
         content: Text(
           tr(
-            'Hapus kategori "${c.name}"? Transaksi yang sudah memakainya tidak dihapus.',
-            'Delete "${c.name}"? Existing transactions using it will remain.',
+            'Hapus kategori "${categoryLabel(c.name, type: c.type)}"? Transaksi yang sudah memakainya tidak dihapus.',
+            'Delete "${categoryLabel(c.name, type: c.type)}"? Existing transactions using it will remain.',
           ),
         ),
         actions: [
@@ -1079,7 +1080,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final items = _cats.where((c) {
       if (c.type != typeKey) return false;
       if (_query.isEmpty) return true;
-      final name = c.name.toLowerCase();
+      final name = '${c.name} ${categoryLabel(c.name, type: c.type)}'
+          .toLowerCase();
       final kws = c.keywords.toLowerCase();
       return name.contains(_query) || kws.contains(_query);
     }).toList();
@@ -1159,6 +1161,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
+            CategoryBadge(c.name, type: c.type, size: 38),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1167,7 +1171,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          c.name,
+                          categoryLabel(c.name, type: c.type),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: tt.bodyLarge?.copyWith(
