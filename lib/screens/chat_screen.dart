@@ -6,6 +6,7 @@ import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
+import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
 import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
@@ -1697,8 +1698,17 @@ class ChatScreen extends HookWidget {
           : (m.isSystem
                 ? 'CoinVlo'
                 : (m.senderName ?? tr('Pesan Anda', 'Your message')));
+      // The category in the app language, and not again when the title
+      // already is the category.
+      final catLabel = tx?.category == null
+          ? null
+          : CategoryCatalog.displayName(tx!.category);
       final subtitle = tx != null
-          ? '${tx.category ?? '-'} · ${formatLocalizedDate(tx.date, 'd MMM')}'
+          ? [
+              if (catLabel != null && catLabel != transactionTitle(tx))
+                catLabel,
+              formatLocalizedDate(tx.date, 'd MMM'),
+            ].join(' · ')
           : m.text.trim().replaceAll('\n', ' ');
       replyTarget.value = {
         'message': m,
@@ -2760,76 +2770,82 @@ class ChatScreen extends HookWidget {
       appBar: AppBar(
         title: Text(tr('Chat Keuangan', 'Finance Chat')),
         actions: [
-          // Network & Sync Status Indicator
-          StreamBuilder<(bool, int)>(
-            // Poll gently and rebuild only when the state actually changes.
-            stream: syncStream,
-            initialData: (
-              AutoSyncService.instance.isOnline,
-              AutoSyncService.instance.pendingSyncCount,
-            ),
-            builder: (context, snapshot) {
-              final isOnline = snapshot.data?.$1 ?? false;
-              final pendingCount = snapshot.data?.$2 ?? 0;
+          // Network & Sync Status Indicator. Only an account syncs (and only
+          // Group records at that), so a guest sees no cloud icon or Sync
+          // button that would suggest a cloud copy exists.
+          if (AuthService.instance.isLoggedIn)
+            StreamBuilder<(bool, int)>(
+              // Poll gently and rebuild only when the state actually changes.
+              stream: syncStream,
+              initialData: (
+                AutoSyncService.instance.isOnline,
+                AutoSyncService.instance.pendingSyncCount,
+              ),
+              builder: (context, snapshot) {
+                final isOnline = snapshot.data?.$1 ?? false;
+                final pendingCount = snapshot.data?.$2 ?? 0;
 
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Network status icon
-                  Icon(
-                    isOnline ? Icons.cloud_done : Icons.cloud_off,
-                    color: isOnline
-                        ? context.finance.income
-                        : context.finance.gold,
-                    size: 20,
-                  ),
-
-                  // Pending count badge
-                  if (pendingCount > 0)
-                    Container(
-                      margin: const EdgeInsets.only(left: 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.finance.gold,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '$pendingCount',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.surface,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Network status icon
+                    Icon(
+                      isOnline ? Icons.cloud_done : Icons.cloud_off,
+                      color: isOnline
+                          ? context.finance.income
+                          : context.finance.gold,
+                      size: 20,
                     ),
 
-                  // Manual sync button
-                  IconButton(
-                    icon: const Icon(Icons.sync, size: 20),
-                    tooltip: tr('Sinkronisasi manual', 'Manual sync'),
-                    onPressed: AutoSyncService.instance.isSyncing
-                        ? null
-                        : () async {
-                            await AutoSyncService.instance.syncNow();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    tr('Sinkronisasi selesai', 'Sync complete'),
+                    // Pending count badge
+                    if (pendingCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(left: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.finance.gold,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '$pendingCount',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.surface,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+
+                    // Manual sync button
+                    IconButton(
+                      icon: const Icon(Icons.sync, size: 20),
+                      tooltip: tr('Sinkronisasi manual', 'Manual sync'),
+                      onPressed: AutoSyncService.instance.isSyncing
+                          ? null
+                          : () async {
+                              await AutoSyncService.instance.syncNow();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      tr(
+                                        'Sinkronisasi selesai',
+                                        'Sync complete',
+                                      ),
+                                    ),
+                                    duration: const Duration(seconds: 2),
                                   ),
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            }
-                          },
-                  ),
-                ],
-              );
-            },
-          ),
+                                );
+                              }
+                            },
+                    ),
+                  ],
+                );
+              },
+            ),
 
           if (selectedGroupId.value != null)
             IconButton(

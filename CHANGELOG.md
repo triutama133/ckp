@@ -16,6 +16,7 @@
 - **More forgiving Chat:** "parkir 5rb tol 20rb" becomes two entries (it used to drop the second), "budi bayar utang 50rb" settles Budi's debt to you (it used to create a new debt), "delete last transaction" / "undo" work in English, "into <account>" is understood, and "nongkrong" is Food & Drinks.
 - **Menu search ranks names first:** "emas" now finds Gold at the top instead of Categories (whose description contains "pemasukan").
 - **Groups need an account:** a guest tapping Group is asked to sign in instead of creating a group that can never sync. Backups are now named "coinvlo-backup-…".
+- **Honest about sync:** without an account Chat no longer shows a cloud icon or a Sync button that said "Sync complete" (nothing of a guest's syncs). Debt entries in History read "Talangan untuk John" instead of repeating the whole sentence, and the quote above the input shows the category in your language.
 - **Fixed:** the app icon on the launch screen is centred; the History tab no longer disappears from the bottom bar; "[name] bank" in a sentence no longer creates a junk bank account.
 - **Android 16 KB pages:** native libraries are rebuilt and aligned for 16 KB memory pages (needed for Android 15+ devices and Google Play).
 

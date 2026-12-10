@@ -562,9 +562,11 @@ class ChatCommandService {
       category: isRecv
           ? tr('Talangan / Piutang', 'Receivable / Reimburse')
           : tr('Hutang', 'Payable / Loan'),
+      // Short and readable in History; what the person typed stays in the
+      // IOU's own note.
       description: isRecv
-          ? '${tr('Talangan untuk', 'Fronted for')} $person: $raw'
-          : '${tr('Pinjam dari', 'Borrowed from')} $person: $raw',
+          ? '${tr('Talangan untuk', 'Fronted for')} $person'
+          : '${tr('Pinjam dari', 'Borrowed from')} $person',
       date: date,
       createdAt: now,
       isIncome: !isRecv,
