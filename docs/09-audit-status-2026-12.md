@@ -22,7 +22,7 @@ OPEN = needs a person or a larger project.
 ## Database and sync
 | Item | Status | Notes |
 |---|---|---|
-| 4.1 Indexes | DONE | 18 indexes, tested. |
+| 4.1 Indexes | DONE | Query, sync and transfer indexes created on fresh installs and upgrades; tested. |
 | 4.2 Sync queue | DONE | Pending uploads are saved on disk and reloaded for the same user. |
 
 ## Security
