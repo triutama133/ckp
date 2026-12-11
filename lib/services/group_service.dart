@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 /// GroupService abstracts group membership and invite operations.
 /// It supports local DB, VPS (HTTP) and Supabase providers and can be
@@ -58,10 +59,12 @@ class GroupService {
           .maybeSingle();
 
       if (groupExists == null) {
-        print('⚠️  Group $groupId not in Supabase yet, syncing...');
+        AppLogger.info('⚠️  Group $groupId not in Supabase yet, syncing...');
         try {
           await SyncService.instance.syncAll();
-          print('✅ Sync completed, group should now exist in Supabase');
+          AppLogger.info(
+            '✅ Sync completed, group should now exist in Supabase',
+          );
         } catch (syncErr) {
           throw Exception(
             tr(
@@ -206,7 +209,9 @@ class GroupService {
   Future<List<GroupMember>> getMembers(String groupId) async {
     if (useRemote && provider == 'supabase') {
       try {
-        print('  🔍 Getting members for group: $groupId from Supabase');
+        AppLogger.info(
+          '  🔍 Getting members for group: $groupId from Supabase',
+        );
         final client = Supabase.instance.client;
         final data = await client
             .from('group_members')
@@ -215,11 +220,13 @@ class GroupService {
             .order('joined_at', ascending: false); // FIX: use snake_case
 
         final rows = (data as List).cast<Map<String, dynamic>>();
-        print('  📥 Fetched ${rows.length} members from Supabase');
+        AppLogger.info('  📥 Fetched ${rows.length} members from Supabase');
 
         // If Supabase returns empty, fallback to local DB (may not be synced yet)
         if (rows.isEmpty) {
-          print('  ⚠️  No members from Supabase, falling back to local DB');
+          AppLogger.info(
+            '  ⚠️  No members from Supabase, falling back to local DB',
+          );
           final localMembers = await DBService.instance.getGroupMembers(
             groupId,
           );
@@ -241,12 +248,14 @@ class GroupService {
         }).toList();
 
         for (final m in members) {
-          print('     - ${m.email ?? m.userId}: ${m.role} (${m.status})');
+          AppLogger.info(
+            '     - ${m.email ?? m.userId}: ${m.role} (${m.status})',
+          );
         }
 
         return members;
       } catch (e) {
-        print(
+        AppLogger.info(
           '  ⚠️  Error fetching members from Supabase: $e, falling back to local DB',
         );
         // Fallback to local DB on error
@@ -255,9 +264,9 @@ class GroupService {
       }
     }
     // For VPS remote we currently fall back to local DB (or implement HTTP list if desired)
-    print('  🔍 Getting members for group: $groupId from local DB');
+    AppLogger.info('  🔍 Getting members for group: $groupId from local DB');
     final members = await DBService.instance.getGroupMembers(groupId);
-    print('  📥 Fetched ${members.length} members from local DB');
+    AppLogger.info('  📥 Fetched ${members.length} members from local DB');
     return members;
   }
 
@@ -304,7 +313,7 @@ class GroupService {
         );
       }).toList();
     } catch (e) {
-      print('  ⚠️  Failed to enrich members: $e');
+      AppLogger.info('  ⚠️  Failed to enrich members: $e');
       return members;
     }
   }
@@ -601,7 +610,7 @@ class GroupService {
           rethrow;
         }
       } catch (e) {
-        print('❌ acceptInviteRemote error: $e');
+        AppLogger.info('❌ acceptInviteRemote error: $e');
         rethrow;
       }
     }

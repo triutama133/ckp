@@ -831,6 +831,7 @@ class AccountsScreen extends HookWidget {
         }
       }
 
+      if (!context.mounted) return;
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(

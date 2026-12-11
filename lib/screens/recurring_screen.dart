@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
-import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';

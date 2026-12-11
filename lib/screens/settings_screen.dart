@@ -402,6 +402,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String? backupNote;
     var confirmed = false;
     while (mounted) {
+      if (!mounted) return;
       final choice = await showDialog<String>(
         context: context,
         barrierDismissible: false,
@@ -476,7 +477,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         confirmed = true;
         break;
       }
-      if (choice != 'backup') return;
+      if (choice != 'backup' || !mounted) return;
 
       try {
         await (widget.shareBackupFn ?? BackupService.instance.shareBackup).call(

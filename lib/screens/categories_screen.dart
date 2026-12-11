@@ -293,7 +293,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     if (completed || !mounted) return;
     _categoriesTourStarted = true;
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    if (!mounted) return;
+    if (!mounted || !showcaseCtx.mounted) return;
     ShowCaseWidget.of(showcaseCtx).startShowCase([
       _filterShowcaseKey,
       _searchShowcaseKey,

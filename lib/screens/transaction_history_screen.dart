@@ -202,26 +202,6 @@ class TransactionHistoryScreen extends HookWidget {
           .fold(0.0, (sum, tx) => sum + tx.amount);
     }
 
-    double getTotalSaving() {
-      final saved = transactions.value
-          .where((tx) => tx.type == 'saving')
-          .fold(0.0, (sum, tx) => sum + tx.amount);
-      final withdrawn = transactions.value
-          .where((tx) => tx.type == 'saving_out')
-          .fold(0.0, (sum, tx) => sum + tx.amount);
-      return saved - withdrawn;
-    }
-
-    double getTotalInvestment() {
-      final invested = transactions.value
-          .where((tx) => tx.type == 'investment')
-          .fold(0.0, (sum, tx) => sum + tx.amount);
-      final withdrawn = transactions.value
-          .where((tx) => tx.type == 'investment_out')
-          .fold(0.0, (sum, tx) => sum + tx.amount);
-      return invested - withdrawn;
-    }
-
     String getCategoryName(String? categoryId) {
       if (categoryId == null) return '-';
       final cat = categories.value.firstWhere(

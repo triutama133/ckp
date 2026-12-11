@@ -1,6 +1,7 @@
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 class VoiceService {
   VoiceService._();
@@ -52,19 +53,19 @@ class VoiceService {
                 'Microphone or speech recognition is turned off. Enable it in Settings.',
               )
             : 'Izin mikrofon dan pengenalan suara diperlukan untuk input suara.';
-        print('Microphone/Speech permission denied');
+        AppLogger.info('Microphone/Speech permission denied');
         return false;
       }
 
       // Initialize speech to text
       _isInitialized = await _speech.initialize(
         onError: (error) {
-          print('Speech recognition error: $error');
+          AppLogger.info('Speech recognition error: $error');
           _isListening = false;
           _notifyDone();
         },
         onStatus: (status) {
-          print('Speech recognition status: $status');
+          AppLogger.info('Speech recognition status: $status');
           if (status == 'notListening' || status == 'done') {
             _isListening = false;
             _notifyDone();
@@ -82,7 +83,7 @@ class VoiceService {
 
       return _isInitialized;
     } catch (e) {
-      print('Error initializing speech recognition: $e');
+      AppLogger.info('Error initializing speech recognition: $e');
       _lastInitError = tr(
         'Gagal inisialisasi speech: $e',
         'Could not start speech recognition: $e',
@@ -112,7 +113,7 @@ class VoiceService {
     }
 
     if (_isListening) {
-      print('Already listening');
+      AppLogger.info('Already listening');
       return;
     }
 
@@ -159,7 +160,7 @@ class VoiceService {
 
       _isListening = true;
     } catch (e) {
-      print('Error starting speech recognition: $e');
+      AppLogger.info('Error starting speech recognition: $e');
       _isListening = false;
       _doneCallback = null;
       rethrow;
@@ -174,7 +175,7 @@ class VoiceService {
       await _speech.stop();
       _isListening = false;
     } catch (e) {
-      print('Error stopping speech recognition: $e');
+      AppLogger.info('Error stopping speech recognition: $e');
     }
   }
 
@@ -187,7 +188,7 @@ class VoiceService {
       await _speech.cancel();
       _isListening = false;
     } catch (e) {
-      print('Error canceling speech recognition: $e');
+      AppLogger.info('Error canceling speech recognition: $e');
     }
   }
 

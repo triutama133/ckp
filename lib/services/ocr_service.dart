@@ -1,5 +1,6 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 class OCRService {
   OCRService._();
@@ -20,7 +21,7 @@ class OCRService {
 
       return await _processImage(image.path);
     } catch (e) {
-      print('Error scanning from camera: $e');
+      AppLogger.info('Error scanning from camera: $e');
       return null;
     }
   }
@@ -37,7 +38,7 @@ class OCRService {
 
       return await _processImage(image.path);
     } catch (e) {
-      print('Error scanning from gallery: $e');
+      AppLogger.info('Error scanning from gallery: $e');
       return null;
     }
   }

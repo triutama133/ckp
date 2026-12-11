@@ -13,7 +13,6 @@ analyzer:
   exclude:
     - build/**
   errors:
-    dead_code: ignore
     deprecated_member_use: ignore
     dead_null_aware_expression: ignore
     unnecessary_null_comparison: ignore
@@ -21,9 +20,6 @@ analyzer:
     unnecessary_cast: warning
     unnecessary_import: warning
     depend_on_referenced_packages: ignore
-    unused_import: ignore
-    unused_local_variable: ignore
-    unused_element: ignore
     equal_elements_in_set: ignore
 
 linter:
@@ -38,9 +34,9 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
-    avoid_print: false
+    avoid_print: true
     no_leading_underscores_for_local_identifiers: false
-    use_build_context_synchronously: false
+    use_build_context_synchronously: true
     use_super_parameters: false
     library_private_types_in_public_api: false
     curly_braces_in_flow_control_structures: false

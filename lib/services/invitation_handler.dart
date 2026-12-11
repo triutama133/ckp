@@ -1,8 +1,8 @@
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
-import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 /// Check and handle pending group invitations
 class InvitationHandler {
@@ -29,7 +29,6 @@ class InvitationHandler {
       for (final invite in pendingInvites) {
         final groupName = invite['groups']?['name'] ?? 'Unknown Group';
         final memberId = invite['id'];
-        final groupId = invite['group_id'];
 
         final accept = await showDialog<bool>(
           context: context,
@@ -91,7 +90,7 @@ class InvitationHandler {
         if (!context.mounted) break;
       }
     } catch (e) {
-      print('⚠️ Error checking invitations: $e');
+      AppLogger.info('⚠️ Error checking invitations: $e');
     }
   }
 }

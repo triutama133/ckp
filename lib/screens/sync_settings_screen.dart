@@ -66,7 +66,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
     if (completed || !mounted) return;
     _syncTourStarted = true;
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    if (!mounted) return;
+    if (!mounted || !showcaseCtx.mounted) return;
     ShowCaseWidget.of(showcaseCtx).startShowCase([
       _strategyShowcaseKey,
       _syncNowShowcaseKey,

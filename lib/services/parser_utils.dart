@@ -10,7 +10,8 @@ double _multiplierFor(String suffix) {
   if (s.isEmpty) return 1;
   if (s == 'rb' || s == 'ribu' || s == 'thousand' || s == 'k') return 1000;
   if (s == 'jt' || s == 'juta' || s == 'million' || s == 'm') return 1000000;
-  if (s == 'miliar' || s == 'milyar' || s == 'billion' || s == 'b') return 1000000000;
+  if (s == 'miliar' || s == 'milyar' || s == 'billion' || s == 'b')
+    return 1000000000;
   return 1;
 }
 

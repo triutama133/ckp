@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -9,18 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
 import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
-import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
-import 'package:catatan_keuangan_pintar/services/onboarding_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
-import 'package:catatan_keuangan_pintar/services/statement_import_service.dart';
-import 'package:catatan_keuangan_pintar/widgets/installment_sheet.dart';
 
 class _FakePaths extends Fake
     with MockPlatformInterfaceMixin

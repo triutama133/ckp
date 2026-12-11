@@ -14,6 +14,7 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 // Re-export models so existing imports still work
 export 'package:catatan_keuangan_pintar/models/models.dart';
@@ -129,7 +130,7 @@ class DBService {
               .insert(rows)
               .timeout(const Duration(seconds: 2));
         } catch (e) {
-          print(
+          AppLogger.info(
             '⚠️ Notification insert failed group=$groupId type=$type err=$e',
           );
         }
@@ -141,7 +142,9 @@ class DBService {
         );
       }
     } catch (e) {
-      print('⚠️ Notify group members failed group=$groupId type=$type err=$e');
+      AppLogger.info(
+        '⚠️ Notify group members failed group=$groupId type=$type err=$e',
+      );
       // best effort only; data operation should not fail because notification fails
     }
   }
@@ -214,83 +217,9 @@ class DBService {
     } catch (_) {}
   }
 
-  Future<void> _upsertRemoteGroupTransaction(
-    TransactionModel tx, {
-    int? deletedAtMs,
-  }) async {
-    final groupId = tx.groupId;
-    if (groupId == null || groupId.isEmpty) return;
-
-    // Deliberately off. Group transactions already reach the cloud through
-    // AutoSyncService.syncTransaction (right after saving) and the periodic
-    // SyncService upload, which also carries edits and deletions. A third,
-    // direct push here would only upload the same row twice, and its awaited
-    // call sites would make an offline delete wait for the timeout.
-    // (The row-level security this once waited for was fixed on 2026-10-31.)
-    const skipRemoteSync = true;
-    if (skipRemoteSync) {
-      debugPrint(
-        '⏭️ [DBService] Skipping remote sync for group transaction (RLS not ready)',
-      );
-      return;
-    }
-
-    try {
-      debugPrint(
-        '🔄 [DBService] Upserting transaction ${tx.id} to Supabase for group $groupId',
-      );
-
-      final payload = {
-        'id': tx.id,
-        'message_id': tx.messageId,
-        'amount': tx.amount,
-        'currency': tx.currency,
-        'category': tx.category,
-        'description': tx.description,
-        'date': tx.date.toUtc().toIso8601String(),
-        'created_at': tx.createdAt.toUtc().toIso8601String(),
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-        'is_income': tx.isIncome,
-        'type': tx.type,
-        'scope': tx.scope,
-        'group_id': groupId,
-        'account_id': _normalizeRemoteAccountId(tx.accountId),
-        'goal_id': tx.goalId,
-        'image_url': tx.imageUrl,
-        'voice_url': tx.voiceUrl,
-        'user_id': AuthService.instance.userId,
-        if (deletedAtMs != null)
-          'deleted_at': DateTime.fromMillisecondsSinceEpoch(
-            deletedAtMs,
-          ).toUtc().toIso8601String(),
-      };
-
-      debugPrint('📦 [DBService] Payload: $payload');
-
-      final response = await _supabase
-          .from('transactions')
-          .upsert(payload)
-          .select()
-          .timeout(
-            const Duration(seconds: 5),
-            onTimeout: () {
-              debugPrint(
-                '⚠️ [DBService] Supabase upsert timeout for transaction ${tx.id}',
-              );
-              throw TimeoutException('Supabase upsert timeout');
-            },
-          );
-
-      debugPrint(
-        '✅ [DBService] Transaction ${tx.id} upserted to Supabase: $response',
-      );
-    } catch (e, stackTrace) {
-      debugPrint('❌ [DBService] Failed to upsert transaction to Supabase: $e');
-      debugPrint('Stack trace: $stackTrace');
-      // Silently fail - local transaction is already saved
-    }
-  }
-
+  // Group transactions reach the cloud through AutoSyncService.syncTransaction
+  // (right after saving) and the periodic SyncService upload, which also
+  // carries edits and deletions; there is no separate direct push.
   Future<void> _upsertRemoteGroupGoldType(
     GoldType type, {
     int? deletedAtMs,
@@ -1663,12 +1592,6 @@ class DBService {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
-    // Never block local write on remote sync/notif path.
-    unawaited(
-      _upsertRemoteGroupTransaction(
-        tx,
-      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
-    );
     if (tx.groupId != null && tx.groupId!.isNotEmpty) {
       final amount = formatRupiah(tx.amount);
       unawaited(
@@ -1731,14 +1654,6 @@ class DBService {
         [value, now, id],
       );
     });
-    final tx = await getTransactionById(id);
-    if (tx != null) {
-      unawaited(
-        _upsertRemoteGroupTransaction(
-          tx,
-        ).timeout(const Duration(seconds: 3), onTimeout: () {}),
-      );
-    }
   }
 
   /// Changes only the category of a saved transaction. Unlike re-inserting the
@@ -1801,11 +1716,6 @@ class DBService {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
-    unawaited(
-      _upsertRemoteGroupTransaction(
-        saved,
-      ).timeout(const Duration(seconds: 3), onTimeout: () {}),
-    );
     await _applyTransactionEffect(saved);
   }
 
@@ -1833,12 +1743,6 @@ class DBService {
       for (final row in rows) row['id'] as String,
     ]);
 
-    for (final row in rows) {
-      await _upsertRemoteGroupTransaction(
-        TransactionModel.fromMap(row),
-        deletedAtMs: ts,
-      );
-    }
     final affectedGroupIds = <String>{
       for (final row in rows)
         if ((row['groupId'] as String?) != null &&
@@ -1855,12 +1759,6 @@ class DBService {
         data: {'count': ids.length},
       );
     }
-  }
-
-  // Helper to ensure queries exclude soft-deleted rows
-  String _notDeletedWhere(String baseWhere) {
-    if (baseWhere.trim().isEmpty) return 'deletedAt IS NULL';
-    return '($baseWhere) AND deletedAt IS NULL';
   }
 
   Future<List<TransactionModel>> getTransactionsBetween(
@@ -2199,7 +2097,6 @@ class DBService {
       final userId = (rawUserId == null || rawUserId.isEmpty)
           ? ((rowGroupId == null || rowGroupId.isEmpty) ? currentUserId : null)
           : rawUserId;
-      final isSystem = (map['isSystem'] as int?) == 1;
 
       if (userId != null && userId != currentUserId) {
         // Check cache first
@@ -2223,7 +2120,7 @@ class DBService {
               senderName = userId.substring(0, 8); // Fallback to ID prefix
             }
           } catch (e) {
-            print('⚠️ Error fetching user name for $userId: $e');
+            AppLogger.info('⚠️ Error fetching user name for $userId: $e');
             senderName = userId.substring(0, 8); // Fallback to ID prefix
           }
           userNameCache[userId] = senderName;
@@ -2298,7 +2195,6 @@ class DBService {
     bool includeGroup = true,
   }) async {
     final db = await database;
-    final userId = AuthService.instance.userId;
 
     // If specific groupId requested, use simple logic
     if (groupId != null) {
@@ -3066,19 +2962,19 @@ class DBService {
     map['updatedAt'] = now;
     map['version'] = (map['version'] as int?) ?? 1;
 
-    print('🔵 DBService.insertGroupMember:');
-    print('   ID: ${map['id']}');
-    print('   GroupID: ${map['groupId']}');
-    print('   UserID: ${map['userId']}');
-    print('   Role: ${map['role']}');
-    print('   Status: ${map['status']}');
+    AppLogger.info('🔵 DBService.insertGroupMember:');
+    AppLogger.info('   ID: ${map['id']}');
+    AppLogger.info('   GroupID: ${map['groupId']}');
+    AppLogger.info('   UserID: ${map['userId']}');
+    AppLogger.info('   Role: ${map['role']}');
+    AppLogger.info('   Status: ${map['status']}');
 
     await db.insert(
       'group_members',
       map,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-    print('   ✅ Insert successful to local SQLite');
+    AppLogger.info('   ✅ Insert successful to local SQLite');
     if (m.groupId.isNotEmpty && m.status == 'accepted') {
       final memberLabel = m.fullName ?? m.email ?? 'anggota baru';
       await _notifyGroupMembers(
@@ -3094,17 +2990,17 @@ class DBService {
 
   Future<List<GroupMember>> getGroupMembers(String groupId) async {
     final db = await database;
-    print('🔍 DBService.getGroupMembers for groupId: $groupId');
+    AppLogger.info('🔍 DBService.getGroupMembers for groupId: $groupId');
     final maps = await db.query(
       'group_members',
       where: 'groupId = ? AND deletedAt IS NULL',
       whereArgs: [groupId],
       orderBy: "joinedAt DESC",
     );
-    print('   📊 Local SQLite returned ${maps.length} members');
+    AppLogger.info('   📊 Local SQLite returned ${maps.length} members');
     if (maps.isNotEmpty) {
       for (var i = 0; i < maps.length; i++) {
-        print(
+        AppLogger.info(
           '   Member $i: userId=${maps[i]['userId']}, role=${maps[i]['role']}, status=${maps[i]['status']}',
         );
       }
@@ -3250,7 +3146,9 @@ class DBService {
             );
           }
         } catch (e) {
-          print('⚠️  Warning: Failed to update account on goal delete: $e');
+          AppLogger.info(
+            '⚠️  Warning: Failed to update account on goal delete: $e',
+          );
           // Continue with goal deletion even if account update fails
         }
       }
@@ -3839,7 +3737,6 @@ class DBService {
 
   Future<void> generateCategoriesForGroup(String groupId) async {
     try {
-      final db = await database;
       // Get all personal categories
       final personalCategories = await getCategories(
         includePersonal: true,
@@ -3860,7 +3757,7 @@ class DBService {
         await insertCategory(groupCategory);
       }
     } catch (e) {
-      print('⚠️ Error generating categories for group $groupId: $e');
+      AppLogger.info('⚠️ Error generating categories for group $groupId: $e');
     }
   }
 
@@ -3975,7 +3872,7 @@ class DBService {
       await txn.delete('gold_holdings');
       await txn.delete('gold_transactions');
     });
-    print('✅ All local data cleared');
+    AppLogger.info('✅ All local data cleared');
   }
 
   /// Clear data for a specific group only (SAFE: keeps structure, resets values)
@@ -4025,11 +3922,11 @@ class DBService {
         [now, now, groupId],
       );
 
-      print(
+      AppLogger.info(
         '🧹 [RESET][group=$groupId] accounts=$resetAccounts tx=$resetTransactions goals=$resetGoals gold_holdings=$resetGoldHoldings gold_tx=$resetGoldTransactions messages=$resetMessages',
       );
     });
-    print('✅ Group data reset (values to 0) for $groupId');
+    AppLogger.info('✅ Group data reset (values to 0) for $groupId');
   }
 
   /// Clear personal data only (SAFE: keeps structure, resets values)
@@ -4077,11 +3974,11 @@ class DBService {
         [now, now],
       );
 
-      print(
+      AppLogger.info(
         '🧹 [RESET][personal] accounts=$resetAccounts tx=$resetTransactions goals=$resetGoals gold_holdings=$resetGoldHoldings gold_tx=$resetGoldTransactions messages=$resetMessages',
       );
     });
-    print('✅ Personal data reset (values to 0)');
+    AppLogger.info('✅ Personal data reset (values to 0)');
   }
 
   /// Resets the group in the cloud through the `group_reset` Edge Function,
@@ -4104,12 +4001,16 @@ class DBService {
             body: {'group_id': groupId, 'reset_at': nowIso},
           )
           .timeout(const Duration(seconds: 20));
-      print('☁️ [RESET-CLOUD][$groupId] group_reset status=${res.status}');
+      AppLogger.info(
+        '☁️ [RESET-CLOUD][$groupId] group_reset status=${res.status}',
+      );
     } on FunctionException catch (e) {
       if (e.status == 403) throw GroupResetForbidden();
-      print('⚠️ [RESET-CLOUD][$groupId] group_reset failed: ${e.status}');
+      AppLogger.info(
+        '⚠️ [RESET-CLOUD][$groupId] group_reset failed: ${e.status}',
+      );
     } catch (e) {
-      print('⚠️ [RESET-CLOUD][$groupId] group_reset not reached: $e');
+      AppLogger.info('⚠️ [RESET-CLOUD][$groupId] group_reset not reached: $e');
     }
   }
 

@@ -3982,7 +3982,7 @@ class ChatScreen extends HookWidget {
                                 ),
                                 onTap: () => Navigator.pop(ctx, 'camera'),
                               ),
-                               ListTile(
+                              ListTile(
                                 leading: const Icon(Icons.photo_library),
                                 title: Text(
                                   tr('Ambil dari Galeri', 'Pick from Gallery'),

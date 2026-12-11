@@ -14,11 +14,9 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/goal_deposit.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
-import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
-import 'package:intl/intl.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 class GoalsScreen extends HookWidget {

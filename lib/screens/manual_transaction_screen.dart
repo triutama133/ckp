@@ -5,7 +5,6 @@ import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
@@ -2317,33 +2316,4 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
     );
   }
 
-  IconData _getCategoryIcon(String name) {
-    final lowerName = name.toLowerCase();
-    if (lowerName.contains('makan') || lowerName.contains('food')) {
-      return Icons.restaurant;
-    } else if (lowerName.contains('transport')) {
-      return Icons.directions_car;
-    } else if (lowerName.contains('belanja') || lowerName.contains('shop')) {
-      return Icons.shopping_bag;
-    } else if (lowerName.contains('hiburan') ||
-        lowerName.contains('entertainment')) {
-      return Icons.movie;
-    } else if (lowerName.contains('kesehatan') ||
-        lowerName.contains('health')) {
-      return Icons.local_hospital;
-    } else if (lowerName.contains('pendidikan') ||
-        lowerName.contains('education')) {
-      return Icons.school;
-    } else if (lowerName.contains('tagihan') || lowerName.contains('bill')) {
-      return Icons.receipt;
-    } else if (lowerName.contains('gaji') || lowerName.contains('salary')) {
-      return Icons.attach_money;
-    } else if (lowerName.contains('investasi') ||
-        lowerName.contains('invest')) {
-      return Icons.trending_up;
-    } else if (lowerName.contains('tabungan') || lowerName.contains('saving')) {
-      return Icons.savings;
-    }
-    return Icons.category;
-  }
 }

@@ -293,7 +293,10 @@ class BackupService {
   /// so a logout (which clears the database) would delete them for good.
   Future<LocalOnlySummary> localOnlySummary() async {
     final db = await DBService.instance.database;
-    Future<int> count(String table, {String extra = 'deletedAt IS NULL'}) async {
+    Future<int> count(
+      String table, {
+      String extra = 'deletedAt IS NULL',
+    }) async {
       try {
         final r = await db.rawQuery(
           'SELECT COUNT(1) AS c FROM $table WHERE groupId IS NULL AND $extra',

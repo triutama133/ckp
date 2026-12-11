@@ -256,6 +256,7 @@ class OnboardingService {
     if (!context.mounted) return null;
 
     await CashflowService.instance.ensureLoaded();
+    if (!context.mounted) return null;
     var selectedDay = CashflowService.instance.paydayDay.value;
     final cashCtrl = TextEditingController();
     ModalRoute<dynamic>? route;

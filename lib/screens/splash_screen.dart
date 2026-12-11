@@ -4,6 +4,7 @@ import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -56,36 +57,36 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _checkAuthState() async {
     try {
-      print('🔍 Starting auth state check...');
+      AppLogger.info('🔍 Starting auth state check...');
 
       if (!mounted) {
-        print('❌ Not mounted, returning');
+        AppLogger.info('❌ Not mounted, returning');
         return;
       }
 
-      print('🔍 Checking if user is logged in...');
+      AppLogger.info('🔍 Checking if user is logged in...');
       // Check if user is logged in
       await AuthService.instance.loadGuestMode();
       final isLoggedIn = AuthService.instance.isLoggedIn;
       final isGuest = AuthService.instance.isGuest;
-      print('🔍 isLoggedIn: $isLoggedIn');
+      AppLogger.info('🔍 isLoggedIn: $isLoggedIn');
 
       if (mounted) {
         if (isLoggedIn || isGuest) {
-          print('🔍 User is logged in, navigating to HomeScreen');
+          AppLogger.info('🔍 User is logged in, navigating to HomeScreen');
           // User is logged in, go to home
           context.go('/home');
         } else {
-          print('🔍 User not logged in, navigating to LoginScreen');
+          AppLogger.info('🔍 User not logged in, navigating to LoginScreen');
           // User not logged in, go to login
           context.go('/login');
         }
       } else {
-        print('❌ Not mounted after auth check');
+        AppLogger.info('❌ Not mounted after auth check');
       }
     } catch (e, stackTrace) {
-      print('❌ Error in _checkAuthState: $e');
-      print('Stack trace: $stackTrace');
+      AppLogger.info('❌ Error in _checkAuthState: $e');
+      AppLogger.info('Stack trace: $stackTrace');
 
       // Navigate to login on error
       if (mounted) {

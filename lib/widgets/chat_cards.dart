@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';

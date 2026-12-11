@@ -491,10 +491,6 @@ class ParserService {
       }
 
       bool likelyIncome = matchesKeywordList(incomeKeywords);
-      bool likelyExpense = matchesKeywordList(
-        expenseKeywords,
-        source: lowerNoGotPaid,
-      );
       // "transfer", "kirim", "pakai" and "keluar" also appear in income
       // sentences ("dapat transferan dari ibu"), so on their own they must not
       // outvote a clear income word like "dapat" or "terima".
@@ -1996,8 +1992,9 @@ class ParserService {
     bool? incomeOf(String? word) {
       if (word == null) return null;
       final w = word.toLowerCase();
-      if (RegExp(r'^(pendapatan|pemasukan|penghasilan|income|masuk)$')
-          .hasMatch(w)) {
+      if (RegExp(
+        r'^(pendapatan|pemasukan|penghasilan|income|masuk)$',
+      ).hasMatch(w)) {
         return true;
       }
       if (RegExp(r'^(pengeluaran|expenses?|belanja|spending)$').hasMatch(w)) {
@@ -2013,7 +2010,8 @@ class ParserService {
       dotAll: true,
     ).firstMatch(items);
     bool? income;
-    if (header != null && (header.group(1) != null || header.group(2) != null)) {
+    if (header != null &&
+        (header.group(1) != null || header.group(2) != null)) {
       kind = header.group(1);
       account = header.group(2)?.trim();
       income = incomeOf(kind);

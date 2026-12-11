@@ -323,9 +323,7 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
                 ),
                 child: Text(
                   '⏱️ $_notice',
-                  style: tt.bodySmall?.copyWith(
-                    color: cs.onSecondaryContainer,
-                  ),
+                  style: tt.bodySmall?.copyWith(color: cs.onSecondaryContainer),
                 ),
               ),
             ],

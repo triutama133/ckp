@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/services/activity_text.dart';
 import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 /// Realtime sync service: listens to Supabase Postgres changes for all group tables.
 /// When any group member makes changes, all other members get instant updates.
@@ -80,7 +81,9 @@ class RealtimeSyncService {
     // Listen to broadcast channel for outbox messages
     await _subscribeBroadcast();
 
-    print('📡 RealtimeSyncService initialized: ${groups.length} group(s)');
+    AppLogger.info(
+      '📡 RealtimeSyncService initialized: ${groups.length} group(s)',
+    );
   }
 
   /// Subscribe to all table changes for a specific group
@@ -133,7 +136,7 @@ class RealtimeSyncService {
     }
 
     channel.subscribe((status, [error]) {
-      print('📡 Realtime group $groupId: $status ${error ?? ""}');
+      AppLogger.info('📡 Realtime group $groupId: $status ${error ?? ""}');
     });
 
     _groupChannels[groupId] = channel;
@@ -167,7 +170,9 @@ class RealtimeSyncService {
     );
 
     _broadcastChannel!.subscribe((status, [error]) {
-      print('📡 Realtime broadcast (outbox:messages): $status ${error ?? ""}');
+      AppLogger.info(
+        '📡 Realtime broadcast (outbox:messages): $status ${error ?? ""}',
+      );
     });
   }
 
@@ -181,14 +186,14 @@ class RealtimeSyncService {
       // Extract the actual message data
       final msgData = payload['payload'] as Map<String, dynamic>?;
       if (msgData == null) {
-        print('⚠️  Broadcast payload missing message data');
+        AppLogger.info('⚠️  Broadcast payload missing message data');
         return;
       }
 
       final msgId = msgData['id']?.toString();
-      print('📡 Broadcast message [$msgId] eventType=$eventType');
+      AppLogger.info('📡 Broadcast message [$msgId] eventType=$eventType');
       if (msgId == null) {
-        print('⚠️  Broadcast message missing id');
+        AppLogger.info('⚠️  Broadcast message missing id');
         return;
       }
 
@@ -196,7 +201,7 @@ class RealtimeSyncService {
       final msgUserId = msgData['user_id']?.toString();
       final userId = AuthService.instance.userId;
       if (msgUserId == userId) {
-        print('💬 Skipping own message $msgId');
+        AppLogger.info('💬 Skipping own message $msgId');
         return;
       }
 
@@ -215,7 +220,7 @@ class RealtimeSyncService {
       } else {
         // Convert snake_case to camelCase
         final localMsg = _fromRemote('messages', msgData);
-        print(
+        AppLogger.info(
           '   📝 Converted to localMsg: id=${localMsg['id']}, groupId=${localMsg['groupId']}, text=${localMsg['text']?.toString().substring(0, 30)}...',
         );
 
@@ -227,19 +232,19 @@ class RealtimeSyncService {
         );
 
         if (existing.isEmpty) {
-          print('   ➕ New message, inserting to DB...');
+          AppLogger.info('   ➕ New message, inserting to DB...');
           await db.insert(
             'messages',
             localMsg,
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-          print('   ✅ Inserted msgId=$msgId to database');
+          AppLogger.info('   ✅ Inserted msgId=$msgId to database');
         } else {
           // last_write_wins
           final localUpdated = (existing.first['updatedAt'] as int?) ?? 0;
           final remoteUpdated = (localMsg['updatedAt'] as int?) ?? 0;
           if (remoteUpdated >= localUpdated) {
-            print(
+            AppLogger.info(
               '   🔄 Message exists, updating (remote=$remoteUpdated >= local=$localUpdated)',
             );
             await db.update(
@@ -248,9 +253,9 @@ class RealtimeSyncService {
               where: 'id = ?',
               whereArgs: [msgId],
             );
-            print('   ✅ Updated msgId=$msgId in database');
+            AppLogger.info('   ✅ Updated msgId=$msgId in database');
           } else {
-            print('   ⏭️  Skipping update: local is newer');
+            AppLogger.info('   ⏭️  Skipping update: local is newer');
           }
         }
       }
@@ -260,43 +265,8 @@ class RealtimeSyncService {
         RealtimeChangeEvent(table: 'messages', eventType: eventType, id: msgId),
       );
     } catch (e) {
-      print('⚠️ Broadcast handle error: $e');
+      AppLogger.info('⚠️ Broadcast handle error: $e');
     }
-  }
-
-  /// Subscribe to personal data changes (non-group tables like gold_types, gold_holdings)
-  Future<void> _subscribePersonal(String userId) async {
-    await _personalChannel?.unsubscribe();
-
-    final channel = _supabase.channel('personal_sync:$userId');
-
-    // Gold tables and other personal-only tables
-    for (final table in ['gold_types', 'gold_holdings', 'gold_transactions']) {
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: table,
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'user_id',
-          value: userId,
-        ),
-        callback: (payload) {
-          final eventType = payload.eventType == PostgresChangeEvent.insert
-              ? 'INSERT'
-              : payload.eventType == PostgresChangeEvent.update
-              ? 'UPDATE'
-              : 'DELETE';
-          _handleChange(table, eventType, payload);
-        },
-      );
-    }
-
-    channel.subscribe((status, [error]) {
-      print('📡 Realtime personal: $status ${error ?? ""}');
-    });
-
-    _personalChannel = channel;
   }
 
   /// Handle incoming realtime change
@@ -320,7 +290,9 @@ class RealtimeSyncService {
           data['user_id']?.toString() ?? data['created_by']?.toString();
       if (changeUserId == userId) return;
 
-      print('📡 Realtime [$table] $eventType from $changeUserId (id: $id)');
+      AppLogger.info(
+        '📡 Realtime [$table] $eventType from $changeUserId (id: $id)',
+      );
 
       // Track this ID to prevent re-upload during sync
       _trackRealtimeId(id);
@@ -387,7 +359,7 @@ class RealtimeSyncService {
         RealtimeChangeEvent(table: table, eventType: eventType, id: id),
       );
     } catch (e) {
-      print('⚠️ Realtime handle error [$table/$eventType]: $e');
+      AppLogger.info('⚠️ Realtime handle error [$table/$eventType]: $e');
     }
   }
 
@@ -466,7 +438,7 @@ class RealtimeSyncService {
         id: row['id'].hashCode & 0x7fffffff,
       );
     } catch (e) {
-      print('⚠️ Activity notification failed: $e');
+      AppLogger.info('⚠️ Activity notification failed: $e');
     }
   }
 

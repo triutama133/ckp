@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 /// Professional auto-sync service for offline-first architecture
 /// Local-first: all data saved locally first, then synced to cloud when network available
@@ -55,7 +56,7 @@ class AutoSyncService {
     // Primary sync is now realtime events + immediate priority table sync
     _syncTimer = Timer.periodic(const Duration(hours: 1), (_) {
       if (_isOnline && !_isSyncing) {
-        print('⏰ Performing 1-hour fallback sync');
+        AppLogger.info('⏰ Performing 1-hour fallback sync');
         _triggerSync();
       }
     });
@@ -79,7 +80,9 @@ class AutoSyncService {
   void _handleRealtimeEvent(RealtimeChangeEvent event) {
     // For priority tables, sync immediately instead of waiting 5 minutes
     if (_priorityTables.contains(event.table) && _isOnline && !_isSyncing) {
-      print('⚡ Priority table changed (${event.table}) - syncing immediately');
+      AppLogger.info(
+        '⚡ Priority table changed (${event.table}) - syncing immediately',
+      );
       _triggerSync();
     }
   }
@@ -172,7 +175,7 @@ class AutoSyncService {
         final account = await DBService.instance.getAccount(normalized);
         if (account == null) {
           // Account deleted, nullify for sync
-          print(
+          AppLogger.info(
             '⚠️  Transaction accountId (${transaction.accountId}) no longer exists, syncing with null',
           );
           // Sync with null accountId
@@ -186,7 +189,7 @@ class AutoSyncService {
         final goal = await DBService.instance.getGoal(transaction.goalId!);
         if (goal == null) {
           // Goal deleted, nullify for sync
-          print(
+          AppLogger.info(
             '⚠️  Transaction goalId (${transaction.goalId}) no longer exists, syncing with null',
           );
           // Sync with null goalId
@@ -243,7 +246,7 @@ class AutoSyncService {
         'user_id': AuthService.instance.userId,
       });
     } catch (e) {
-      print('⚠️  Transaction sync failed: $e');
+      AppLogger.info('⚠️  Transaction sync failed: $e');
       // Store in pending queue
       _pendingSync.putIfAbsent('transactions', () => []).add({
         'id': transaction.id,

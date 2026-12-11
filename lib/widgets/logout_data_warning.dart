@@ -13,6 +13,7 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
 
   String? note;
   while (context.mounted) {
+    if (!context.mounted) return LogoutDataChoice.keep;
     final choice = await showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -87,6 +88,7 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
       case 'discard':
         return LogoutDataChoice.discard;
       case 'share':
+        if (!context.mounted) return LogoutDataChoice.keep;
         try {
           await BackupService.instance.shareBackup(context);
           note = 'File cadangan dibagikan.';
