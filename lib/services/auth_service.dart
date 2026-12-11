@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
@@ -467,6 +468,8 @@ class AuthService {
       );
     }
 
+    // The account is gone, so its encryption keys on this phone are useless.
+    await E2ee.wipe();
     await BackupService.instance.deletePersonalSnapshot(user.id);
     if (await googleSignIn.isSignedIn()) {
       await googleSignIn.signOut();

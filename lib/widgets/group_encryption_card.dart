@@ -293,3 +293,37 @@ class _GroupEncryptionCardState extends State<GroupEncryptionCard> {
     );
   }
 }
+
+/// A small lock for the chat bar that shows only while the Group is encrypted.
+class GroupLockIcon extends StatelessWidget {
+  final String groupId;
+  const GroupLockIcon({super.key, required this.groupId});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: E2ee.changes,
+      builder: (context, _, _) => FutureBuilder<bool>(
+        key: ValueKey('lock_$groupId'),
+        future: E2ee.isGroupEncrypted(groupId),
+        builder: (context, snap) {
+          if (snap.data != true) return const SizedBox.shrink();
+          return IconButton(
+            icon: const Icon(Icons.lock_outline),
+            tooltip: tr('Terenkripsi end-to-end', 'End-to-end encrypted'),
+            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    'Chat dan data grup ini terenkripsi end-to-end. Data pribadi tidak pernah dikirim.',
+                    'This Group\'s chat and data are end-to-end encrypted. Personal data is never uploaded.',
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_message_item.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
+import 'package:catatan_keuangan_pintar/widgets/group_encryption_card.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_bars.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
@@ -2697,6 +2698,8 @@ class ChatScreen extends HookWidget {
           if (AuthService.instance.isLoggedIn)
             ChatSyncStatus(syncStream: syncStream),
 
+          if (selectedGroupId.value != null)
+            GroupLockIcon(groupId: selectedGroupId.value!),
           if (selectedGroupId.value != null)
             IconButton(
               icon: const Icon(Icons.settings),
