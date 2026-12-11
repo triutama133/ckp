@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee_service.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee_storage.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/row_sealer.dart';
@@ -65,11 +66,25 @@ class E2ee {
           _keyArrived.add(g);
         }
         await s.shareMissingKeys(g);
+        if (await _iOwn(g)) await s.rotateIfMembersLeft(g);
       } catch (e) {
         AppLogger.warn('E2EE: sync failed for group $g: $e');
       }
     }
     changes.value++;
+  }
+
+  /// Only the Group's creator rotates automatically, so two people never make
+  /// two different "next" keys at once.
+  static Future<bool> _iOwn(String groupId) async {
+    try {
+      final groups = await DBService.instance.getGroups();
+      return groups.any(
+        (g) => g.id == groupId && g.createdBy == AuthService.instance.userId,
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   static final Set<String> _keyArrived = {};

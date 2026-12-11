@@ -24,6 +24,7 @@ Map<String, dynamic> txRow(String id, String group, {num amount = 50000}) => {
 
 void main() {
   scopedStoreTests();
+  rotationOnLeaveTests();
   late FakeE2eeCloud cloud;
   setUp(() {
     cloud = FakeE2eeCloud()..members['g1'] = ['owner', 'sari'];
@@ -263,5 +264,44 @@ void scopedStoreTests() {
     expect(await b.keys(), isEmpty);
     await b.delete('e2ee.identity.private'); // does not touch Alice
     expect(await a.read('e2ee.identity.private'), 'A-SECRET');
+  });
+}
+
+void rotationOnLeaveTests() {
+  late FakeE2eeCloud cloud;
+  setUp(() => cloud = FakeE2eeCloud()..members['g1'] = ['owner', 'sari']);
+
+  test('a member who left is noticed and the key rotates once', () async {
+    final owner = phone('owner', cloud);
+    final sari = phone('sari', cloud);
+    await owner.ensureIdentity();
+    await sari.ensureIdentity();
+    await owner.enableEncryption('g1');
+    expect(await owner.rotateIfMembersLeft('g1'), isFalse); // nobody left
+
+    cloud.members['g1']!.remove('sari');
+    expect(await owner.rotateIfMembersLeft('g1'), isTrue);
+    expect(cloud.info['g1']!.keyVersion, 2);
+    expect(await owner.rotateIfMembersLeft('g1'), isFalse); // only once
+  });
+
+  test('another member sharing keys does not hide a pending removal', () async {
+    final owner = phone('owner', cloud);
+    final sari = phone('sari', cloud);
+    await owner.ensureIdentity();
+    await sari.ensureIdentity();
+    await owner.enableEncryption('g1');
+    await sari.refreshGroup('g1');
+    await sari.fetchMyKeys('g1');
+    await sari.shareMissingKeys('g1'); // snapshot taken with both members
+
+    cloud.members['g1']!.add('budi');
+    cloud.members['g1']!.remove('sari');
+    final budi = phone('budi', cloud);
+    await budi.ensureIdentity();
+    await owner.shareMissingKeys(
+      'g1',
+    ); // serves Budi; must not forget Sari left
+    expect(await owner.rotateIfMembersLeft('g1'), isTrue);
   });
 }

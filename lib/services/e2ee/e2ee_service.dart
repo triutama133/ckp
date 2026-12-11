@@ -160,12 +160,9 @@ class E2eeService {
     const version = 1;
     final key = await GroupCipher.newGroupKey();
     await _saveGroupKey(groupId, version, key);
-    await _shareWith(
-      groupId,
-      version,
-      key,
-      await cloud.acceptedMemberIds(groupId),
-    );
+    final members = await cloud.acceptedMemberIds(groupId);
+    await _shareWith(groupId, version, key, members);
+    await _snapshotMembers(groupId, members);
     await cloud.setGroupEncryption(
       groupId,
       encrypted: true,
@@ -184,12 +181,9 @@ class E2eeService {
     final version = current + 1;
     final key = await GroupCipher.newGroupKey();
     await _saveGroupKey(groupId, version, key);
-    await _shareWith(
-      groupId,
-      version,
-      key,
-      await cloud.acceptedMemberIds(groupId),
-    );
+    final members = await cloud.acceptedMemberIds(groupId);
+    await _shareWith(groupId, version, key, members);
+    await _snapshotMembers(groupId, members);
     await cloud.setGroupEncryption(
       groupId,
       encrypted: true,
@@ -244,6 +238,10 @@ class E2eeService {
     final members = await cloud.acceptedMemberIds(groupId);
     if (members.isEmpty) return 0;
     final pubs = await cloud.publicKeys(members);
+    // A member who left must be noticed before the snapshot moves on.
+    final raw = await store.read(_membersName(groupId));
+    final before = (raw ?? '').split(',').where((x) => x.isNotEmpty).toSet();
+    final someoneLeft = before.difference(members.toSet()).isNotEmpty;
     final haveByMember = {
       for (final m in members) m: await cloud.envelopesFor(m, groupId),
     };
@@ -266,6 +264,9 @@ class E2eeService {
         served += await _shareWith(groupId, version, key, missing);
       }
     }
+    // Do not record the smaller member list while a removal is still waiting
+    // for the owner to rotate the key.
+    if (!someoneLeft) await _snapshotMembers(groupId, members);
     return served;
   }
 
@@ -282,6 +283,25 @@ class E2eeService {
       );
     }
     await store.write(pinName, pub);
+  }
+
+  String _membersName(String groupId) => 'e2ee.members.$groupId';
+
+  Future<void> _snapshotMembers(String groupId, List<String> members) =>
+      store.write(_membersName(groupId), members.join(','));
+
+  /// If someone who had the key is no longer an accepted member (removed or
+  /// left), makes a new key and shares it with the people who remain, so the
+  /// leaver cannot read anything written from now on. Only the owner should
+  /// call this on its own; returns true when it rotated.
+  Future<bool> rotateIfMembersLeft(String groupId) async {
+    final raw = await store.read(_membersName(groupId));
+    if (raw == null) return false;
+    final before = raw.split(',').where((x) => x.isNotEmpty).toSet();
+    final now = (await cloud.acceptedMemberIds(groupId)).toSet();
+    if (before.difference(now).isEmpty) return false;
+    await rotateKey(groupId);
+    return true;
   }
 
   /// Pulls the keys other members have shared with me and stores them.
