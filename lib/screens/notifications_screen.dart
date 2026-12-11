@@ -10,6 +10,7 @@ import 'package:catatan_keuangan_pintar/services/detected_transaction_service.da
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/group_notification_text.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
@@ -414,8 +415,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      n['title']?.toString() ??
-                                          tr('Notifikasi', 'Notification'),
+                                      GroupNotificationText.title(
+                                        n['title']?.toString() ??
+                                            tr('Notifikasi', 'Notification'),
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: tt.bodyLarge?.copyWith(
@@ -446,7 +449,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ],
                               ),
                               Text(
-                                n['body']?.toString() ?? '',
+                                GroupNotificationText.body(
+                                  n['body']?.toString() ?? '',
+                                ),
                                 style: tt.bodyMedium?.copyWith(
                                   color: cs.onSurfaceVariant,
                                 ),

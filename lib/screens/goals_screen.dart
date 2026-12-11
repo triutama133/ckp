@@ -10,6 +10,7 @@ import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/goal_deposit.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
@@ -701,126 +702,315 @@ class GoalsScreen extends HookWidget {
     }
 
     Future<void> _contributeToGoal(Goal goal) async {
+      final all = await DBService.instance.getAccounts();
+      final sources = GoalDeposit.sourceAccountsFor(goal, all);
+      if (!context.mounted) return;
       final amountCtrl = TextEditingController();
+      final partCtrls = <String, TextEditingController>{
+        for (final a in sources) a.id: TextEditingController(),
+      };
       final currencyPrefix = CurrencyService.instance.spec.value.symbol;
       ModalRoute<dynamic>? route;
 
+      // Most money in an account first: that is the likeliest source.
+      final ordered = [...sources]
+        ..sort((a, b) => b.balance.compareTo(a.balance));
+      String? pickedId = ordered.isEmpty ? null : ordered.first.id;
+
       try {
-        final result = await showDialog<bool>(
+        final parts = await showDialog<List<DepositPart>>(
           context: context,
           builder: (context) {
             route ??= ModalRoute.of(context);
-            return AlertDialog(
-              title: Text(
-                tr('Setor ke ${goal.name}', 'Contribute to ${goal.name}'),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${tr('Sisa', 'Remaining')}: ${formatCurrency(goal.targetAmount - goal.currentAmount)}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+            var split = false;
+            String? error;
+            return StatefulBuilder(
+              builder: (context, setLocal) {
+                final cs = Theme.of(context).colorScheme;
+                double splitTotal() => partCtrls.values.fold(
+                  0.0,
+                  (sum, c) => sum + (parseFlexibleAmount(c.text) ?? 0),
+                );
+
+                Account? byId(String? id) =>
+                    ordered.where((a) => a.id == id).firstOrNull;
+
+                void submit() {
+                  if (!split) {
+                    final amount = parseFlexibleAmount(amountCtrl.text) ?? 0;
+                    if (amount <= 0) {
+                      setLocal(
+                        () => error = tr(
+                          'Jumlah harus lebih dari 0!',
+                          'Amount must be greater than 0!',
+                        ),
+                      );
+                      return;
+                    }
+                    final account = byId(pickedId);
+                    Navigator.pop(
+                      context,
+                      account == null
+                          ? const []
+                          : [DepositPart(account, amount)],
+                    );
+                    // With no account at all the caller records plain income.
+                    return;
+                  }
+                  final chosen = <DepositPart>[
+                    for (final a in ordered)
+                      if ((parseFlexibleAmount(partCtrls[a.id]!.text) ?? 0) > 0)
+                        DepositPart(
+                          a,
+                          parseFlexibleAmount(partCtrls[a.id]!.text)!,
+                        ),
+                  ];
+                  if (chosen.isEmpty) {
+                    setLocal(
+                      () => error = tr(
+                        'Isi jumlah di minimal satu akun.',
+                        'Enter an amount for at least one account.',
+                      ),
+                    );
+                    return;
+                  }
+                  Navigator.pop(context, chosen);
+                }
+
+                final single = byId(pickedId);
+                final singleAmount = parseFlexibleAmount(amountCtrl.text) ?? 0;
+                final short =
+                    !split &&
+                    single != null &&
+                    single.type != 'credit_card' &&
+                    singleAmount > single.balance;
+
+                return AlertDialog(
+                  title: Text(
+                    tr('Setor ke ${goal.name}', 'Contribute to ${goal.name}'),
+                  ),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${tr('Sisa', 'Remaining')}: ${formatCurrency(goal.targetAmount - goal.currentAmount)}',
+                          style: TextStyle(color: cs.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 16),
+                        if (!split)
+                          TextField(
+                            controller: amountCtrl,
+                            decoration: InputDecoration(
+                              labelText: tr(
+                                'Jumlah Setor',
+                                'Contribution Amount',
+                              ),
+                              border: const OutlineInputBorder(),
+                              prefixText: currencyPrefix,
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            autofocus: true,
+                            onChanged: (_) => setLocal(() => error = null),
+                          ),
+                        if (ordered.isEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            tr(
+                              'Belum ada akun, jadi setoran dicatat tanpa akun. Buat akun agar saldo ikut berkurang.',
+                              'No account yet, so the deposit is recorded without one. Add an account so its balance goes down.',
+                            ),
+                            style: TextStyle(
+                              color: cs.onSurfaceVariant,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ] else if (!split) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: pickedId,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: tr('Diambil dari akun', 'Taken from'),
+                              border: const OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final a in ordered)
+                                DropdownMenuItem(
+                                  value: a.id,
+                                  child: Text(
+                                    '${a.name} · ${formatCurrency(a.balance)}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) => setLocal(() => pickedId = v),
+                          ),
+                          if (short)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                tr(
+                                  'Saldo ${single.name} tidak cukup (${formatCurrency(single.balance)}).',
+                                  '${single.name} only has ${formatCurrency(single.balance)}.',
+                                ),
+                                style: TextStyle(color: cs.error, fontSize: 12),
+                              ),
+                            ),
+                          if (ordered.length > 1)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => setLocal(() {
+                                  split = true;
+                                  error = null;
+                                  final total = amountCtrl.text.trim().isEmpty
+                                      ? 0.0
+                                      : (parseFlexibleAmount(amountCtrl.text) ??
+                                            0);
+                                  for (final p in GoalDeposit.suggestSplit(
+                                    total,
+                                    ordered,
+                                  )) {
+                                    partCtrls[p.account.id]!.text = p.amount
+                                        .toStringAsFixed(
+                                          p.amount % 1 == 0 ? 0 : 2,
+                                        );
+                                  }
+                                }),
+                                icon: const Icon(Icons.call_split, size: 18),
+                                label: Text(
+                                  tr(
+                                    'Bagi ke beberapa akun',
+                                    'Split across accounts',
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                        if (split) ...[
+                          Text(
+                            tr(
+                              'Isi berapa dari tiap akun:',
+                              'How much from each account:',
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final a in ordered)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: TextField(
+                                controller: partCtrls[a.id],
+                                decoration: InputDecoration(
+                                  labelText:
+                                      '${a.name} (${formatCurrency(a.balance)})',
+                                  border: const OutlineInputBorder(),
+                                  prefixText: currencyPrefix,
+                                  isDense: true,
+                                ),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                onChanged: (_) => setLocal(() => error = null),
+                              ),
+                            ),
+                          Text(
+                            '${tr('Total', 'Total')}: ${formatCurrency(splitTotal())}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () => setLocal(() {
+                                split = false;
+                                amountCtrl.text = splitTotal() > 0
+                                    ? splitTotal().toStringAsFixed(
+                                        splitTotal() % 1 == 0 ? 0 : 2,
+                                      )
+                                    : '';
+                              }),
+                              child: Text(
+                                tr('Satu akun saja', 'Just one account'),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              error!,
+                              style: TextStyle(color: cs.error, fontSize: 12),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: amountCtrl,
-                    decoration: InputDecoration(
-                      labelText: tr('Jumlah Setor', 'Contribution Amount'),
-                      border: const OutlineInputBorder(),
-                      prefixText: currencyPrefix,
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(tr('Batal', 'Cancel')),
                     ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                    ElevatedButton(
+                      onPressed: submit,
+                      child: Text(tr('Setor', 'Contribute')),
                     ),
-                    autofocus: true,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(tr('Batal', 'Cancel')),
-                ),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(tr('Setor', 'Contribute')),
-                ),
-              ],
+                  ],
+                );
+              },
             );
           },
         );
 
-        if (result == true && context.mounted) {
-          final amount = parseFlexibleAmount(amountCtrl.text) ?? 0;
-          if (amount <= 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  tr(
-                    'Jumlah harus lebih dari 0!',
-                    'Amount must be greater than 0!',
-                  ),
+        if (parts == null || !context.mounted) return;
+
+        double amount;
+        if (parts.isEmpty) {
+          // No account exists: plain income into the goal.
+          amount = parseFlexibleAmount(amountCtrl.text) ?? 0;
+          if (amount <= 0) return;
+          await GoalDeposit.recordWithoutAccount(goal, amount);
+        } else {
+          amount = parts.fold(0.0, (sum, p) => sum + p.amount);
+          await GoalDeposit.record(goal, parts);
+        }
+
+        await loadGoals();
+        if (!context.mounted) return;
+
+        final newAmount = goal.currentAmount + amount;
+        final from = parts == null || parts.isEmpty
+            ? ''
+            : ' · ${parts.map((p) => p.account.name).join(', ')}';
+        if (newAmount >= goal.targetAmount) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                tr(
+                  '🎉 Selamat! Target "${goal.name}" telah tercapai!',
+                  '🎉 Congrats! Goal "${goal.name}" reached!',
                 ),
               ),
-            );
-            return;
-          }
-
-          final tx = TransactionModel(
-            id: 'tx_${uuid.v4()}',
-            amount: amount,
-            currency: CurrencyService.instance.code,
-            date: DateTime.now(),
-            createdAt: DateTime.now(),
-            isIncome: true,
-            type: 'income',
-            category: tr('Tabungan', 'Savings'),
-            description: tr('Setor ke ${goal.name}', 'Deposit to ${goal.name}'),
-            accountId: null,
-            goalId: goal.id,
-            scope: goal.scope ?? 'personal',
-            groupId: goal.groupId,
+              backgroundColor: context.finance.income,
+              duration: const Duration(seconds: 3),
+            ),
           );
-          await DBService.instance.insertTransaction(tx);
-
-          try {
-            await AutoSyncService.instance.syncTransaction(tx);
-          } catch (_) {
-            // Ignore sync errors for goal deposits
-          }
-
-          await DBService.instance.updateGoalProgress(goal.id, amount);
-          await loadGoals();
-          if (!context.mounted) return;
-
-          final newAmount = goal.currentAmount + amount;
-          if (newAmount >= goal.targetAmount) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  tr(
-                    '🎉 Selamat! Target "${goal.name}" telah tercapai!',
-                    '🎉 Congrats! Goal "${goal.name}" reached!',
-                  ),
-                ),
-                backgroundColor: context.finance.income,
-                duration: const Duration(seconds: 3),
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '${tr('Setoran berhasil dicatat!', 'Contribution recorded!')}$from',
               ),
-            );
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  tr('Setoran berhasil dicatat!', 'Contribution recorded!'),
-                ),
-              ),
-            );
-          }
+            ),
+          );
         }
       } finally {
-        disposeAfterRoute(route, [amountCtrl]);
+        disposeAfterRoute(route, [amountCtrl, ...partCtrls.values]);
       }
     }
 

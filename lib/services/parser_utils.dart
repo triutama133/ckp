@@ -108,10 +108,14 @@ DiscountSplit splitDiscount(String text) {
     final pct = double.tryParse(m.group(1)!.replaceAll(',', '.'));
     if (pct != null && pct > 0 && pct < 100) paid = price * (1 - pct / 100);
   } else {
-    final off = parseAmount(m.group(0)!.replaceFirst(
-      RegExp(r'^[a-z]+\s*(?:sebesar\s*|of\s*)?', caseSensitive: false),
-      '',
-    ));
+    final off = parseAmount(
+      m
+          .group(0)!
+          .replaceFirst(
+            RegExp(r'^[a-z]+\s*(?:sebesar\s*|of\s*)?', caseSensitive: false),
+            '',
+          ),
+    );
     if (off != null && off > 0 && off < price) paid = price - off;
   }
   return DiscountSplit(without, price, paid);

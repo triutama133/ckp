@@ -330,6 +330,11 @@ void main() {
       expect((await txs('kopi 20rb diskon 50rb')).single.amount, 20000);
     });
 
+    test('arisan is giving, "kasih adik" is family', () async {
+      expect((await txs('arisan 100rb')).single.category, 'Gifts & Giving');
+      expect((await txs('kasih adik 100rb')).single.category, 'Kids & Family');
+    });
+
     test('"<name> bayar utang" means they repaid me', () async {
       final r = await parse('budi bayar utang 50rb');
       expect(r['intent'], 'iou_settle');

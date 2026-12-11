@@ -4,6 +4,7 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/goal_deposit.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
@@ -366,24 +367,61 @@ class ChatCommandService {
       );
     }
 
-    final now = DateTime.now();
-    final tx = TransactionModel(
-      id: _uuid.v4(),
-      messageId: messageId,
-      amount: amount,
-      currency: currency,
-      category: 'Tabungan Target',
-      description: '${tr('Setor target', 'Goal deposit')}: ${matched.name}',
-      date: date,
-      createdAt: now,
-      isIncome: true,
-      type: 'income',
-      goalId: matched.id,
-      accountId: matched.accountId,
-      scope: groupId == null ? 'personal' : 'group',
-      groupId: groupId,
+    // The money comes out of an account: the one named in the sentence
+    // ("nabung target liburan 500rb dari bca"), else the only account, else
+    // the one with the most money. Without any account it stays plain income.
+    final sources = GoalDeposit.sourceAccountsFor(
+      matched,
+      await DBService.instance.getAccounts(),
     );
-    await TransactionRecorder.record(tx);
+    final raw = intent['raw']?.toString().toLowerCase() ?? '';
+    Account? source = sources
+        .where(
+          (a) => RegExp(
+            r'(?<![a-z0-9])' +
+                RegExp.escape(a.name.toLowerCase()) +
+                r'(?![a-z0-9])',
+          ).hasMatch(raw),
+        )
+        .firstOrNull;
+    if (source == null && sources.isNotEmpty) {
+      final byBalance = [...sources]
+        ..sort((a, b) => b.balance.compareTo(a.balance));
+      source = byBalance.first;
+    }
+
+    final List<TransactionModel> saved;
+    if (source != null) {
+      saved = await GoalDeposit.record(
+        matched,
+        [DepositPart(source, amount)],
+        when: date,
+        messageId: messageId,
+      );
+    } else {
+      final now = DateTime.now();
+      final tx = TransactionModel(
+        id: _uuid.v4(),
+        messageId: messageId,
+        amount: amount,
+        currency: currency,
+        category: 'Tabungan Target',
+        description: '${tr('Setor target', 'Goal deposit')}: ${matched.name}',
+        date: date,
+        createdAt: now,
+        isIncome: true,
+        type: 'income',
+        goalId: matched.id,
+        accountId: matched.accountId,
+        scope: groupId == null ? 'personal' : 'group',
+        groupId: groupId,
+      );
+      await TransactionRecorder.record(tx);
+      saved = [tx];
+    }
+    final fromNote = source == null
+        ? ''
+        : tr(' dari ${source.name}', ' from ${source.name}');
 
     final updated = await DBService.instance.getGoal(matched.id);
     final pct = (updated ?? matched).progressPercentage.toStringAsFixed(0);
@@ -393,11 +431,11 @@ class ChatCommandService {
 
     return ChatCommandResult(
       handled: true,
-      transactions: [tx],
+      transactions: saved,
       replyText: tr(
-        '🎯 Setor ${formatCurrency(amount, currencyCode: currency)} ke "${matched.name}" berhasil!\n'
+        '🎯 Setor ${formatCurrency(amount, currencyCode: currency)} ke "${matched.name}"$fromNote berhasil!\n'
             '  • Progress: $pct% (${formatCurrency((updated ?? matched).currentAmount)} / ${formatCurrency((updated ?? matched).targetAmount)}) · kurang ${formatCurrency(rem)}',
-        '🎯 Added ${formatCurrency(amount, currencyCode: currency)} to "${matched.name}"!\n'
+        '🎯 Added ${formatCurrency(amount, currencyCode: currency)} to "${matched.name}"$fromNote!\n'
             '  • Progress: $pct% (${formatCurrency((updated ?? matched).currentAmount)} / ${formatCurrency((updated ?? matched).targetAmount)}) · ${formatCurrency(rem)} left',
       ),
     );

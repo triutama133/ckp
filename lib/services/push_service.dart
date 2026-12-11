@@ -1,4 +1,5 @@
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/group_notification_text.dart';
 import 'package:catatan_keuangan_pintar/services/quick_reply_notification_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -69,7 +70,11 @@ class PushService {
       final title = message.notification?.title ?? 'Notifikasi';
       final body =
           message.notification?.body ?? message.data['body']?.toString() ?? '';
-      await _showLocal(title, body, data: message.data);
+      await _showLocal(
+        GroupNotificationText.title(title),
+        GroupNotificationText.body(body),
+        data: message.data,
+      );
     });
 
     _onMessageOpenedSub?.cancel();

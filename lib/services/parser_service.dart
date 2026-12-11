@@ -2416,6 +2416,7 @@ class ParserService {
       'intent': 'goal_action',
       'confidence': 0.93,
       'goalName': goalName,
+      'raw': text,
       'amount': amount,
       'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
       'date': _parseDate(text),
