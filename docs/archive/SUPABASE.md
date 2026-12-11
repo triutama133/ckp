@@ -46,7 +46,7 @@ B) Use `flutter_dotenv` and a `.env` file (recommended for local development)
 
 - Configure Supabase tables to mirror `groups`, `group_members`, and
   `group_invites` if you want remote persistence. You can create simple SQL
-  migrations from `tools/server/db.sql` (the repo contains a VPS scaffold).
+  migrations from `docs/archive/vps-server-prototype/db.sql` (the repo contains a VPS scaffold).
 
 6) Push notifications (optional)
 

@@ -19,7 +19,7 @@ Target hasil:
 
 Komponen minimal production:
 1. Reverse proxy: `Nginx` + TLS (`Let's Encrypt`).
-2. API service: `Node.js/Express` (bisa reuse dari `tools/server/` lalu diperluas).
+2. API service: `Node.js/Express` (bisa reuse dari `docs/archive/vps-server-prototype/` lalu diperluas).
 3. PostgreSQL: instance dedicated di VPS (atau managed Postgres eksternal).
 4. Realtime layer:
    - opsi A: WebSocket service (Socket.IO),
@@ -170,9 +170,9 @@ Pasca-cutover:
 
 ## 11. Referensi Repo Terkait
 
-- `tools/server/README.md`
-- `tools/server/docker-compose.yml`
-- `tools/server/db.sql`
+- `docs/archive/vps-server-prototype/README.md`
+- `docs/archive/vps-server-prototype/docker-compose.yml`
+- `docs/archive/vps-server-prototype/db.sql`
 - `docs/05-operations-runbook.md`
 
 ## 12. Catatan Penting untuk CKP Saat Ini

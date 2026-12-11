@@ -57,3 +57,9 @@ app.*.map.json
 node_modules/
 .venv/
 supabase/.temp/
+
+# Scraper/worker leftovers
+*.pid
+*.bak
+*.state.json
+coverage/
