@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
+import 'package:catatan_keuangan_pintar/widgets/emoji_icon_picker.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
@@ -503,33 +504,11 @@ class GoalsScreen extends HookWidget {
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: icons.map((icon) {
-                            final isSelected = icon == selectedIcon;
-                            return GestureDetector(
-                              onTap: () => setState(() => selectedIcon = icon),
-                              child: Container(
-                                width: 50,
-                                height: 50,
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? cs.primary.withValues(alpha: 0.14)
-                                      : cs.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: isSelected
-                                      ? Border.all(color: cs.primary, width: 2)
-                                      : null,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    icon,
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
+                        EmojiIconGrid(
+                          presets: icons,
+                          selected: selectedIcon,
+                          onChanged: (icon) =>
+                              setState(() => selectedIcon = icon),
                         ),
                         const SizedBox(height: 16),
                         Text(
