@@ -6,8 +6,8 @@ import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:catatan_keuangan_pintar/screens/pending_changes_screen.dart';
 import 'package:showcaseview/showcaseview.dart';
 
 class SyncSettingsScreen extends StatefulWidget {
@@ -471,12 +471,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                       ),
                       trailing: Icon(Icons.chevron_right, color: cs.outline),
                       onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const PendingChangesScreen(),
-                          ),
-                        );
+                        context.push('/pending-changes');
                       },
                     ),
                   ],

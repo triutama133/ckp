@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/screens/splash_screen.dart';
@@ -28,8 +30,14 @@ import 'package:catatan_keuangan_pintar/screens/pending_changes_screen.dart';
 /// Application routing configuration using GoRouter
 /// Provides declarative routing with deep-link support
 class AppRouter {
+  static final _AuthRefresh _authRefresh = _AuthRefresh();
+
   static final GoRouter router = GoRouter(
     debugLogDiagnostics: true,
+    // Re-run the redirect whenever the session changes, so an expired or
+    // revoked session sends the person to Login instead of leaving them on a
+    // screen that can no longer sync.
+    refreshListenable: _authRefresh,
     initialLocation: '/',
     routes: [
       // Splash & Auth Routes
@@ -219,5 +227,25 @@ class AppRouter {
     }
 
     return null;
+  }
+}
+
+/// Tells the router when the auth session changes. Safe when Supabase is not
+/// initialised (unit tests): it then simply never notifies.
+class _AuthRefresh extends ChangeNotifier {
+  StreamSubscription<dynamic>? _sub;
+
+  _AuthRefresh() {
+    try {
+      _sub = AuthService.instance.authStateChanges.listen((_) {
+        notifyListeners();
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
   }
 }

@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'package:catatan_keuangan_pintar/services/invite_link.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -210,7 +209,7 @@ Future<void> main() async {
         // Don't rethrow - let the app show the error screen
       }
 
-      runApp(ProviderScope(child: MyApp(initError: initError)));
+      runApp(MyApp(initError: initError));
     },
     (error, stack) {
       if (_isTransientNetworkError(error)) {

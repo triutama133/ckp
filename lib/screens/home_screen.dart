@@ -11,19 +11,10 @@ import 'package:catatan_keuangan_pintar/core/theme/brand.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/menu_catalog.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
-import 'package:catatan_keuangan_pintar/screens/categories_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/goals_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/accounts_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/budgets_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/manual_transaction_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/notifications_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/settings_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/sync_settings_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
-import 'package:catatan_keuangan_pintar/screens/gold_savings_screen.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/onboarding_service.dart';
@@ -399,22 +390,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case moreTileId:
         return _goToTab(3);
     }
-    final page = switch (id) {
-      'categories' => const CategoriesScreen(),
-      'accounts' => const AccountsScreen(),
-      'goals' => const GoalsScreen(),
-      'budgets' => const BudgetsScreen(),
-      'recurring' => const RecurringScreen(),
-      'gold' => const GoldSavingsScreen(),
-      'notifications' => const NotificationsScreen(),
-      'sync' => const SyncSettingsScreen(),
-      'settings' => const SettingsScreen(),
+    final path = switch (id) {
+      'categories' => '/categories',
+      'accounts' => '/accounts',
+      'goals' => '/goals',
+      'budgets' => '/budgets',
+      'recurring' => '/recurring',
+      'gold' => '/gold-savings',
+      'notifications' => '/notifications',
+      'sync' => '/sync-settings',
+      'settings' => '/settings',
       _ => null,
     };
-    if (page == null) return;
-    Navigator.push(context, MaterialPageRoute(builder: (_) => page)).then((
-      value,
-    ) {
+    if (path == null) return;
+    context.push<bool>(path).then((value) {
       if (id == 'settings' && value == true && mounted) {
         _interactiveTourPending = true;
         _interactiveTourStarted = false;
