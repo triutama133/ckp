@@ -24,6 +24,7 @@
 - **Categories:** "arisan" is Gifts & Giving and "kasih adik / ibu / bapak" is Kids & Family.
 - **Widget Undo is complete:** Undo in the widget popup now also removes the typed line and the "Saved" card from Chat, not just the entry.
 - **Smaller things:** "beli baju 250rb diskon 20%" and "sepatu 500rb diskon 50rb" now save the price you actually paid; "kemarin" / "3 hari lalu" keep the current time instead of 00:00; amounts in other currencies show their own symbol in History and Chat cards, and Quick repeat buttons show it too ("lunch · $25"); the "Unassigned" pseudo-account is no longer offered as a transfer source or destination; the account name on a Chat card no longer pops in late when you scroll back to it; the Menu search clears when you leave the tab. The text-recognition library (receipt scan) is upgraded to the 16 KB-aligned build.
+- **iPhone:** the notification permission question is no longer the first thing a new user sees; it is asked after the welcome.
 - **Fixed:** the app icon on the launch screen is centred; the History tab no longer disappears from the bottom bar; "[name] bank" in a sentence no longer creates a junk bank account.
 - **Android 16 KB pages:** native libraries are rebuilt and aligned for 16 KB memory pages (needed for Android 15+ devices and Google Play).
 

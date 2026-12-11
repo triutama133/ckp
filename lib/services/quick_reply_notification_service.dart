@@ -82,9 +82,10 @@ class QuickReplyNotificationService {
       '@drawable/ic_stat_coinvlo',
     );
     final iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      // Asked later (PushService.requestPermissionIfNeeded), not at launch.
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
       notificationCategories: [
         DarwinNotificationCategory(
           categoryId,

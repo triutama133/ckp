@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 class PushService {
   PushService._();
@@ -31,6 +32,26 @@ class PushService {
   /// Typically includes 'group_id' for chat notifications.
   void Function(Map<String, dynamic> data)? onNotificationTap;
 
+  /// Asks for notification permission on iOS once the user has passed the
+  /// welcome, instead of throwing the system prompt at first launch. Does
+  /// nothing if the question was already answered, or off iOS.
+  Future<void> requestPermissionIfNeeded() async {
+    if (!Platform.isIOS) return;
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.getNotificationSettings();
+      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+    } catch (e) {
+      debugPrint('Notification permission request failed: $e');
+    }
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     QuickReplyNotificationService.instance.onNonReplyTap = (response) async {
@@ -45,7 +66,11 @@ class PushService {
         ?.createNotificationChannel(_channel);
 
     final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission(alert: true, badge: true, sound: true);
+    // On iOS the system prompt is held back until the user has seen the
+    // welcome (see requestPermissionIfNeeded); Android keeps asking here.
+    if (!Platform.isIOS) {
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
+    }
     await FirebaseMessaging.instance
         .setForegroundNotificationPresentationOptions(
           alert: true,
