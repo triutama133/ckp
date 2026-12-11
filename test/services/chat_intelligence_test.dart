@@ -360,6 +360,28 @@ void main() {
     },
   );
 
+  test('quick add Undo gives the money back to the account', () async {
+    await DBService.instance.insertAccount(
+      Account(
+        id: 'kas',
+        name: 'Kas',
+        type: 'cash',
+        balance: 100000,
+        openingBalance: 100000,
+        createdAt: DateTime.now(),
+      ),
+    );
+    final res = await QuickReplyNotificationService.instance
+        .processReplyText('kopi 18rb');
+    expect(res.saved, isTrue);
+    expect(res.savedIds, hasLength(1));
+    expect((await DBService.instance.getAccount('kas'))!.balance, 82000);
+
+    await DBService.instance.deleteTransactionsSoft(res.savedIds);
+
+    expect((await DBService.instance.getAccount('kas'))!.balance, 100000);
+  });
+
   test(
     'OCRService parses QRIS transfer screenshot lines and ShareImportService delivers payloads once',
     () async {

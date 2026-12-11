@@ -853,10 +853,15 @@ class GoalsScreen extends HookWidget {
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
-                                tr(
-                                  'Saldo ${single.name} tidak cukup (${formatCurrency(single.balance)}).',
-                                  '${single.name} only has ${formatCurrency(single.balance)}.',
-                                ),
+                                single.balance > 0
+                                    ? tr(
+                                        'Saldo ${single.name} hanya ${formatCurrency(single.balance)}.',
+                                        '${single.name} only has ${formatCurrency(single.balance)}.',
+                                      )
+                                    : tr(
+                                        'Saldo ${single.name} sudah tidak cukup.',
+                                        '${single.name} has no balance left.',
+                                      ),
                                 style: TextStyle(color: cs.error, fontSize: 12),
                               ),
                             ),
@@ -986,7 +991,7 @@ class GoalsScreen extends HookWidget {
         final newAmount = goal.currentAmount + amount;
         final from = parts == null || parts.isEmpty
             ? ''
-            : ' · ${parts.map((p) => p.account.name).join(', ')}';
+            : ' · ${tr('dari', 'from')} ${parts.map((p) => p.account.name).join(', ')}';
         if (newAmount >= goal.targetAmount) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
