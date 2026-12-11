@@ -5,6 +5,7 @@ import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart'
 import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
@@ -107,25 +108,6 @@ class ChatScreen extends HookWidget {
           openIouCount.value = ious.length;
         }
       } catch (_) {}
-    }
-
-    // Helper: check if same day
-    bool _isSameDay(DateTime a, DateTime b) {
-      return a.year == b.year && a.month == b.month && a.day == b.day;
-    }
-
-    // Helper: format date separator
-    String _formatDateSeparator(DateTime date) {
-      final now = DateTime.now();
-      final yesterday = now.subtract(const Duration(days: 1));
-
-      if (_isSameDay(date, now)) {
-        return tr('Hari Ini', 'Today');
-      } else if (_isSameDay(date, yesterday)) {
-        return tr('Kemarin', 'Yesterday');
-      } else {
-        return formatLocalizedDate(date, 'EEEE, dd MMMM yyyy');
-      }
     }
 
     // Helper: send system reply
@@ -651,27 +633,6 @@ class ChatScreen extends HookWidget {
         primary: primary,
         destructive: destructive,
         onTap: () => runQuick(label, action),
-      );
-    }
-
-    String typeLabelOf(ParsedTransaction p) => p.type == 'saving'
-        ? tr('Tabungan', 'Savings')
-        : p.type == 'investment'
-        ? tr('Investasi', 'Investment')
-        : (p.isIncome
-              ? tr('Pemasukan', 'Income')
-              : tr('Pengeluaran', 'Expense'));
-
-    String savedLine(ParsedTransaction p) {
-      final cat = (p.category?.trim().isNotEmpty ?? false)
-          ? ' · ${p.category}'
-          : '';
-      final date = (p.date != null && !_isSameDay(p.date!, DateTime.now()))
-          ? ' · ${formatLocalizedDate(p.date!, 'd MMM')}'
-          : '';
-      return tr(
-        '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
-        '✓ Saved: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
       );
     }
 
@@ -1476,34 +1437,6 @@ class ChatScreen extends HookWidget {
 
     promptConfirmRef = promptConfirm;
 
-    // Helper: batch summary
-    String batchSummary(List<ParsedTransaction> list) {
-      final sb = StringBuffer();
-      sb.writeln(
-        tr(
-          'Saya tangkap ${list.length} transaksi:',
-          'I detected ${list.length} transactions:',
-        ),
-      );
-      var i = 1;
-      for (final p in list) {
-        final label = typeLabelOf(p);
-        final dateLabel = p.date != null
-            ? formatLocalizedDate(p.date!, 'dd MMM yyyy')
-            : tr('hari ini', 'today');
-        sb.writeln(
-          '  ${i++}. $label - ${formatCurrency(p.amount, currencyCode: p.currency)} - ${p.category ?? '-'} - $dateLabel',
-        );
-      }
-      sb.writeln(
-        tr(
-          'Simpan semuanya? Pakai tombol di bawah, atau ketik "edit N" untuk ubah item ke-N.',
-          'Save all? Use the buttons below, or type "edit N" to modify item #N.',
-        ),
-      );
-      return sb.toString();
-    }
-
     batchSummaryRef = batchSummary;
 
     // Helper: show edit dialog
@@ -1746,35 +1679,6 @@ class ChatScreen extends HookWidget {
         groupId: selectedGroupId.value,
       );
       return recent.isEmpty ? null : recent.first;
-    }
-
-    DateTime? parseFollowUpDateToken(String token) {
-      final lower = token.trim().toLowerCase();
-      final now = DateTime.now();
-      if (lower == 'hari ini' || lower == 'today') {
-        return DateTime(now.year, now.month, now.day, now.hour, now.minute);
-      }
-      if (lower == 'kemarin' || lower == 'yesterday') {
-        final y = now.subtract(const Duration(days: 1));
-        return DateTime(y.year, y.month, y.day, now.hour, now.minute);
-      }
-      if (lower == 'lusa') {
-        final a = now.subtract(const Duration(days: 2));
-        return DateTime(a.year, a.month, a.day, now.hour, now.minute);
-      }
-      final m = RegExp(
-        r'^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$',
-      ).firstMatch(lower);
-      if (m != null) {
-        final d = int.tryParse(m.group(1)!) ?? 0;
-        final mo = int.tryParse(m.group(2)!) ?? 0;
-        var y = int.tryParse(m.group(3) ?? '') ?? now.year;
-        if (y < 100) y += 2000;
-        if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
-          return DateTime(y, mo, d, now.hour, now.minute);
-        }
-      }
-      return null;
     }
 
     Future<bool> handleFollowUpEdit(String text) async {
@@ -3375,7 +3279,7 @@ class ChatScreen extends HookWidget {
                       final showDate =
                           index == messagesState.value.length - 1 ||
                           (index < messagesState.value.length - 1 &&
-                              !_isSameDay(
+                              !isSameDay(
                                 msg.createdAt,
                                 messagesState.value[index + 1].createdAt,
                               ));
@@ -3402,7 +3306,7 @@ class ChatScreen extends HookWidget {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    _formatDateSeparator(msg.createdAt),
+                                    formatDateSeparator(msg.createdAt),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Theme.of(
