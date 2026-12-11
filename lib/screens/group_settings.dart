@@ -13,6 +13,8 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
+import 'package:catatan_keuangan_pintar/widgets/group_encryption_card.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 
 class GroupSettingsScreen extends StatefulWidget {
   final String groupId;
@@ -120,6 +122,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     );
     if (ok == true) {
       await GroupService.instance.removeMember(m.id);
+      // The removed person still holds the old key; make a new one for the rest.
+      try {
+        await E2ee.service?.rotateIfMembersLeft(widget.groupId);
+      } catch (_) {
+        // The next sync by the owner retries this.
+      }
       await _loadMembers();
     }
   }
@@ -631,6 +639,16 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                   ),
               ],
             ),
+          ),
+
+          GroupEncryptionCard(
+            groupId: widget.groupId,
+            isOwner: _isOwner,
+            memberIds: _members.map((m) => m.userId).toSet(),
+            nameOf: (id) {
+              final m = _members.where((x) => x.userId == id).firstOrNull;
+              return m == null ? tr('Anggota', 'A member') : _displayName(m);
+            },
           ),
 
           // Members List
