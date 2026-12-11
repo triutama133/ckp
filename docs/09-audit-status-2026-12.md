@@ -39,3 +39,7 @@ OPEN = needs a person or a larger project.
 | 6.1 Lints | DONE | `avoid_print`, `use_build_context_synchronously`, dead-code/unused checks on; logging goes through `AppLogger`. |
 | 6.2 Unit tests | DONE | Models round-trip, sync conflict strategies, DB schema upgrade, transfer pairing, queue persistence. |
 | 6.2 70% coverage | OPEN | 34.7% of loaded lines (screens: 14%). The gap is the three big screens and the other `lib/screens/*`; reaching 70% means widget tests for them. Do it together with the screen split above. |
+
+## Added after this audit
+- **Group end-to-end encryption** is built on branch `feat/screens-and-e2ee` (see `docs/10-e2ee.md`). Unit/widget tested with a fake cloud; builds compile for Android and iOS. **Not yet run against the real Supabase project or on a phone**; the SQL migration is not applied.
+- Chat screen split further (message row, sync/reply bars): 4,127 to about 3,520 lines. Dashboard and manual-entry screens are still large (OPEN, optional).

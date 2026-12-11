@@ -2,6 +2,13 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🔒 Group end-to-end encryption (in progress, branch feat/screens-and-e2ee)
+- **Owners can lock a Group with one tap** (Group settings → "Turn on encryption"). Transactions, notes, goals, budgets, chat and the rest of that Group's content are sealed on the phone; the server keeps only unreadable data. Personal data was never uploaded and still is not.
+- **New phone? Another member re-shares the key** the next time they open the app. Until then the new phone shows "Waiting for the key" and holds back uploads rather than sending anything readable.
+- **Removing a member makes a new key** for everyone who stays. A "security key changed" notice and a safety number let members check each other.
+- **Push text for encrypted Groups is generic.** The server still sees the Group name, members and timestamps (see docs/10-e2ee.md).
+- Needs the SQL migration `supabase/migrations/20261212000000_e2ee.sql` applied first.
+
 ### ✨ Smarter, calmer (1.0.38)
 - **New built-in categories:** about 35 clear, generic ones (Food & Drinks, Groceries, Transport, Fuel, Bills, Phone & Data, Rent & Home, Health, Education, Salary, Bonus, Savings…) in both languages, each with its own icon and colour. The old very personal Indonesian list ("Bonus Anak Sekolah", "Kontrakan"…) is no longer added; unused old ones are cleaned out, and anything you already used keeps working and now shows an icon and a translated name. Deleted categories no longer come back on the next launch.
 - **Chat understands more:** "1,5jt" is one amount (it was split in two), "2 hari lalu" / "3 days ago" set the date (it used to read "2" as an amount), "isi gopay 100rb dari bca" becomes a transfer, "what is my balance" / "how much did I spend" work in English, "servis motor" is vehicle care (not a savings fund), "pendapatan freelance 2jt" is an entry, not a summary request, and "listrik" is no longer mistaken for the word "list". Many more English and Indonesian words are recognised.
