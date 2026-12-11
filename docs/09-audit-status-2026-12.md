@@ -1,0 +1,41 @@
+# Audit status (Antigravity audit, checked against the code on 2026-12-12)
+
+Legend: DONE = fixed and tested · DECIDED = deliberately not done, reason given ·
+OPEN = needs a person or a larger project.
+
+## Critical hazards
+| # | Item | Status | Notes |
+|---|---|---|---|
+| H1 | Logout loses personal data | DONE (differently) | Logout warns, offers a JSON backup, and keeps personal data on the phone to restore at next login. Personal data is **not** synced to the cloud on purpose (privacy promise: only Group rows sync). |
+| H2 | Transfers counted as income | DONE | `ledger_rules.dart` + tests. Since DB v33 both halves share `transactions.transferId`, so deleting one removes the other exactly (older rows fall back to amount/time matching). The column is local only. |
+| H3 | Deep links | DONE | `ckp://invite` registered on Android and iOS; the reset-password link was removed (reset uses an emailed code). |
+| H4 | `group_reset` roles | DONE | owner/admin only, checked by the Edge Function. |
+| H5 | iOS FastText stub | DONE | Returns no predictions; the parser falls back to its rules. |
+
+## Architecture
+| Item | Status | Notes |
+|---|---|---|
+| 3.1 God objects | PARTLY DONE / DECIDED | Schema + migrations → `db_schema.dart`; group notifications → `group_notifier.dart`; dashboard / manual-entry helper widgets → `lib/widgets`; chat text helpers → `chat_text.dart`. `db_service.dart` 4,900→~3,800 lines. The remaining size is in the build methods of `chat_screen.dart` (~4,000), `dashboard_screen.dart` (~2,300), `manual_transaction_screen.dart` (~2,050): one HookWidget each, with hundreds of closures sharing hook state. Splitting them needs a controller rewrite per screen and screen-level tests first. Not attempted blind. |
+| 3.2 Riverpod | DONE | Removed (it had no providers). |
+| 3.3 Navigation | DONE | No `Navigator.push` left; router redirects on session change. |
+
+## Database and sync
+| Item | Status | Notes |
+|---|---|---|
+| 4.1 Indexes | DONE | 18 indexes, tested. |
+| 4.2 Sync queue | DONE | Pending uploads are saved on disk and reloaded for the same user. |
+
+## Security
+| Item | Status | Notes |
+|---|---|---|
+| 5.1 Rotate credentials | OPEN (owner) | Do in the Supabase and Firebase consoles. The Firebase client config files stay tracked (client IDs, accepted earlier). |
+| 5.2 Outbox worker auth | DONE | Bearer token required. |
+| 5.3 Stray files | DONE | `.pid`/`.bak`/state/coverage files untracked and ignored; the unauthenticated prototype server archived under `docs/archive/vps-server-prototype/` with a do-not-deploy note. |
+| 5.4 Account deletion | DONE | `delete-user` Edge Function, called by the app. |
+
+## Testing
+| Item | Status | Notes |
+|---|---|---|
+| 6.1 Lints | DONE | `avoid_print`, `use_build_context_synchronously`, dead-code/unused checks on; logging goes through `AppLogger`. |
+| 6.2 Unit tests | DONE | Models round-trip, sync conflict strategies, DB schema upgrade, transfer pairing, queue persistence. |
+| 6.2 70% coverage | OPEN | 34.7% of loaded lines (screens: 14%). The gap is the three big screens and the other `lib/screens/*`; reaching 70% means widget tests for them. Do it together with the screen split above. |
