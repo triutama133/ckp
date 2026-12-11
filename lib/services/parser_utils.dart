@@ -1,16 +1,16 @@
 /// Pure text-parsing helpers used by ParserService.
 /// No I/O or singletons here, so everything is unit-testable.
 
-const _thousandSuffix = r'(?:rb|ribu|k)';
-const _millionSuffix = r'(?:jt|juta|m)';
-const _billionSuffix = r'(?:miliar|milyar|b)';
+const _thousandSuffix = r'(?:rb|ribu|thousand|k)';
+const _millionSuffix = r'(?:jt|juta|million|m)';
+const _billionSuffix = r'(?:miliar|milyar|billion|b)';
 
 double _multiplierFor(String suffix) {
   final s = suffix.trim().toLowerCase();
   if (s.isEmpty) return 1;
-  if (s == 'rb' || s == 'ribu' || s == 'k') return 1000;
-  if (s == 'jt' || s == 'juta' || s == 'm') return 1000000;
-  if (s == 'miliar' || s == 'milyar' || s == 'b') return 1000000000;
+  if (s == 'rb' || s == 'ribu' || s == 'thousand' || s == 'k') return 1000;
+  if (s == 'jt' || s == 'juta' || s == 'million' || s == 'm') return 1000000;
+  if (s == 'miliar' || s == 'milyar' || s == 'billion' || s == 'b') return 1000000000;
   return 1;
 }
 

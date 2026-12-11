@@ -279,7 +279,9 @@ class ParserService {
     strip(
       r'(?:rp\.?|idr|usd|us\$|\$|€|£)\s*\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|m)?(?![a-z])',
     );
-    strip(r'\b\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|rupiah|perak|dollars?|bucks)\b');
+    strip(
+      r'\b\d[\d.,]*\s*(?:rb|ribu|thousand|k|jt|juta|million|billion|rupiah|perak|dollars?|bucks)\b',
+    );
     final hasMultiplier = RegExp(
       r'\b\d+\s*x\b|\bx\s*\d+\b',
       caseSensitive: false,
@@ -2094,7 +2096,7 @@ class ParserService {
   /// and "sepatu 500rb diskon 50rb" stay as one.
   List<String> _splitImplicitItems(String text) {
     final amt = RegExp(
-      r'(?:rp\.?\s*)?\d+(?:[.,]\d+)*\s*(?:rb|ribu|jt|juta|k)\b|\brp\.?\s*\d+(?:[.,]\d+)*',
+      r'(?:rp\.?\s*)?\d+(?:[.,]\d+)*\s*(?:rb|ribu|thousand|jt|juta|million|k)\b|\brp\.?\s*\d+(?:[.,]\d+)*',
       caseSensitive: false,
     );
     final hits = amt.allMatches(text).toList();

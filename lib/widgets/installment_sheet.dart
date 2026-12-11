@@ -31,8 +31,19 @@ class InstallmentsBanner extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final f = context.finance;
-    final monthlyTotal = plans.fold<double>(0, (s, p) => s + p.monthlyAmount);
-    final debtTotal = plans.fold<double>(0, (s, p) => s + p.remainingTotal);
+    // Each plan keeps its own currency: Rp 100.000 is not $100,000.
+    String sumBy(double Function(InstallmentPlan) pick) {
+      final byCurrency = <String, double>{};
+      for (final p in plans) {
+        byCurrency[p.currency] = (byCurrency[p.currency] ?? 0) + pick(p);
+      }
+      return byCurrency.entries
+          .map((e) => formatCurrency(e.value, currencyCode: e.key))
+          .join(' + ');
+    }
+
+    final monthlyTotal = sumBy((p) => p.monthlyAmount);
+    final debtTotal = sumBy((p) => p.remainingTotal);
 
     return Container(
       margin: const EdgeInsets.only(top: 6),
@@ -60,8 +71,8 @@ class InstallmentsBanner extends StatelessWidget {
                 ),
                 Text(
                   tr(
-                    '${plans.length} aktif · ${formatCurrency(monthlyTotal)}/bln · sisa ${formatCurrency(debtTotal)}',
-                    '${plans.length} active · ${formatCurrency(monthlyTotal)}/mo · ${formatCurrency(debtTotal)} left',
+                    '${plans.length} aktif · $monthlyTotal/bln · sisa $debtTotal',
+                    '${plans.length} active · $monthlyTotal/mo · $debtTotal left',
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -368,6 +379,7 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
                               ),
                               MoneyText(
                                 p.monthlyAmount,
+                                currencyCode: p.currency,
                                 color: f.expense,
                                 style: tt.labelLarge?.copyWith(
                                   fontWeight: FontWeight.w800,
@@ -383,8 +395,8 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
                               Expanded(
                                 child: Text(
                                   tr(
-                                    '${p.paidMonths}/${p.totalMonths} bln · sisa ${formatCurrency(p.remainingTotal)} · lunas $payoff',
-                                    '${p.paidMonths}/${p.totalMonths} mo · ${formatCurrency(p.remainingTotal)} left · payoff $payoff',
+                                    '${p.paidMonths}/${p.totalMonths} bln · sisa ${formatCurrency(p.remainingTotal, currencyCode: p.currency)} · lunas $payoff',
+                                    '${p.paidMonths}/${p.totalMonths} mo · ${formatCurrency(p.remainingTotal, currencyCode: p.currency)} left · payoff $payoff',
                                   ),
                                   style: tt.bodySmall?.copyWith(
                                     color: cs.onSurfaceVariant,

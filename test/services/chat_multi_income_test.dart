@@ -155,6 +155,17 @@ void main() {
     expect(txs.every((t) => t.isIncome && t.type == 'income'), isTrue);
   });
 
+  test('English thousand / million / billion are amounts', () async {
+    final a = await parse('Income to BRI: salary 10 million, bonus 5 million');
+    expect(a.map((t) => t.amount), [10000000, 5000000]);
+    expect(a.every((t) => t.isIncome && t.accountId == 'acc_bri'), isTrue);
+    expect(a.map((t) => t.description?.toLowerCase()), ['salary', 'bonus']);
+
+    expect((await parse('rent 1.5 million')).single.amount, 1500000);
+    expect((await parse('coffee 20 thousand')).single.amount, 20000);
+    expect((await parse('car 2 billion')).single.amount, 2000000000);
+  });
+
   test('ordinary sentences are left alone', () async {
     final one = await parse('makan siang 25rb ke BRI');
     expect(one.length, 1);

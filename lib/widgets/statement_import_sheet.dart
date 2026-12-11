@@ -75,15 +75,39 @@ class _StatementPreviewSheetState extends State<_StatementPreviewSheet> {
   Future<void> _loadAccounts() async {
     final all = await DBService.instance.getAccounts();
     final scoped = all.where((a) {
+      if (DBService.instance.isVirtualUnassignedAccountId(a.id)) return false;
       if (widget.groupId != null) {
         return a.scope == 'group' && a.groupId == widget.groupId;
       }
       return a.scope == 'personal' || a.groupId == null;
     }).toList();
+    // Default to the account this person uses most, so a statement does not
+    // land in "Unassigned" by accident.
+    String? preferred;
+    if (scoped.length == 1) {
+      preferred = scoped.first.id;
+    } else if (scoped.isNotEmpty) {
+      try {
+        final db = await DBService.instance.database;
+        final rows = await db.rawQuery(
+          'SELECT accountId, COUNT(1) AS c FROM transactions '
+          'WHERE accountId IS NOT NULL AND deletedAt IS NULL '
+          'GROUP BY accountId ORDER BY c DESC',
+        );
+        final ids = scoped.map((a) => a.id).toSet();
+        for (final r in rows) {
+          final id = r['accountId'] as String?;
+          if (id != null && ids.contains(id)) {
+            preferred = id;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _accounts = scoped;
-      if (scoped.length == 1) _accountId = scoped.first.id;
+      _accountId = preferred;
     });
   }
 
