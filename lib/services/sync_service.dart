@@ -769,20 +769,13 @@ class SyncService {
         local['openingBalance'] = localExisting.first['openingBalance'] ?? 0;
       }
 
-      if (strategy == 'remote_wins') {
-        await db.update(table, local, where: 'id = ?', whereArgs: [id]);
-        continue;
-      }
-
-      if (strategy == 'local_wins') {
-        // keep local
-        continue;
-      }
-
-      // last_write_wins
       final localUpdated = (localExisting.first['updatedAt'] as int?) ?? 0;
       final remoteUpdated = local['updatedAt'] as int? ?? 0;
-      if (remoteUpdated >= localUpdated) {
+      if (shouldApplyRemote(
+        strategy: strategy,
+        localUpdatedAt: localUpdated,
+        remoteUpdatedAt: remoteUpdated,
+      )) {
         await db.update(table, local, where: 'id = ?', whereArgs: [id]);
       }
     }
@@ -794,6 +787,20 @@ class SyncService {
     }
 
     AppLogger.info('  ✅ Table $table sync complete\n');
+  }
+
+  /// Decides whether a downloaded row replaces the local copy of the same row.
+  /// `remote_wins` always does, `local_wins` never does, and
+  /// `last_write_wins` (the default) does when the cloud copy is at least as
+  /// new as the local one.
+  static bool shouldApplyRemote({
+    required String strategy,
+    required int localUpdatedAt,
+    required int remoteUpdatedAt,
+  }) {
+    if (strategy == 'remote_wins') return true;
+    if (strategy == 'local_wins') return false;
+    return remoteUpdatedAt >= localUpdatedAt;
   }
 
   bool _hasUserId(String table) {

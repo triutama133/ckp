@@ -202,8 +202,9 @@ void main() {
     expect(plan.accountId, isNotNull);
 
     await say('kredivo 200rb x 3 bln pakai BCA', 'b');
-    final titles = (await DBService.instance.getActiveInstallments())
-        .map((p) => p.title);
+    final titles = (await DBService.instance.getActiveInstallments()).map(
+      (p) => p.title,
+    );
     expect(titles, contains('Kredivo'));
   });
 
@@ -230,17 +231,19 @@ void main() {
     );
   });
 
-  test('deleting the just-made payment lets it be paid again at once',
-      () async {
-    await addBca();
-    await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
-    final first = await say('bayar cicilan hp', 'b');
-    await DBService.instance.deleteTransactionsSoft([
-      for (final t in first.transactions) t.id,
-    ]);
-    final again = await say('bayar cicilan hp', 'c');
-    expect(again.transactions, hasLength(1));
-  });
+  test(
+    'deleting the just-made payment lets it be paid again at once',
+    () async {
+      await addBca();
+      await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
+      final first = await say('bayar cicilan hp', 'b');
+      await DBService.instance.deleteTransactionsSoft([
+        for (final t in first.transactions) t.id,
+      ]);
+      final again = await say('bayar cicilan hp', 'c');
+      expect(again.transactions, hasLength(1));
+    },
+  );
 
   test('the logout summary counts open IOUs and installments', () async {
     await addBca();

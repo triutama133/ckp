@@ -97,10 +97,11 @@ void main() {
     expect(txs.map((t) => t.amount), [10000000, 5000000, 5000000]);
     expect(txs.every((t) => t.isIncome && t.type == 'income'), isTrue);
     expect(txs.every((t) => t.accountId == 'acc_bri'), isTrue);
-    expect(
-      txs.map((t) => t.description?.toLowerCase()),
-      ['gaji', 'bonus', 'tunjangan'],
-    );
+    expect(txs.map((t) => t.description?.toLowerCase()), [
+      'gaji',
+      'bonus',
+      'tunjangan',
+    ]);
   }
 
   test('"Pendapatan ke BRI:" header puts every item into BRI', () async {
@@ -111,14 +112,16 @@ void main() {
     );
   });
 
-  test('"Semua masuk dalam BRI" closing clause puts every item into BRI',
-      () async {
-    expectThreeIncomesInBri(
-      await parse(
-        'Gaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta. Semua masuk dalam BRI',
-      ),
-    );
-  });
+  test(
+    '"Semua masuk dalam BRI" closing clause puts every item into BRI',
+    () async {
+      expectThreeIncomesInBri(
+        await parse(
+          'Gaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta. Semua masuk dalam BRI',
+        ),
+      );
+    },
+  );
 
   test('other wordings of the same idea', () async {
     for (final text in [
@@ -130,17 +133,20 @@ void main() {
     }
   });
 
-  test('an account that does not exist yet is created once, not per item',
-      () async {
-    final txs = await parse(
-      'Pendapatan ke Mandiri:\nGaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta',
-    );
-    expect(txs.map((t) => t.accountName).toSet(), {'Mandiri'});
-    expect(txs.map((t) => t.accountId).toSet().length, 1);
-    final mandiri = (await DBService.instance.getAccounts())
-        .where((a) => a.name == 'Mandiri');
-    expect(mandiri.length, 1);
-  });
+  test(
+    'an account that does not exist yet is created once, not per item',
+    () async {
+      final txs = await parse(
+        'Pendapatan ke Mandiri:\nGaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta',
+      );
+      expect(txs.map((t) => t.accountName).toSet(), {'Mandiri'});
+      expect(txs.map((t) => t.accountId).toSet().length, 1);
+      final mandiri = (await DBService.instance.getAccounts()).where(
+        (a) => a.name == 'Mandiri',
+      );
+      expect(mandiri.length, 1);
+    },
+  );
 
   test('"Pengeluaran pakai BRI:" header covers expenses too', () async {
     final txs = await parse('Pengeluaran pakai BRI: makan 20rb, bensin 30rb');
@@ -181,19 +187,21 @@ void main() {
     expect(i['intent'], isNot('create'));
   });
 
-  test('saved through the widget/quick-reply path, BRI receives 20 million',
-      () async {
-    final result = await QuickReplyNotificationService.instance
-        .processReplyText(
-      'Pendapatan ke BRI:\nGaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta',
-    );
-    expect(result.replyText, isNotEmpty);
-    final accounts = {
-      for (final a in await DBService.instance.getAccounts()) a.id: a,
-    };
-    expect(accounts['acc_bri']!.balance, 20000000);
-    expect(accounts['acc_bca']!.balance, 0);
-    final txs = await db.query('transactions');
-    expect(txs.length, 3);
-  });
+  test(
+    'saved through the widget/quick-reply path, BRI receives 20 million',
+    () async {
+      final result = await QuickReplyNotificationService.instance
+          .processReplyText(
+            'Pendapatan ke BRI:\nGaji 10 Juta, Bonus 5 juta, Tunjangan 5 juta',
+          );
+      expect(result.replyText, isNotEmpty);
+      final accounts = {
+        for (final a in await DBService.instance.getAccounts()) a.id: a,
+      };
+      expect(accounts['acc_bri']!.balance, 20000000);
+      expect(accounts['acc_bca']!.balance, 0);
+      final txs = await db.query('transactions');
+      expect(txs.length, 3);
+    },
+  );
 }
