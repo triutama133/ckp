@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/services/push_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 
 /// Realtime sync service: listens to Supabase Postgres changes for all group tables.
 /// When any group member makes changes, all other members get instant updates.
@@ -218,10 +219,14 @@ class RealtimeSyncService {
           whereArgs: [msgId],
         );
       } else {
+        // Encrypted messages are opened first; if the key has not arrived the
+        // message is picked up by the next full download.
+        final openedMsg = await E2ee.openRow('messages', msgData);
+        if (openedMsg == null) return;
         // Convert snake_case to camelCase
-        final localMsg = _fromRemote('messages', msgData);
+        final localMsg = _fromRemote('messages', openedMsg);
         AppLogger.info(
-          '   📝 Converted to localMsg: id=${localMsg['id']}, groupId=${localMsg['groupId']}, text=${localMsg['text']?.toString().substring(0, 30)}...',
+          '   📝 Converted to localMsg: id=${localMsg['id']}, groupId=${localMsg['groupId']}',
         );
 
         final existing = await db.query(
@@ -310,8 +315,14 @@ class RealtimeSyncService {
           whereArgs: [id],
         );
       } else {
+        // Encrypted rows are opened first (skipped until the key arrives).
+        final openedData = await E2ee.openRow(
+          table,
+          Map<String, dynamic>.from(data),
+        );
+        if (openedData == null) return;
         // Convert remote snake_case to local camelCase
-        final localData = _fromRemote(table, Map<String, dynamic>.from(data));
+        final localData = _fromRemote(table, openedData);
         changedGroupId = localData['groupId'] as String?;
 
         final existing = await db.query(
@@ -509,6 +520,9 @@ class RealtimeSyncService {
 
     remote.forEach((key, value) {
       if (exclude.contains(key)) return;
+      // Encryption bookkeeping lives only in the cloud.
+      if (key == 'enc' || key == 'key_version') return;
+      if (table == 'groups' && key == 'encrypted') return;
       final localKey = _toCamelKey(key);
       if (table == 'categories' && localKey == 'accountId') return;
       if (_isDateField(localKey)) {

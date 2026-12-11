@@ -8,6 +8,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 
 /// Professional auto-sync service for offline-first architecture
 /// Local-first: all data saved locally first, then synced to cloud when network available
@@ -33,6 +34,14 @@ class AutoSyncService {
   void _enqueue(String table, Map<String, dynamic> row) {
     _pendingSync.putIfAbsent(table, () => []).add(row);
     unawaited(_savePending());
+  }
+
+  /// Uploads one row, sealed first when its Group is encrypted. Throws
+  /// [GroupKeyUnavailable] (so the caller keeps it queued) rather than ever
+  /// sending an encrypted Group's data readable.
+  Future<void> _upsertSealed(String table, Map<String, dynamic> row) async {
+    final sealed = await E2ee.sealRow(table, row);
+    await Supabase.instance.client.from(table).upsert(sealed);
   }
 
   Future<void> _savePending() async {
@@ -182,12 +191,12 @@ class AutoSyncService {
 
     try {
       try {
-        await Supabase.instance.client.from('messages').upsert(row);
+        await _upsertSealed('messages', row);
       } catch (e) {
         // The cloud may not have the card column yet: send the text alone.
         if (!row.containsKey('card')) rethrow;
         final plain = {...row}..remove('card');
-        await Supabase.instance.client.from('messages').upsert(plain);
+        await _upsertSealed('messages', plain);
       }
     } catch (e) {
       _enqueue('messages', row);
@@ -294,7 +303,7 @@ class AutoSyncService {
     String? goalId,
   }) async {
     try {
-      await Supabase.instance.client.from('transactions').upsert({
+      await _upsertSealed('transactions', {
         'id': transaction.id,
         'message_id': transaction.messageId,
         'amount': transaction.amount,
@@ -349,10 +358,20 @@ class AutoSyncService {
           );
         }
         try {
-          await Supabase.instance.client
-              .from('transactions')
-              .upsert(pendingTransactions);
-          _pendingSync['transactions'] = [];
+          // Sealed for encrypted Groups; rows whose key has not arrived stay
+          // queued (never sent readable).
+          final ready = await E2ee.sealRows(
+            'transactions',
+            pendingTransactions,
+          );
+          if (ready.isNotEmpty) {
+            await Supabase.instance.client.from('transactions').upsert(ready);
+          }
+          final sentIds = {for (final r in ready) r['id']};
+          _pendingSync['transactions'] = [
+            for (final r in pendingTransactions)
+              if (!sentIds.contains(r['id'])) r,
+          ];
           await _savePending();
         } catch (_) {
           // Keep in queue for retry
@@ -362,17 +381,22 @@ class AutoSyncService {
       final pendingMessages = _pendingSync['messages'] ?? [];
       if (pendingMessages.isNotEmpty) {
         try {
-          try {
-            await Supabase.instance.client
-                .from('messages')
-                .upsert(pendingMessages);
-          } catch (_) {
-            // The cloud may not have the card column yet: text only.
-            await Supabase.instance.client.from('messages').upsert([
-              for (final m in pendingMessages) {...m}..remove('card'),
-            ]);
+          final ready = await E2ee.sealRows('messages', pendingMessages);
+          if (ready.isNotEmpty) {
+            try {
+              await Supabase.instance.client.from('messages').upsert(ready);
+            } catch (_) {
+              // The cloud may not have the card column yet: text only.
+              await Supabase.instance.client.from('messages').upsert([
+                for (final m in ready) {...m}..remove('card'),
+              ]);
+            }
           }
-          _pendingSync['messages'] = [];
+          final sentIds = {for (final r in ready) r['id']};
+          _pendingSync['messages'] = [
+            for (final r in pendingMessages)
+              if (!sentIds.contains(r['id'])) r,
+          ];
           await _savePending();
         } catch (_) {
           // Keep in queue for retry

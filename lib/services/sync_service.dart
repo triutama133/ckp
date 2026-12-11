@@ -1,5 +1,8 @@
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
+import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/group_encryption.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -133,7 +136,20 @@ class SyncService {
     // These groups were created BEFORE this user's lastSync, so the timestamp filter would skip them.
     // Use lastSync=0 for all group-dependent tables to ensure we download ALL historical data.
     final newGroupIds = memberGroupIds.difference(initialGroupIds);
-    final groupDataLastSync = newGroupIds.isNotEmpty ? 0 : lastSyncWithBuffer;
+    // Encryption: learn which Groups are encrypted, collect keys others shared,
+    // and share mine. Groups with rows that could not be opened before (key
+    // had not arrived) are downloaded again from the start.
+    await E2ee.syncGroups(groupIds);
+    final redownloadGroups = await E2ee.takeRedownloadGroups();
+    for (final g in E2ee.takeKeyArrived()) {
+      // Rows this phone had to hold back go up in this very pass.
+      await GroupEncryption.touchRows(g, onlyMine: true);
+      unawaited(AutoSyncService.instance.syncNow()); // queued chat messages
+    }
+    final groupDataLastSync =
+        (newGroupIds.isNotEmpty || redownloadGroups.isNotEmpty)
+        ? 0
+        : lastSyncWithBuffer;
     if (newGroupIds.isNotEmpty) {
       AppLogger.info(
         '🆕 Discovered ${newGroupIds.length} NEW group(s): ${newGroupIds.join(", ")}',
@@ -400,7 +416,7 @@ class SyncService {
     );
     if (localRows.isNotEmpty) {
       AppLogger.info('  ⬆️  Uploading ${localRows.length} local changes...');
-      final payload = localRows
+      var payload = localRows
           .map((row) => _toRemote(table, row, userId))
           .toList();
 
@@ -482,7 +498,7 @@ class SyncService {
       if (table == 'categories') {
         for (var item in payload) {
           AppLogger.info(
-            '  📤 Category upload: ${item['name']} | accountId: ${item['account_id']} | userId: ${item['user_id']}',
+            '  📤 Category upload: ${item['id']} | userId: ${item['user_id']}',
           );
         }
       }
@@ -491,7 +507,7 @@ class SyncService {
       if (table == 'accounts') {
         for (var item in payload) {
           AppLogger.info(
-            '  📤 Account upload: ${item['name']} | groupId: ${item['group_id']} | userId: ${item['user_id']} | scope: ${item['scope']}',
+            '  📤 Account upload: ${item['id']} | groupId: ${item['group_id']} | userId: ${item['user_id']} | scope: ${item['scope']}',
           );
         }
       }
@@ -520,6 +536,16 @@ class SyncService {
         if (payload.isEmpty) {
           AppLogger.info('  ⏭️  No group_members to upload after filtering');
         }
+      }
+
+      // End-to-end encryption: rows of an encrypted Group are sealed here, and
+      // held back (never sent readable) until this phone has the key.
+      final held = payload.length;
+      payload = await E2ee.sealRows(table, payload);
+      if (payload.length != held) {
+        AppLogger.info(
+          '  🔒 ${held - payload.length} row(s) of $table held back until the Group key arrives',
+        );
       }
 
       // Upload with RLS error handling
@@ -722,7 +748,11 @@ class SyncService {
 
     for (final r in remoteRows) {
       final remote = Map<String, dynamic>.from(r as Map);
-      final local = _fromRemote(table, remote);
+      // Encrypted rows are opened first; one whose key has not arrived is
+      // skipped now and fetched again once it has.
+      final opened = await E2ee.openRow(table, remote);
+      if (opened == null) continue;
+      final local = _fromRemote(table, opened);
       final id = local['id'];
       if (id == null) continue;
 
@@ -933,6 +963,9 @@ class SyncService {
 
     remote.forEach((key, value) {
       if (exclude.contains(key)) return;
+      // Encryption bookkeeping lives only in the cloud.
+      if (key == 'enc' || key == 'key_version') return;
+      if (table == 'groups' && key == 'encrypted') return;
 
       final localKey = _toCamelKey(key);
       if (table == 'categories' && localKey == 'accountId') return;

@@ -58,13 +58,39 @@ class E2ee {
       try {
         await s.refreshGroup(g);
         if (!await s.isEncrypted(g)) continue;
-        if (await s.fetchMyKeys(g)) await _markRedownload(g);
+        if (await s.fetchMyKeys(g)) {
+          // A key just arrived: read what could not be opened before, and send
+          // what this phone had to hold back. (After this sync pass.)
+          await _markRedownload(g);
+          _keyArrived.add(g);
+        }
         await s.shareMissingKeys(g);
       } catch (e) {
         AppLogger.warn('E2EE: sync failed for group $g: $e');
       }
     }
     changes.value++;
+  }
+
+  static final Set<String> _keyArrived = {};
+
+  /// Groups whose key arrived during the last [syncGroups]; the caller sends
+  /// held-back data for them and clears the set.
+  static Set<String> takeKeyArrived() {
+    final out = {..._keyArrived};
+    _keyArrived.clear();
+    return out;
+  }
+
+  /// Whether this phone knows [groupId] to be encrypted.
+  static Future<bool> isGroupEncrypted(String groupId) async {
+    final s = service;
+    if (s == null) return false;
+    try {
+      return await s.isEncrypted(groupId);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Seals rows for upload. Rows of an encrypted Group whose key this phone does

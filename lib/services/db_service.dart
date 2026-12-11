@@ -14,6 +14,7 @@ import 'package:catatan_keuangan_pintar/services/db_schema.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 import 'package:catatan_keuangan_pintar/services/group_notifier.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
@@ -100,6 +101,14 @@ class DBService {
     data: data,
   );
 
+  /// Direct upload of one Group row. Sealed first when the Group is
+  /// encrypted; throws (and so uploads nothing) when the key is not here yet,
+  /// leaving the row for the regular sync, which holds it back the same way.
+  Future<void> _upsertSealed(String table, Map<String, dynamic> row) async {
+    final sealed = await E2ee.sealRow(table, row);
+    await _supabase.from(table).upsert(sealed);
+  }
+
   Future<void> _upsertRemoteGroupAccount(
     Account account, {
     int? deletedAtMs,
@@ -126,11 +135,11 @@ class DBService {
     };
     try {
       try {
-        await _supabase.from('accounts').upsert(row);
+        await _upsertSealed('accounts', row);
       } catch (e) {
         if (!e.toString().contains('opening_balance')) rethrow;
         final fallback = {...row}..remove('opening_balance');
-        await _supabase.from('accounts').upsert(fallback);
+        await _upsertSealed('accounts', fallback);
       }
     } catch (_) {}
   }
@@ -143,7 +152,7 @@ class DBService {
     final groupId = goal.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('goals').upsert({
+      await _upsertSealed('goals', {
         'id': goal.id,
         'name': goal.name,
         'description': goal.description,
@@ -178,7 +187,7 @@ class DBService {
     final groupId = type.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('gold_types').upsert({
+      await _upsertSealed('gold_types', {
         'id': type.id,
         'name': type.name,
         'price_per_gram': type.pricePerGram,
@@ -203,7 +212,7 @@ class DBService {
     final groupId = holding.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('gold_holdings').upsert({
+      await _upsertSealed('gold_holdings', {
         'id': holding.id,
         'type_id': holding.typeId,
         'grams': holding.grams,
@@ -228,7 +237,7 @@ class DBService {
     final groupId = tx.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('gold_transactions').upsert({
+      await _upsertSealed('gold_transactions', {
         'id': tx.id,
         'type_id': tx.typeId,
         'tx_type': tx.txType,
@@ -3306,7 +3315,7 @@ class DBService {
     final groupId = budget.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('budgets').upsert({
+      await _upsertSealed('budgets', {
         'id': budget.id,
         'category': budget.category,
         'limit_amount': budget.limitAmount,
@@ -3410,7 +3419,7 @@ class DBService {
     final groupId = rule.groupId;
     if (groupId == null || groupId.isEmpty) return;
     try {
-      await _supabase.from('recurring_rules').upsert({
+      await _upsertSealed('recurring_rules', {
         'id': rule.id,
         'title': rule.title,
         'amount': rule.amount,

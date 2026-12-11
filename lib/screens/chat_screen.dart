@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_message_item.dart';
+import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_bars.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
@@ -178,6 +179,7 @@ class ChatScreen extends HookWidget {
             .timeout(const Duration(seconds: 2));
         if (rows is! List) return;
 
+        final encrypted = await E2ee.isGroupEncrypted(groupId);
         final payloads = <Map<String, dynamic>>[];
         for (final r in rows) {
           final uid = (r as Map)['user_id']?.toString();
@@ -187,7 +189,10 @@ class ChatScreen extends HookWidget {
             'id': uuid.v4(),
             'user_id': uid,
             'title': 'Pesan baru di grup',
-            'body': text.length > 80 ? '${text.substring(0, 80)}...' : text,
+            // An encrypted Group never puts message text into a notification.
+            'body': encrypted
+                ? tr('Pesan baru', 'New message')
+                : (text.length > 80 ? '${text.substring(0, 80)}...' : text),
             'type': 'chat',
             'data': {'group_id': groupId},
             'created_at': DateTime.now().toUtc().toIso8601String(),
@@ -233,7 +238,10 @@ class ChatScreen extends HookWidget {
           value: groupId,
         ),
         callback: (payload) async {
-          final data = payload.newRecord;
+          // Encrypted messages are opened here; one whose key has not arrived
+          // is picked up by the next catch-up.
+          final data = await E2ee.openRow('messages', payload.newRecord);
+          if (data == null) return;
           final msgId = data['id']?.toString();
           if (msgId == null) return;
 
@@ -286,6 +294,8 @@ class ChatScreen extends HookWidget {
       final gid = selectedGroupId.value;
       if (gid == null) return;
       try {
+        // Pick up the Group key if someone shared it, and share it onward.
+        await E2ee.syncGroups([gid]);
         final rows = await Supabase.instance.client
             .from('messages')
             .select()
@@ -297,9 +307,14 @@ class ChatScreen extends HookWidget {
 
         final known = {for (final m in messagesState.value) m.id};
         var added = false;
-        for (final r in rows) {
-          final id = r['id']?.toString();
+        for (final raw in rows) {
+          final id = raw['id']?.toString();
           if (id == null || known.contains(id)) continue;
+          final r = await E2ee.openRow(
+            'messages',
+            Map<String, dynamic>.from(raw),
+          );
+          if (r == null) continue; // sealed and the key is not here yet
           final senderId = r['user_id']?.toString();
           await DBService.instance.insertMessage(
             Message(
