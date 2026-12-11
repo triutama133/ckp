@@ -314,6 +314,7 @@ class QuickReplyNotificationService {
     String? groupId,
   }) async {
     await ensureBootstrapped();
+    _turnMessageIds.clear();
 
     final trimmed = rawText.trim();
     if (trimmed.isEmpty) {
@@ -333,6 +334,7 @@ class QuickReplyNotificationService {
       userId: AuthService.instance.userId,
     );
     await DBService.instance.insertMessage(userMsg);
+    _turnMessageIds.add(userMsgId);
     if (targetGroupId != null) {
       unawaited(AutoSyncService.instance.syncMessage(userMsg));
     }
@@ -733,10 +735,17 @@ class QuickReplyNotificationService {
       card: encodeCard(card),
     );
     await DBService.instance.insertMessage(msg);
+    _turnMessageIds.add(msg.id);
     if (groupId != null) {
       unawaited(AutoSyncService.instance.syncMessage(msg));
     }
   }
+
+  final List<String> _turnMessageIds = [];
+
+  /// Chat messages (the typed line and the reply card) written by the last
+  /// [processReplyText] call, so Undo can remove them along with the entry.
+  List<String> get lastTurnMessageIds => List.unmodifiable(_turnMessageIds);
 
   /// Test helper so isolated unit tests can reset bootstrap state cleanly.
   @visibleForTesting

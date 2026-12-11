@@ -414,7 +414,14 @@ class _QuickAddApp extends StatelessWidget {
           process: _processAndRefreshWidget,
           undo: (ids) async {
             await QuickReplyNotificationService.instance.ensureBootstrapped();
+            final messageIds =
+                QuickReplyNotificationService.instance.lastTurnMessageIds;
             await DBService.instance.deleteTransactionsSoft(ids);
+            // The typed line and the "Saved" card go too, so Chat does not
+            // show an entry that no longer exists.
+            for (final id in messageIds) {
+              await DBService.instance.deleteMessage(id);
+            }
             unawaited(HomeWidgetService.instance.refreshFromLedger());
           },
           loadHabits: () async {

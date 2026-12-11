@@ -371,15 +371,23 @@ void main() {
         createdAt: DateTime.now(),
       ),
     );
-    final res = await QuickReplyNotificationService.instance
-        .processReplyText('kopi 18rb');
+    final res = await QuickReplyNotificationService.instance.processReplyText(
+      'kopi 18rb',
+    );
     expect(res.saved, isTrue);
     expect(res.savedIds, hasLength(1));
     expect((await DBService.instance.getAccount('kas'))!.balance, 82000);
 
+    final messageIds =
+        QuickReplyNotificationService.instance.lastTurnMessageIds;
+    expect(messageIds.length, 2); // the typed line and the reply card
     await DBService.instance.deleteTransactionsSoft(res.savedIds);
+    for (final id in messageIds) {
+      await DBService.instance.deleteMessage(id);
+    }
 
     expect((await DBService.instance.getAccount('kas'))!.balance, 100000);
+    expect(await DBService.instance.getMessages(), isEmpty);
   });
 
   test(
