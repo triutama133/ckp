@@ -853,6 +853,15 @@ class ChatCommandService {
     }
 
     final plan = matches.first;
+    if (await wasInstallmentJustPaid(plan)) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '⏱️ Cicilan "${plan.title}" baru saja dibayar (${plan.paidMonths}/${plan.totalMonths}). Tidak dicatat dua kali. Mau bayar bulan berikutnya juga? Coba lagi beberapa menit lagi.',
+          '⏱️ "${plan.title}" was just paid (${plan.paidMonths}/${plan.totalMonths}), so it was not recorded twice. To pay the next month too, try again in a few minutes.',
+        ),
+      );
+    }
     final (updated, tx) = await payInstallmentMonth(plan, messageId: messageId);
     return ChatCommandResult(
       handled: true,
@@ -913,6 +922,16 @@ class ChatCommandService {
             'The "$name" installment is not tracked. To track it, type e.g. "installment $name ${formatCurrency(tx.amount, currencyCode: tx.currency)} x 12 months".',
       ),
     );
+  }
+
+  /// A payment recorded in the last few minutes means a double tap or a
+  /// re-sent message; paying two months at once is never what was meant.
+  static Future<bool> wasInstallmentJustPaid(
+    InstallmentPlan plan, {
+    Duration window = const Duration(minutes: 3),
+  }) async {
+    final last = await DBService.instance.lastInstallmentPaymentAt(plan.id);
+    return last != null && DateTime.now().difference(last) < window;
   }
 
   /// Shared helper to record one monthly installment payment from Chat or UI.

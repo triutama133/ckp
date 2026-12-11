@@ -15,14 +15,23 @@ class LocalOnlySummary {
   final int transactions;
   final int accounts;
   final int goals;
+  final int ious;
+  final int installments;
 
   const LocalOnlySummary({
     this.transactions = 0,
     this.accounts = 0,
     this.goals = 0,
+    this.ious = 0,
+    this.installments = 0,
   });
 
-  bool get isEmpty => transactions == 0 && accounts == 0 && goals == 0;
+  bool get isEmpty =>
+      transactions == 0 &&
+      accounts == 0 &&
+      goals == 0 &&
+      ious == 0 &&
+      installments == 0;
 
   /// "12 transaksi, 2 akun, 1 target", leaving out what is zero.
   String describe() {
@@ -32,6 +41,9 @@ class LocalOnlySummary {
       if (accounts > 0)
         '$accounts ${tr('akun', accounts == 1 ? 'account' : 'accounts')}',
       if (goals > 0) '$goals ${tr('target', goals == 1 ? 'goal' : 'goals')}',
+      if (ious > 0) '$ious ${tr('utang/piutang', ious == 1 ? 'IOU' : 'IOUs')}',
+      if (installments > 0)
+        '$installments ${tr('cicilan', installments == 1 ? 'installment' : 'installments')}',
     ];
     return parts.join(', ');
   }
@@ -281,10 +293,10 @@ class BackupService {
   /// so a logout (which clears the database) would delete them for good.
   Future<LocalOnlySummary> localOnlySummary() async {
     final db = await DBService.instance.database;
-    Future<int> count(String table) async {
+    Future<int> count(String table, {String extra = 'deletedAt IS NULL'}) async {
       try {
         final r = await db.rawQuery(
-          'SELECT COUNT(1) AS c FROM $table WHERE groupId IS NULL AND deletedAt IS NULL',
+          'SELECT COUNT(1) AS c FROM $table WHERE groupId IS NULL AND $extra',
         );
         return (r.first['c'] as int?) ?? 0;
       } catch (_) {
@@ -296,6 +308,9 @@ class BackupService {
       transactions: await count('transactions'),
       accounts: await count('accounts'),
       goals: await count('goals'),
+      // Only what is still open: settled IOUs and finished plans are history.
+      ious: await count('ious', extra: "status = 'open'"),
+      installments: await count('installments', extra: "status = 'active'"),
     );
   }
 

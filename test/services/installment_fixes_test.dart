@@ -95,6 +95,15 @@ void main() {
     ),
   );
 
+  /// Pretends the payments so far were made ten minutes ago.
+  Future<void> ageTransactions() async {
+    await db.update('transactions', {
+      'createdAt': DateTime.now()
+          .subtract(const Duration(minutes: 10))
+          .millisecondsSinceEpoch,
+    });
+  }
+
   Future<ChatCommandResult> say(String text, String id) async =>
       ChatCommandService.executeCommand(
         await ParserService.instance.parseIntent(text),
@@ -158,6 +167,7 @@ void main() {
     await addBca();
     await say('kredivo 200rb x 2 bln pakai BCA', 'a');
     await say('bayar cicilan kredivo', 'b');
+    await ageTransactions();
     final last = await say('bayar cicilan kredivo', 'c');
     expect(await DBService.instance.getActiveInstallments(), isEmpty);
 
@@ -188,6 +198,73 @@ void main() {
     final plans = await DBService.instance.getActiveInstallments();
     expect(plans.firstWhere((p) => p.title.contains('laptop')).paidMonths, 1);
     expect(plans.firstWhere((p) => p.title.contains('hp')).paidMonths, 0);
+  });
+
+  test('a repeated pay message does not pay two months', () async {
+    await addBca();
+    await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
+    final first = await say('bayar cicilan hp', 'b');
+    expect(first.transactions, hasLength(1));
+    final again = await say('bayar cicilan hp', 'c');
+    expect(again.handled, isTrue);
+    expect(again.transactions, isEmpty);
+    expect(
+      (await DBService.instance.getActiveInstallments()).single.paidMonths,
+      1,
+    );
+
+    // A few minutes later the next month can be paid.
+    await ageTransactions();
+    final next = await say('bayar cicilan hp', 'd');
+    expect(next.transactions, hasLength(1));
+    expect(
+      (await DBService.instance.getActiveInstallments()).single.paidMonths,
+      2,
+    );
+  });
+
+  test('deleting the just-made payment lets it be paid again at once',
+      () async {
+    await addBca();
+    await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
+    final first = await say('bayar cicilan hp', 'b');
+    await DBService.instance.deleteTransactionsSoft([
+      for (final t in first.transactions) t.id,
+    ]);
+    final again = await say('bayar cicilan hp', 'c');
+    expect(again.transactions, hasLength(1));
+  });
+
+  test('the logout summary counts open IOUs and installments', () async {
+    await addBca();
+    await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
+    await db.insert('ious', {
+      'id': 'iou2',
+      'direction': 'owed_to_me',
+      'person': 'Budi',
+      'amount': 50000.0,
+      'paidAmount': 0.0,
+      'currency': 'IDR',
+      'scope': 'personal',
+      'status': 'open',
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    await db.insert('ious', {
+      'id': 'iou3',
+      'direction': 'owed_to_me',
+      'person': 'Sari',
+      'amount': 10000.0,
+      'paidAmount': 10000.0,
+      'currency': 'IDR',
+      'scope': 'personal',
+      'status': 'settled',
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    final summary = await BackupService.instance.localOnlySummary();
+    expect(summary.ious, 1);
+    expect(summary.installments, 1);
+    expect(summary.isEmpty, isFalse);
+    expect(summary.describe(), contains('1'));
   });
 
   test(

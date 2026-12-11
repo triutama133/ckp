@@ -4851,6 +4851,22 @@ class DBService {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// When this plan was last paid (null if never, or if the payment was
+  /// deleted). Used to stop an accidental second tap or a re-sent message from
+  /// paying two months at once.
+  Future<DateTime?> lastInstallmentPaymentAt(String planId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT MAX(t.createdAt) AS at FROM installment_payments p '
+      'JOIN transactions t ON t.id = p.txId '
+      'WHERE p.planId = ? AND t.deletedAt IS NULL',
+      [planId],
+    );
+    final v = rows.isEmpty ? null : rows.first['at'];
+    if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
+    return null;
+  }
+
   Future<void> _revertInstallmentPayments(List<String> txIds) async {
     if (txIds.isEmpty) return;
     final db = await database;

@@ -142,6 +142,20 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
   }
 
   Future<void> _payOneMonth(InstallmentPlan plan) async {
+    if (await ChatCommandService.wasInstallmentJustPaid(plan)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Baru saja dibayar, tidak dicatat dua kali. Coba lagi beberapa menit lagi.',
+              'Just paid, so not recorded twice. Try again in a few minutes.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     final (updated, _) = await ChatCommandService.payInstallmentMonth(plan);
     widget.onUpdated?.call();
     await _reload();
