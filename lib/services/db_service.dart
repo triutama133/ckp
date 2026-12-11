@@ -384,7 +384,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          31, // v31 adds ious (hutang-piutang/reimburse); v30 adds top-up pair columns on detected_transactions; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          32, // v32 adds installments (cicilan / PayLater); v31 adds ious; v30 adds top-up pair columns; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -674,6 +674,31 @@ class DBService {
             status TEXT NOT NULL DEFAULT 'open',
             createdAt INTEGER NOT NULL,
             settledAt INTEGER
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE installments (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            provider TEXT,
+            monthlyAmount REAL NOT NULL,
+            totalMonths INTEGER NOT NULL,
+            paidMonths INTEGER NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'IDR',
+            startDate INTEGER NOT NULL,
+            nextDueDate INTEGER NOT NULL,
+            accountId TEXT,
+            scope TEXT NOT NULL DEFAULT 'personal',
+            groupId TEXT,
+            status TEXT NOT NULL DEFAULT 'active',
+            createdAt INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE installment_payments (
+            txId TEXT PRIMARY KEY,
+            planId TEXT NOT NULL
           )
         ''');
 
@@ -1305,6 +1330,38 @@ class DBService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 32) {
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS installments (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                provider TEXT,
+                monthlyAmount REAL NOT NULL,
+                totalMonths INTEGER NOT NULL,
+                paidMonths INTEGER NOT NULL DEFAULT 0,
+                currency TEXT NOT NULL DEFAULT 'IDR',
+                startDate INTEGER NOT NULL,
+                nextDueDate INTEGER NOT NULL,
+                accountId TEXT,
+                scope TEXT NOT NULL DEFAULT 'personal',
+                groupId TEXT,
+                status TEXT NOT NULL DEFAULT 'active',
+                createdAt INTEGER NOT NULL
+              )
+            ''');
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status, groupId, nextDueDate ASC)',
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'CREATE TABLE IF NOT EXISTS installment_payments (txId TEXT PRIMARY KEY, planId TEXT NOT NULL)',
+            );
+          } catch (_) {}
+        }
       },
       onOpen: (db) async {
         // Seed the built-in category catalog ONCE per install, then clean out
@@ -1404,6 +1461,9 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_messages_group_created ON messages(groupId, createdAt)',
       'CREATE INDEX IF NOT EXISTS idx_detected_tx_status ON detected_transactions(status, detectedAt DESC)',
       'CREATE INDEX IF NOT EXISTS idx_ious_status ON ious(status, groupId, createdAt DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status, groupId, nextDueDate ASC)',
+      // Also here so a database already opened at version 32 gets it.
+      'CREATE TABLE IF NOT EXISTS installment_payments (txId TEXT PRIMARY KEY, planId TEXT NOT NULL)',
     ];
     for (final sql in statements) {
       try {
@@ -1768,6 +1828,10 @@ class DBService {
     for (final row in rows) {
       await _reverseTransactionEffect(row);
     }
+    // A deleted installment payment also steps its plan back one month.
+    await _revertInstallmentPayments([
+      for (final row in rows) row['id'] as String,
+    ]);
 
     for (final row in rows) {
       await _upsertRemoteGroupTransaction(
@@ -4700,5 +4764,121 @@ class DBService {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  // ------------------------- Installments (PayLater / Cicilan) --------------
+
+  Future<void> insertInstallment(InstallmentPlan plan) async {
+    final db = await database;
+    await db.insert(
+      'installments',
+      plan.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<InstallmentPlan?> getInstallmentById(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'installments',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : InstallmentPlan.fromMap(rows.first);
+  }
+
+  Future<List<InstallmentPlan>> getActiveInstallments({
+    String? groupId,
+    int limit = 50,
+  }) async {
+    final db = await database;
+    String where;
+    List<Object?> args;
+    if (groupId == 'all') {
+      where = "status = 'active'";
+      args = const [];
+    } else if (groupId != null && groupId.isNotEmpty) {
+      where = "status = 'active' AND groupId = ?";
+      args = [groupId];
+    } else {
+      where = "status = 'active' AND (groupId IS NULL OR scope = 'personal')";
+      args = const [];
+    }
+    final rows = await db.query(
+      'installments',
+      where: where,
+      whereArgs: args,
+      orderBy: 'nextDueDate ASC',
+      limit: limit,
+    );
+    return rows.map((r) => InstallmentPlan.fromMap(r)).toList();
+  }
+
+  Future<List<InstallmentPlan>> findActiveInstallmentsByTitle(
+    String query, {
+    String? groupId,
+  }) async {
+    final active = await getActiveInstallments(groupId: groupId);
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return active;
+    return active.where((p) {
+      final t = p.title.toLowerCase();
+      final prov = (p.provider ?? '').toLowerCase();
+      return t.contains(needle) ||
+          needle.contains(t) ||
+          (prov.isNotEmpty && (prov.contains(needle) || needle.contains(prov)));
+    }).toList();
+  }
+
+  Future<void> deleteInstallment(String id) async {
+    final db = await database;
+    await db.delete('installments', where: 'id = ?', whereArgs: [id]);
+    await db.delete(
+      'installment_payments',
+      where: 'planId = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Remembers which transaction paid which month of a plan, so that deleting
+  /// or undoing the payment can put the plan back.
+  Future<void> linkInstallmentPayment(String txId, String planId) async {
+    final db = await database;
+    await db.insert('installment_payments', {
+      'txId': txId,
+      'planId': planId,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> _revertInstallmentPayments(List<String> txIds) async {
+    if (txIds.isEmpty) return;
+    final db = await database;
+    final marks = txIds.map((_) => '?').join(',');
+    final links = await db.rawQuery(
+      'SELECT txId, planId FROM installment_payments WHERE txId IN ($marks)',
+      txIds,
+    );
+    for (final link in links) {
+      final plan = await getInstallmentById(link['planId'] as String);
+      if (plan != null && plan.paidMonths > 0) {
+        final wasCompleted = plan.status == 'completed';
+        await insertInstallment(
+          plan.copyWith(
+            paidMonths: plan.paidMonths - 1,
+            status: 'active',
+            // A finished plan never moved its due date on the last payment.
+            nextDueDate: wasCompleted
+                ? plan.nextDueDate
+                : previousMonthlyDue(plan.nextDueDate, plan.startDate),
+          ),
+        );
+      }
+      await db.delete(
+        'installment_payments',
+        where: 'txId = ?',
+        whereArgs: [link['txId']],
+      );
+    }
   }
 }

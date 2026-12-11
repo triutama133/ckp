@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/goal_deposit.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+import 'package:catatan_keuangan_pintar/services/recurring_rules.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 
 class ChatCommandResult {
@@ -51,6 +52,18 @@ class ChatCommandService {
         );
       case 'iou_settle':
         return _executeIouSettle(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
+      case 'installment_create':
+        return _executeInstallmentCreate(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
+      case 'installment_pay':
+        return _executeInstallmentPay(
           intent,
           groupId: groupId,
           messageId: messageId,
@@ -730,5 +743,217 @@ class ChatCommandService {
     await TransactionRecorder.record(tx);
     await DBService.instance.markIouSettled(entry.id);
     return tx;
+  }
+
+  static Future<ChatCommandResult> _executeInstallmentCreate(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final title =
+        intent['title']?.toString().trim() ?? tr('Cicilan', 'Installment');
+    final provider = intent['provider']?.toString();
+    final monthlyAmount = (intent['monthlyAmount'] as num?)?.toDouble() ?? 0;
+    final totalMonths = (intent['totalMonths'] as int?) ?? 3;
+    final currency =
+        intent['currency']?.toString() ?? CurrencyService.instance.code;
+    final startDate = (intent['date'] as DateTime?) ?? DateTime.now();
+    final raw = intent['raw']?.toString() ?? '';
+
+    final parsed = await ParserService.instance.parseText(
+      raw,
+      groupId: groupId,
+    );
+    final accounts = await _scopedAccounts(groupId);
+    final accountId =
+        parsed?.accountId ?? (accounts.length == 1 ? accounts.first.id : null);
+
+    final nextDue = advanceDueDate(startDate, 'monthly');
+    final plan = InstallmentPlan(
+      id: 'inst_${_uuid.v4()}',
+      title: title,
+      provider: provider,
+      monthlyAmount: monthlyAmount,
+      totalMonths: totalMonths,
+      currency: currency,
+      startDate: startDate,
+      nextDueDate: nextDue,
+      accountId: accountId,
+      scope: groupId == null ? 'personal' : 'group',
+      groupId: groupId,
+      createdAt: DateTime.now(),
+    );
+    await DBService.instance.insertInstallment(plan);
+
+    final payoff = formatLocalizedDate(plan.estimatedPayoffDate, 'MMM yyyy');
+    final provPrefix = provider != null ? ' ($provider)' : '';
+    return ChatCommandResult(
+      handled: true,
+      replyText: tr(
+        '💳 Cicilan dicatat: ${plan.title}$provPrefix\n'
+            '  • ${formatCurrency(monthlyAmount, currencyCode: currency)}/bulan × $totalMonths bulan (total ${formatCurrency(plan.totalContractAmount, currencyCode: currency)})\n'
+            '  • Estimasi lunas: $payoff · otomatis masuk hitungan Aman Jajan & Radar Cashflow.',
+        '💳 Installment saved: ${plan.title}$provPrefix\n'
+            '  • ${formatCurrency(monthlyAmount, currencyCode: currency)}/mo × $totalMonths months (total ${formatCurrency(plan.totalContractAmount, currencyCode: currency)})\n'
+            '  • Est. payoff: $payoff · included in Safe-to-Spend & Cashflow Radar.',
+      ),
+    );
+  }
+
+  static Future<ChatCommandResult> _executeInstallmentPay(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final target = intent['target']?.toString().trim() ?? '';
+    final amount = (intent['amount'] as num?)?.toDouble() ?? 0;
+    final raw = intent['raw']?.toString() ?? '';
+    var matches = await DBService.instance.findActiveInstallmentsByTitle(
+      target,
+      groupId: groupId,
+    );
+    if (matches.isEmpty) {
+      // "bayar cicilan motor 1,2jt" with no tracked plan called "motor" is
+      // still a normal expense; do not throw it away.
+      if (amount > 0 && raw.isNotEmpty) {
+        final plain = await _recordPlainInstallmentExpense(
+          raw,
+          target: target,
+          groupId: groupId,
+          messageId: messageId,
+        );
+        if (plain != null) return plain;
+      }
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '🔍 Tidak ada cicilan aktif yang cocok. Ketik "cek cicilan" untuk melihat daftar cicilan.',
+          '🔍 No active installment plan matched. Type "check installments" to view.',
+        ),
+      );
+    }
+
+    if (matches.length > 1) {
+      // Prefer an exact name; otherwise never guess which plan to pay.
+      final exact = matches
+          .where((p) => p.title.toLowerCase() == target.toLowerCase())
+          .toList();
+      if (exact.length == 1) {
+        matches = exact;
+      } else {
+        final names = matches.map((p) => p.title).join(', ');
+        return ChatCommandResult(
+          handled: true,
+          replyText: tr(
+            '🤔 Ada beberapa cicilan: $names. Sebut salah satunya, mis. "bayar cicilan ${matches.first.title}".',
+            '🤔 You have several installments: $names. Name one, e.g. "pay installment ${matches.first.title}".',
+          ),
+        );
+      }
+    }
+
+    final plan = matches.first;
+    final (updated, tx) = await payInstallmentMonth(plan, messageId: messageId);
+    return ChatCommandResult(
+      handled: true,
+      transactions: [tx],
+      replyText: updated.isCompleted
+          ? tr(
+              '🎉 Cicilan "${updated.title}" LUNAS penuh (${updated.paidMonths}/${updated.totalMonths} bulan)!',
+              '🎉 Installment "${updated.title}" FULLY PAID (${updated.paidMonths}/${updated.totalMonths} months)!',
+            )
+          : tr(
+              '✅ Pembayaran cicilan "${updated.title}" dicatat (${formatCurrency(updated.monthlyAmount, currencyCode: updated.currency)}).\n'
+                  '  • Progress: ${updated.paidMonths}/${updated.totalMonths} bulan · sisa ${formatCurrency(updated.remainingTotal, currencyCode: updated.currency)}.',
+              '✅ Paid installment "${updated.title}" (${formatCurrency(updated.monthlyAmount, currencyCode: updated.currency)}).\n'
+                  '  • Progress: ${updated.paidMonths}/${updated.totalMonths} months · ${formatCurrency(updated.remainingTotal, currencyCode: updated.currency)} left.',
+            ),
+    );
+  }
+
+  /// Records "bayar cicilan NAME AMOUNT" as an ordinary expense when no
+  /// tracked plan matches, and says how to start tracking it.
+  static Future<ChatCommandResult?> _recordPlainInstallmentExpense(
+    String raw, {
+    required String target,
+    String? groupId,
+    required String messageId,
+  }) async {
+    final parsed = await ParserService.instance.parseText(
+      raw,
+      groupId: groupId,
+    );
+    if (parsed == null || parsed.amount <= 0) return null;
+    final now = DateTime.now();
+    final label = target.isNotEmpty ? target : (parsed.description ?? '');
+    final tx = TransactionModel(
+      id: _uuid.v4(),
+      messageId: messageId,
+      amount: parsed.amount,
+      currency: parsed.currency ?? CurrencyService.instance.code,
+      category: parsed.category ?? 'Cicilan',
+      description: label,
+      date: parsed.date ?? now,
+      createdAt: now,
+      isIncome: false,
+      type: 'expense',
+      accountId: parsed.accountId,
+      scope: groupId == null ? 'personal' : 'group',
+      groupId: groupId,
+    );
+    await TransactionRecorder.record(tx);
+    final name = target.isNotEmpty ? target : tr('cicilan', 'installment');
+    return ChatCommandResult(
+      handled: true,
+      transactions: [tx],
+      replyText: tr(
+        '✅ Pembayaran dicatat: ${formatCurrency(tx.amount, currencyCode: tx.currency)}. '
+            'Cicilan "$name" belum dilacak. Mau dilacak? Ketik mis. "cicilan $name ${formatCurrency(tx.amount, currencyCode: tx.currency)} x 12 bln".',
+        '✅ Payment recorded: ${formatCurrency(tx.amount, currencyCode: tx.currency)}. '
+            'The "$name" installment is not tracked. To track it, type e.g. "installment $name ${formatCurrency(tx.amount, currencyCode: tx.currency)} x 12 months".',
+      ),
+    );
+  }
+
+  /// Shared helper to record one monthly installment payment from Chat or UI.
+  static Future<(InstallmentPlan, TransactionModel)> payInstallmentMonth(
+    InstallmentPlan plan, {
+    String? accountId,
+    String? messageId,
+  }) async {
+    final now = DateTime.now();
+    final nextPaid = plan.paidMonths + 1;
+    final completed = nextPaid >= plan.totalMonths;
+    final resolvedAcc = accountId ?? plan.accountId;
+
+    final tx = TransactionModel(
+      id: _uuid.v4(),
+      messageId: messageId,
+      amount: plan.monthlyAmount,
+      currency: plan.currency,
+      category: 'Cicilan',
+      description:
+          '${plan.title} ($nextPaid/${plan.totalMonths}${plan.provider != null ? ' · ${plan.provider}' : ''})',
+      date: now,
+      createdAt: now,
+      isIncome: false,
+      type: 'expense',
+      accountId: resolvedAcc,
+      scope: plan.scope,
+      groupId: plan.groupId,
+    );
+    await TransactionRecorder.record(tx);
+    // So that deleting or undoing this payment steps the plan back.
+    await DBService.instance.linkInstallmentPayment(tx.id, plan.id);
+
+    final updated = plan.copyWith(
+      paidMonths: nextPaid,
+      nextDueDate: completed
+          ? plan.nextDueDate
+          : advanceDueDate(plan.nextDueDate, 'monthly'),
+      status: completed ? 'completed' : 'active',
+    );
+    await DBService.instance.insertInstallment(updated);
+    return (updated, tx);
   }
 }

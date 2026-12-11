@@ -49,6 +49,9 @@ const backupTables = [
   'gold_holdings',
   'gold_transactions',
   'messages',
+  'ious',
+  'installments',
+  'installment_payments',
   'groups',
   'group_members',
 ];
@@ -82,6 +85,9 @@ const personalSnapshotTables = [
   'gold_holdings',
   'gold_transactions',
   'messages',
+  'ious',
+  'installments',
+  'installment_payments',
 ];
 
 /// Reads a backup's tables, or null when [text] is not one of our files.

@@ -12,6 +12,7 @@ import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
 import 'package:intl/intl.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
+import 'package:catatan_keuangan_pintar/widgets/statement_import_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 
@@ -813,19 +814,7 @@ class TransactionHistoryScreen extends HookWidget {
     final tt = Theme.of(context).textTheme;
 
     Future<void> openExportSheet() async {
-      if (transactions.value.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              tr(
-                'Tidak ada transaksi untuk diekspor pada filter ini',
-                'No transactions to export for this filter',
-              ),
-            ),
-          ),
-        );
-        return;
-      }
+      final hasData = transactions.value.isNotEmpty;
       final format = await showModalBottomSheet<String>(
         context: context,
         showDragHandle: true,
@@ -834,34 +823,53 @@ class TransactionHistoryScreen extends HookWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.table_chart_outlined),
+                leading: const Icon(Icons.upload_file_rounded),
                 title: Text(
                   tr(
-                    'Ekspor CSV (Excel / Sheets)',
-                    'Export CSV (Excel / Sheets)',
-                  ),
-                ),
-                subtitle: Text(
-                  '${transactions.value.length} ${tr('transaksi', 'transactions')} · $rangeText',
-                ),
-                onTap: () => Navigator.pop(sheetCtx, 'csv'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.picture_as_pdf_outlined),
-                title: Text(
-                  tr(
-                    'Ekspor PDF (Laporan Cetak)',
-                    'Export PDF (Printable Report)',
+                    'Impor Mutasi Bank / Wallet (CSV)',
+                    'Import Bank / Wallet Statement (CSV)',
                   ),
                 ),
                 subtitle: Text(
                   tr(
-                    'Ringkasan pemasukan, pengeluaran & daftar transaksi',
-                    'Summary of income, expenses & transaction list',
+                    'Deteksi otomatis duplikat & kategorikan sekali klik',
+                    'Auto-skips duplicates & categorizes in 1 tap',
                   ),
                 ),
-                onTap: () => Navigator.pop(sheetCtx, 'pdf'),
+                onTap: () => Navigator.pop(sheetCtx, 'import_csv'),
               ),
+              if (hasData) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.table_chart_outlined),
+                  title: Text(
+                    tr(
+                      'Ekspor CSV (Excel / Sheets)',
+                      'Export CSV (Excel / Sheets)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${transactions.value.length} ${tr('transaksi', 'transactions')} · $rangeText',
+                  ),
+                  onTap: () => Navigator.pop(sheetCtx, 'csv'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  title: Text(
+                    tr(
+                      'Ekspor PDF (Laporan Cetak)',
+                      'Export PDF (Printable Report)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    tr(
+                      'Ringkasan pemasukan, pengeluaran & daftar transaksi',
+                      'Summary of income, expenses & transaction list',
+                    ),
+                  ),
+                  onTap: () => Navigator.pop(sheetCtx, 'pdf'),
+                ),
+              ],
               const SizedBox(height: 8),
             ],
           ),
@@ -869,7 +877,31 @@ class TransactionHistoryScreen extends HookWidget {
       );
       if (format == null || !context.mounted) return;
       try {
-        if (format == 'csv') {
+        if (format == 'import_csv') {
+          final count = await pickAndImportStatementCsv(
+            context,
+            groupId:
+                selectedGroupId.value == null ||
+                    selectedGroupId.value == 'all' ||
+                    selectedGroupId.value == 'personal'
+                ? null
+                : selectedGroupId.value,
+          );
+          if (count > 0 && context.mounted) {
+            await loadTransactions();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    '$count transaksi berhasil diimpor dari CSV.',
+                    'Imported $count transactions from CSV.',
+                  ),
+                ),
+              ),
+            );
+          }
+        } else if (format == 'csv') {
           await ReportExportService.instance.shareCsv(
             context,
             transactions.value,

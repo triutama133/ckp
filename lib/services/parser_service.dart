@@ -71,6 +71,13 @@ class ParsedTransaction {
   }
 }
 
+class _SharedBatchContext {
+  final String items;
+  final String? account;
+  final bool? income;
+  _SharedBatchContext({required this.items, this.account, this.income});
+}
+
 class ParserService {
   ParserService._privateConstructor();
   static final ParserService instance = ParserService._privateConstructor();
@@ -1864,11 +1871,21 @@ class ParserService {
       }
     }
 
-    // 3c) Phase 2 command intents (transfers, balance sync, IOUs, gold gram logs,
-    // recurring bills, goal deposits, group split-bill) — checked before generic create.
+    // 3c) Phase 2 command intents (transfers, balance sync, installments, IOUs,
+    // gold gram logs, recurring bills, goal deposits, group split-bill) — checked before generic create.
     final balanceSyncCmd = _parseBalanceSyncCommand(text, lower);
     if (balanceSyncCmd != null) {
       return {...balanceSyncCmd, 'period': period, 'raw': text};
+    }
+
+    final installmentCmd = _parseInstallmentCreateCommand(text, lower);
+    if (installmentCmd != null) {
+      return {...installmentCmd, 'period': period, 'raw': text};
+    }
+
+    final installmentPayCmd = _parseInstallmentPayCommand(text, lower);
+    if (installmentPayCmd != null) {
+      return {...installmentPayCmd, 'period': period, 'raw': text};
     }
 
     final iouSettleCmd = _parseIouSettleCommand(text, lower);
@@ -1907,6 +1924,11 @@ class ParserService {
     }
 
     // 4) parse transactions (single or batch) -- only if not explicitly asking for list/summary
+    // "Pendapatan ke BRI: gaji 10jt, bonus 5jt" or "gaji 10jt, bonus 5jt.
+    // Semua masuk BRI": one account / direction shared by every item.
+    final originalText = text;
+    final shared = _extractSharedBatchContext(text);
+    if (shared != null) text = shared.items;
     final parts = _splitImplicitItems(text)
         .expand(
           (chunk) => chunk.split(
@@ -1922,10 +1944,18 @@ class ParserService {
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
-    final parsedList = <ParsedTransaction>[];
+    var parsedList = <ParsedTransaction>[];
     for (final p in parts) {
       final pParsed = await parseText(p, groupId: groupId);
       if (pParsed != null) parsedList.add(pParsed);
+    }
+    if (shared != null && parsedList.isNotEmpty) {
+      parsedList = await _applySharedBatchContext(
+        shared,
+        parts,
+        parsedList,
+        groupId,
+      );
     }
 
     if (parsedList.isNotEmpty) {
@@ -1944,12 +1974,118 @@ class ParserService {
         'transactions': parsedList,
         'period': period,
         'groupId': resolvedGroupId,
-        'raw': text,
+        'raw': originalText,
       };
     }
 
     // 6) fallback: return unknown with low confidence
-    return {'intent': 'unknown', 'confidence': 0.3, 'raw': text};
+    return {'intent': 'unknown', 'confidence': 0.3, 'raw': originalText};
+  }
+
+  /// Finds an account and/or direction that applies to every item of a list:
+  /// a header ("Pendapatan ke BRI:", "Pengeluaran pakai BCA:", "Pemasukan:")
+  /// or a closing clause ("... Semua masuk dalam BRI"). Returns null for
+  /// ordinary sentences, and when no amount is left in the item text.
+  _SharedBatchContext? _extractSharedBatchContext(String text) {
+    String? kind;
+    String? account;
+    var items = text.trim();
+
+    bool? incomeOf(String? word) {
+      if (word == null) return null;
+      final w = word.toLowerCase();
+      if (RegExp(r'^(pendapatan|pemasukan|penghasilan|income|masuk)$')
+          .hasMatch(w)) {
+        return true;
+      }
+      if (RegExp(r'^(pengeluaran|expenses?|belanja|spending)$').hasMatch(w)) {
+        return false;
+      }
+      return null;
+    }
+
+    final header = RegExp(
+      r'^\s*(pendapatan|pemasukan|penghasilan|income|pengeluaran|expenses?|belanja|spending)?\s*'
+      r'(?:(?:ke|di|dari|pakai|pake|via|lewat|into|to|from|using|in)\s+(?:rekening\s+|akun\s+|account\s+|bank\s+)?([^:\n,;]{2,30}?))?\s*:\s*(.+)$',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(items);
+    bool? income;
+    if (header != null && (header.group(1) != null || header.group(2) != null)) {
+      kind = header.group(1);
+      account = header.group(2)?.trim();
+      income = incomeOf(kind);
+      items = header.group(3)!.trim();
+    }
+
+    final tail = RegExp(
+      r'[\s.,;]*\b(?:semua(?:nya)?|seluruhnya|all(?:\s+of\s+it)?)\s+'
+      r'(?:masuk|ke|pakai|pake|via|dari|lewat|in|into|to|from|using|dalam|di)'
+      r'(?:\s+(?:ke|dalam|di|to|into|in))?\s+'
+      r'(?:rekening\s+|akun\s+|account\s+|bank\s+)?([A-Za-z0-9][A-Za-z0-9 ]{1,28}?)[\s.!]*$',
+      caseSensitive: false,
+    ).firstMatch(items);
+    if (tail != null && account == null) {
+      account = tail.group(1)?.trim();
+      items = items.substring(0, tail.start).trim();
+    } else if (tail != null) {
+      items = items.substring(0, tail.start).trim();
+    }
+
+    if (account == null && income == null) return null;
+    if (items == text.trim()) return null;
+    if (!RegExp(r'\d').hasMatch(items)) return null;
+    return _SharedBatchContext(items: items, account: account, income: income);
+  }
+
+  Future<List<ParsedTransaction>> _applySharedBatchContext(
+    _SharedBatchContext ctx,
+    List<String> parts,
+    List<ParsedTransaction> parsed,
+    String? groupId,
+  ) async {
+    var out = parsed;
+    final account = ctx.account;
+    if (account != null && account.isNotEmpty) {
+      // Resolve the account once, through the same lookup (and auto-create)
+      // a single "... ke BRI" sentence uses, so the whole list lands in one
+      // account and nothing is created twice.
+      String? id;
+      String? name;
+      for (final t in out) {
+        if (t.accountId != null || t.accountName != null) continue;
+        final anchor = parts.isNotEmpty ? parts.first : '';
+        final linked = await parseText(
+          '$anchor ${(ctx.income ?? t.isIncome) ? 'ke' : 'pakai'} $account',
+          groupId: groupId,
+        );
+        id = linked?.accountId;
+        name = linked?.accountName;
+        break;
+      }
+      if (id != null || name != null) {
+        out = [
+          for (final t in out)
+            (t.accountId == null && t.accountName == null)
+                ? t.copyWith(accountId: id, accountName: name)
+                : t,
+        ];
+      }
+    }
+    final income = ctx.income;
+    if (income != null) {
+      out = [
+        for (final t in out)
+          t.isIncome == income || t.type == 'saving'
+              ? t
+              : t.copyWith(
+                  isIncome: income,
+                  type: income ? 'income' : 'expense',
+                  category: income ? 'Other Income' : t.category,
+                ),
+      ];
+    }
+    return out;
   }
 
   /// "parkir 5rb tol 20rb" is two entries even without "dan" or a comma.
@@ -2067,6 +2203,16 @@ class ParserService {
       r'\b(banding\w*|dibanding\w*|vs\s+bulan\s+lalu|compare|last\s+month\s+vs)\b',
     ).hasMatch(normalized)) {
       return const {'queryType': 'compare', 'target': null};
+    }
+
+    // PayLater / Cicilan status query: "cek cicilan", "total hutang paylater", "sisa cicilan"
+    if (RegExp(
+          r'\b(cicilan|paylater|spaylater|kredivo|gopaylater|installments?)\b',
+        ).hasMatch(normalized) &&
+        RegExp(
+          r'\b(cek|daftar|list|total|sisa|berapa|ada|status|check|show|remaining)\b',
+        ).hasMatch(normalized)) {
+      return const {'queryType': 'installment', 'target': null};
     }
 
     // Open IOU / Talangan / Reimburse query: "cek piutang", "siapa masih hutang", "reimburse belum cair"
@@ -2650,6 +2796,121 @@ class ParserService {
       'confidence': 0.91,
       'person': personRaw,
       'amount': partialAmount,
+      'raw': text,
+    };
+  }
+
+  Map<String, dynamic>? _parseInstallmentCreateCommand(
+    String text,
+    String lower,
+  ) {
+    final hasCue = RegExp(
+      r'\b(cicilan|paylater|spaylater|gopaylater|kredivo|akulaku|atome|installment)\b',
+    ).hasMatch(lower);
+    if (!hasCue) return null;
+
+    // Require tenor ("x 6 bln", "6 bulan", "12 months", "x 3")
+    final tenorMatch = RegExp(
+      r'(?:x|\*|selama|tenor|for)?\s*(\d{1,2})\s*(?:bln|bulan|months?|kali)\b|\bx\s*(\d{1,2})\b',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (tenorMatch == null) return null;
+
+    final rawMonths = tenorMatch.group(1) ?? tenorMatch.group(2) ?? '0';
+    final totalMonths = int.tryParse(rawMonths) ?? 0;
+    if (totalMonths < 2 || totalMonths > 60) return null;
+
+    final cleanedForAmount = text.replaceRange(
+      tenorMatch.start,
+      tenorMatch.end,
+      ' ',
+    );
+    final monthlyAmount = _parseAmount(cleanedForAmount);
+    if (monthlyAmount == null || monthlyAmount <= 0) return null;
+
+    String? provider;
+    if (lower.contains('spaylater') || lower.contains('shopee')) {
+      provider = 'SPayLater';
+    } else if (lower.contains('gopaylater')) {
+      provider = 'GoPayLater';
+    } else if (lower.contains('kredivo')) {
+      provider = 'Kredivo';
+    } else if (lower.contains('akulaku')) {
+      provider = 'Akulaku';
+    } else if (lower.contains('atome')) {
+      provider = 'Atome';
+    } else if (lower.contains('paylater')) {
+      provider = 'PayLater';
+    }
+
+    var title = cleanedForAmount
+        .replaceAll(
+          RegExp(
+            r'\b(cicilan|paylater|spaylater|gopaylater|kredivo|akulaku|atome|installment|pakai|pake|via|dari|from)\b',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(
+            r'(?:rp|idr|usd|\$)?\s*\d[\d.,]*(?:\s*(?:rb|ribu|k|jt|juta))?',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (title.isEmpty) {
+      title = provider ?? tr('Cicilan', 'Installment');
+    }
+
+    return {
+      'intent': 'installment_create',
+      'confidence': 0.93,
+      'title': title,
+      'provider': provider,
+      'monthlyAmount': monthlyAmount,
+      'totalMonths': totalMonths,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+      'raw': text,
+    };
+  }
+
+  Map<String, dynamic>? _parseInstallmentPayCommand(String text, String lower) {
+    final normalized = lower.replaceAll(RegExp(r'[?!.]'), ' ').trim();
+    if (!RegExp(r'\b(bayar|lunasi|settle|pay)\b').hasMatch(normalized)) {
+      return null;
+    }
+    if (!RegExp(
+      r'\b(cicilan|paylater|spaylater|gopaylater|kredivo|akulaku|atome|installment)\b',
+    ).hasMatch(normalized)) {
+      return null;
+    }
+
+    final target = normalized
+        .replaceAll(
+          RegExp(
+            r'\b(bayar|lunasi|settle|pay|cicilan|installment|bulan ini|this month|ke-\d+|pakai|via|dari|from)\b',
+          ),
+          ' ',
+        )
+        // An amount in the sentence is not part of the plan's name.
+        .replaceAll(
+          RegExp(
+            r'(?:rp|idr|usd|\$)?\s*\d[\d.,]*(?:\s*(?:rb|ribu|k|jt|juta))?',
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    return {
+      'intent': 'installment_pay',
+      'confidence': 0.91,
+      'target': target,
+      // Lets Chat record a plain expense when no tracked plan matches.
+      'amount': _parseAmount(text),
       'raw': text,
     };
   }

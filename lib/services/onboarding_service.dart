@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
+import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'db_service.dart';
 import 'auth_service.dart';
 
@@ -242,9 +249,185 @@ class OnboardingService {
   /// (Cash / Unassigned) already exist, so there is nothing to ask: asking a
   /// new user to "generate" them only created duplicates and confusion.
   /// The old dialogs above are kept for reference but no longer shown.
-  static Future<void> showOnboardingFlow(BuildContext context) async {
+  static Future<String?> showOnboardingFlow(BuildContext context) async {
     await markCategoriesManualSetup();
     await markAccountsManualSetup();
     await markOnboardingComplete();
+    if (!context.mounted) return null;
+
+    await CashflowService.instance.ensureLoaded();
+    var selectedDay = CashflowService.instance.paydayDay.value;
+    final cashCtrl = TextEditingController();
+    ModalRoute<dynamic>? route;
+    String? nextAction;
+
+    try {
+      nextAction = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetCtx) {
+          route ??= ModalRoute.of(sheetCtx);
+          return StatefulBuilder(
+            builder: (sheetCtx, setModalState) {
+              final cs = Theme.of(sheetCtx).colorScheme;
+              final tt = Theme.of(sheetCtx).textTheme;
+              final quickDays = [1, 25, 28, 31];
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  4,
+                  20,
+                  MediaQuery.viewInsetsOf(sheetCtx).bottom + 24,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CoinVloBadge(
+                          CoinVloIconKind.assistant,
+                          color: cs.primary,
+                          size: 40,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                tr(
+                                  'Atur CoinVlo dalam 15 detik',
+                                  'Set up CoinVlo in 15 seconds',
+                                ),
+                                style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                tr(
+                                  'Biar langsung tahu batas aman jajan harianmu.',
+                                  'See your daily safe-to-spend right away.',
+                                ),
+                                style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      tr(
+                        '1. Kapan tanggal gajianmu?',
+                        '1. When is your payday?',
+                      ),
+                      style: tt.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final d in quickDays)
+                          ChoiceChip(
+                            label: Text(
+                              d == 31
+                                  ? tr('Akhir bulan', 'Month end')
+                                  : tr('Tgl $d', 'Day $d'),
+                            ),
+                            selected: selectedDay == d,
+                            onSelected: (_) =>
+                                setModalState(() => selectedDay = d),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      tr(
+                        '2. Saldo awal siap pakai (opsional)',
+                        '2. Starting spendable cash (optional)',
+                      ),
+                      style: tt.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: cashCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        hintText: tr('Contoh: 2000000', 'Example: 2000000'),
+                        prefixText: CurrencyService.instance.spec.value.symbol,
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(sheetCtx, 'home'),
+                            child: Text(tr('Ke Beranda', 'Go Home')),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => Navigator.pop(sheetCtx, 'chat'),
+                            child: Text(tr('Mulai di Chat →', 'Try Chat →')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+
+      await CashflowService.instance.setPaydayDay(selectedDay);
+
+      final startingAmt = parseFlexibleAmount(cashCtrl.text);
+      if (startingAmt != null && startingAmt > 0) {
+        final accounts = await DBService.instance.getAccounts();
+        final cashAcc = accounts
+            .where((a) => !a.id.startsWith('saving_'))
+            .firstOrNull;
+        if (cashAcc != null) {
+          final diff = startingAmt - cashAcc.balance;
+          if (diff.abs() > 0.01) {
+            final now = DateTime.now();
+            await TransactionRecorder.record(
+              TransactionModel(
+                id: 'onb_${const Uuid().v4()}',
+                amount: diff.abs(),
+                currency: CurrencyService.instance.code,
+                category: tr('Saldo Awal', 'Opening Balance'),
+                description: tr(
+                  'Saldo awal saat onboarding',
+                  'Opening balance from onboarding',
+                ),
+                date: now,
+                createdAt: now,
+                isIncome: diff > 0,
+                type: diff > 0 ? 'adjustment_in' : 'adjustment_out',
+                accountId: cashAcc.id,
+              ),
+            );
+          }
+        }
+      }
+      return nextAction;
+    } finally {
+      disposeAfterRoute(route, [cashCtrl]);
+    }
   }
 }

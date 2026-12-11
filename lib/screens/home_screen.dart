@@ -140,9 +140,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Delay to ensure UI is fully rendered
       await Future.delayed(const Duration(milliseconds: 500));
       if (mounted) {
-        await OnboardingService.showOnboardingFlow(context);
-        // After onboarding, show welcome hints
-        if (mounted) {
+        final action = await OnboardingService.showOnboardingFlow(context);
+        if (action == 'chat' && mounted) {
+          _goToTab(1);
+        }
+        // After onboarding, show welcome hints if not already navigated to chat
+        if (mounted && action != 'chat') {
           await Future.delayed(const Duration(milliseconds: 300));
           if (mounted) {
             await WelcomeHintsDialog.showIfNeeded(context);

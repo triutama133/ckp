@@ -22,6 +22,7 @@ import 'package:catatan_keuangan_pintar/screens/recurring_screen.dart';
 import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
+import 'package:catatan_keuangan_pintar/widgets/installment_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/iou_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/space_switcher.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -65,6 +66,7 @@ class DashboardScreen extends HookWidget {
     final accountCards = useState<List<Account>>([]);
     final upcomingBills = useState<List<RecurringRule>>([]);
     final openIous = useState<List<IouEntry>>([]);
+    final activeInstallments = useState<List<InstallmentPlan>>([]);
     final cashflowSnapshot = useState<CashflowInsightSnapshot?>(null);
     final comparisonMode = useState<String?>(null); // null, 'month', 'year'
     final touchedPieIndex = useState<int>(-1);
@@ -168,6 +170,15 @@ class DashboardScreen extends HookWidget {
         openIous.value = await DBService.instance.getOpenIous(
           groupId: selectedGroupId.value,
         );
+      } catch (_) {
+        // Silent fail
+      }
+    }
+
+    Future<void> loadInstallments() async {
+      try {
+        activeInstallments.value = await DBService.instance
+            .getActiveInstallments(groupId: selectedGroupId.value);
       } catch (_) {
         // Silent fail
       }
@@ -339,6 +350,7 @@ class DashboardScreen extends HookWidget {
         loadUpcomingBills();
         loadCashflow();
         loadIous();
+        loadInstallments();
         return null;
       },
       [
@@ -1044,6 +1056,7 @@ class DashboardScreen extends HookWidget {
             loadUpcomingBills(),
             loadCashflow(),
             loadIous(),
+            loadInstallments(),
           ]);
         },
         child: AnimatedSwitcher(
@@ -1080,6 +1093,16 @@ class DashboardScreen extends HookWidget {
                           loadAccountCards();
                           loadCashflow();
                           loadIous();
+                        },
+                      ),
+                      InstallmentsBanner(
+                        plans: activeInstallments.value,
+                        groupId: selectedGroupId.value,
+                        onUpdated: () {
+                          loadStats();
+                          loadAccountCards();
+                          loadCashflow();
+                          loadInstallments();
                         },
                       ),
                       const SizedBox(height: 8),

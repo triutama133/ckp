@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
+import 'package:catatan_keuangan_pintar/widgets/statement_import_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 import 'package:catatan_keuangan_pintar/services/report_export_service.dart';
@@ -3981,12 +3982,22 @@ class ChatScreen extends HookWidget {
                                 ),
                                 onTap: () => Navigator.pop(ctx, 'camera'),
                               ),
-                              ListTile(
+                               ListTile(
                                 leading: const Icon(Icons.photo_library),
                                 title: Text(
                                   tr('Ambil dari Galeri', 'Pick from Gallery'),
                                 ),
                                 onTap: () => Navigator.pop(ctx, 'gallery'),
+                              ),
+                              ListTile(
+                                leading: const Icon(Icons.upload_file_rounded),
+                                title: Text(
+                                  tr(
+                                    'Impor Mutasi Bank (CSV)',
+                                    'Import Statement (CSV)',
+                                  ),
+                                ),
+                                onTap: () => Navigator.pop(ctx, 'csv'),
                               ),
                             ],
                           ),
@@ -3994,6 +4005,24 @@ class ChatScreen extends HookWidget {
                       );
 
                       if (choice == null || !context.mounted) return;
+
+                      if (choice == 'csv') {
+                        final count = await pickAndImportStatementCsv(
+                          context,
+                          groupId: selectedGroupId.value,
+                        );
+                        if (count > 0 && context.mounted) {
+                          await sendSystemReply(
+                            tr(
+                              '✅ Berhasil mengimpor $count transaksi dari file mutasi CSV.',
+                              '✅ Imported $count transactions from CSV statement.',
+                            ),
+                            groupId: selectedGroupId.value,
+                          );
+                          unawaited(refreshSmartHints());
+                        }
+                        return;
+                      }
 
                       try {
                         final receipt = choice == 'camera'

@@ -74,6 +74,8 @@ class CashflowInsightSnapshot {
   final double billShortfall;
   final List<RecurringRule> dueBeforePaydayRules;
   final List<BudgetPacingAlert> pacingAlerts;
+  final double activeInstallmentMonthlyTotal;
+  final double totalInstallmentDebt;
 
   const CashflowInsightSnapshot({
     required this.window,
@@ -94,6 +96,8 @@ class CashflowInsightSnapshot {
     required this.billShortfall,
     required this.dueBeforePaydayRules,
     required this.pacingAlerts,
+    this.activeInstallmentMonthlyTotal = 0,
+    this.totalInstallmentDebt = 0,
   });
 }
 
@@ -185,6 +189,7 @@ class CashflowService {
     required List<Budget> budgets,
     required List<TransactionModel> cycleTxs,
     required List<RecurringRule> recurringRules,
+    List<InstallmentPlan> installments = const [],
     DateTime? now,
   }) {
     final ref = now ?? DateTime.now();
@@ -271,6 +276,31 @@ class CashflowService {
     }
 
     dueBeforePaydayRules.sort((a, b) => a.nextDueDate.compareTo(b.nextDueDate));
+
+    double activeInstallmentMonthlyTotal = 0;
+    double totalInstallmentDebt = 0;
+    for (final p in installments) {
+      if (p.isCompleted) continue;
+      activeInstallmentMonthlyTotal += p.monthlyAmount;
+      totalInstallmentDebt += p.remainingTotal;
+      final due = DateTime(
+        p.nextDueDate.year,
+        p.nextDueDate.month,
+        p.nextDueDate.day,
+      );
+      if (!due.isAfter(cutoff7)) {
+        upcomingBills7 += p.monthlyAmount;
+      }
+      if (!due.isAfter(cutoff30)) {
+        upcomingBills30 += p.monthlyAmount;
+      }
+      if (!due.isAfter(cycleEndDay)) {
+        upcomingBillsBeforePayday += p.monthlyAmount;
+        if (!budgetCatSet.contains('cicilan')) {
+          unbudgetedBillsBeforePayday += p.monthlyAmount;
+        }
+      }
+    }
 
     late SafeSpendBasis basis;
     late double spendableRemaining;
@@ -359,6 +389,8 @@ class CashflowService {
       billShortfall: billShortfall,
       dueBeforePaydayRules: dueBeforePaydayRules,
       pacingAlerts: pacingAlerts,
+      activeInstallmentMonthlyTotal: activeInstallmentMonthlyTotal,
+      totalInstallmentDebt: totalInstallmentDebt,
     );
   }
 
@@ -392,6 +424,9 @@ class CashflowService {
       groupId: groupId,
       activeOnly: true,
     );
+    final installments = await DBService.instance.getActiveInstallments(
+      groupId: groupId,
+    );
 
     final snap = computeSnapshot(
       window: window,
@@ -399,6 +434,7 @@ class CashflowService {
       budgets: budgets,
       cycleTxs: cycleTxs,
       recurringRules: rules,
+      installments: installments,
       now: ref,
     );
     unawaited(HomeWidgetService.instance.syncSnapshot(snap).catchError((_) {}));

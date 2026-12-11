@@ -56,6 +56,8 @@ class ChatQaService {
         return _answerCompare(groupId: groupId);
       case 'iou':
         return _answerIou(groupId: groupId);
+      case 'installment':
+        return _answerInstallments(groupId: groupId);
       case 'top_expense':
         return _answerTopExpense(
           start: start,
@@ -464,5 +466,41 @@ class ChatQaService {
       ),
     );
     return ChatQueryAnswer(text: buf.toString(), ious: open);
+  }
+
+  static Future<ChatQueryAnswer> _answerInstallments({String? groupId}) async {
+    final plans = await DBService.instance.getActiveInstallments(
+      groupId: groupId,
+    );
+    if (plans.isEmpty) {
+      return ChatQueryAnswer(
+        text: tr(
+          '✅ Tidak ada cicilan / PayLater aktif saat ini.',
+          '✅ No active installments / PayLater plans right now.',
+        ),
+      );
+    }
+    final totalMonthly = plans.fold<double>(0, (s, p) => s + p.monthlyAmount);
+    final totalDebt = plans.fold<double>(0, (s, p) => s + p.remainingTotal);
+    final buf = StringBuffer();
+    buf.writeln(
+      tr(
+        '💳 Cicilan / PayLater Aktif (${formatCurrency(totalMonthly)}/bln · total sisa ${formatCurrency(totalDebt)}):',
+        '💳 Active Installments (${formatCurrency(totalMonthly)}/mo · ${formatCurrency(totalDebt)} total left):',
+      ),
+    );
+    for (final p in plans.take(6)) {
+      final payoff = formatLocalizedDate(p.estimatedPayoffDate, 'MMM yyyy');
+      buf.writeln(
+        '  • ${p.title}: ${p.paidMonths}/${p.totalMonths} ${tr('bln', 'mo')} · ${formatCurrency(p.monthlyAmount)}/bln (${tr('lunas $payoff', 'payoff $payoff')})',
+      );
+    }
+    buf.write(
+      tr(
+        'Ketik "bayar cicilan <nama>" untuk mencatat pembayaran bulan ini.',
+        'Type "pay installment <name>" to record this month’s payment.',
+      ),
+    );
+    return ChatQueryAnswer(text: buf.toString());
   }
 }

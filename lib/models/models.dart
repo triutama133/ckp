@@ -12,6 +12,7 @@ export 'gold_type.dart';
 export 'group.dart';
 export 'group_invite.dart';
 export 'group_member.dart';
+export 'installment_plan.dart';
 export 'iou_entry.dart';
 export 'message.dart';
 export 'recurring_rule.dart';
