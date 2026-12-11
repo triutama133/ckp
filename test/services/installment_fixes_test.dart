@@ -200,6 +200,19 @@ void main() {
     expect(plans.firstWhere((p) => p.title.contains('hp')).paidMonths, 0);
   });
 
+  test('the account is not part of the plan name', () async {
+    await addBca();
+    await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');
+    final plan = (await DBService.instance.getActiveInstallments()).single;
+    expect(plan.title, 'hp');
+    expect(plan.accountId, isNotNull);
+
+    await say('kredivo 200rb x 3 bln pakai BCA', 'b');
+    final titles = (await DBService.instance.getActiveInstallments())
+        .map((p) => p.title);
+    expect(titles, contains('Kredivo'));
+  });
+
   test('a repeated pay message does not pay two months', () async {
     await addBca();
     await say('spaylater hp 600rb x 6 bln pakai BCA', 'a');

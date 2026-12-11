@@ -768,10 +768,30 @@ class ChatCommandService {
     final accountId =
         parsed?.accountId ?? (accounts.length == 1 ? accounts.first.id : null);
 
+    // "spaylater hp 100rb x 6 bln pakai Kas": the account is not part of the
+    // name of the plan.
+    var cleanTitle = title;
+    final names = <String>{
+      if (parsed?.accountName != null) parsed!.accountName!,
+      for (final a in accounts)
+        if (a.id == accountId) a.name,
+    };
+    for (final n in names) {
+      if (n.trim().isEmpty) continue;
+      cleanTitle = cleanTitle.replaceAll(
+        RegExp('\\b${RegExp.escape(n.trim())}\\b', caseSensitive: false),
+        ' ',
+      );
+    }
+    cleanTitle = cleanTitle.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleanTitle.isEmpty) {
+      cleanTitle = provider ?? tr('Cicilan', 'Installment');
+    }
+
     final nextDue = advanceDueDate(startDate, 'monthly');
     final plan = InstallmentPlan(
       id: 'inst_${_uuid.v4()}',
-      title: title,
+      title: cleanTitle,
       provider: provider,
       monthlyAmount: monthlyAmount,
       totalMonths: totalMonths,

@@ -121,6 +121,8 @@ class _InstallmentsModal extends StatefulWidget {
 class _InstallmentsModalState extends State<_InstallmentsModal> {
   late List<InstallmentPlan> _plans;
   bool _loading = false;
+  // Shown inside the sheet: a snackbar would sit behind it, out of sight.
+  String? _notice;
 
   @override
   void initState() {
@@ -144,18 +146,15 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
   Future<void> _payOneMonth(InstallmentPlan plan) async {
     if (await ChatCommandService.wasInstallmentJustPaid(plan)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              'Baru saja dibayar, tidak dicatat dua kali. Coba lagi beberapa menit lagi.',
-              'Just paid, so not recorded twice. Try again in a few minutes.',
-            ),
-          ),
+      setState(
+        () => _notice = tr(
+          '"${plan.title}" baru saja dibayar, jadi tidak dicatat dua kali. Coba lagi beberapa menit lagi.',
+          '"${plan.title}" was just paid, so it was not recorded twice. Try again in a few minutes.',
         ),
       );
       return;
     }
+    if (_notice != null) setState(() => _notice = null);
     final (updated, _) = await ChatCommandService.payInstallmentMonth(plan);
     widget.onUpdated?.call();
     await _reload();
@@ -302,6 +301,23 @@ class _InstallmentsModalState extends State<_InstallmentsModal> {
               ),
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
+            if (_notice != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.secondaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '⏱️ $_notice',
+                  style: tt.bodySmall?.copyWith(
+                    color: cs.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (_loading && _plans.isEmpty)
               const Center(child: CircularProgressIndicator())
