@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_message_item.dart';
+import 'package:catatan_keuangan_pintar/widgets/chat_bars.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
@@ -23,7 +24,6 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/detected_tx_sheet.dart';
 import 'package:catatan_keuangan_pintar/widgets/statement_import_sheet.dart';
@@ -2680,78 +2680,7 @@ class ChatScreen extends HookWidget {
           // Group records at that), so a guest sees no cloud icon or Sync
           // button that would suggest a cloud copy exists.
           if (AuthService.instance.isLoggedIn)
-            StreamBuilder<(bool, int)>(
-              // Poll gently and rebuild only when the state actually changes.
-              stream: syncStream,
-              initialData: (
-                AutoSyncService.instance.isOnline,
-                AutoSyncService.instance.pendingSyncCount,
-              ),
-              builder: (context, snapshot) {
-                final isOnline = snapshot.data?.$1 ?? false;
-                final pendingCount = snapshot.data?.$2 ?? 0;
-
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Network status icon
-                    Icon(
-                      isOnline ? Icons.cloud_done : Icons.cloud_off,
-                      color: isOnline
-                          ? context.finance.income
-                          : context.finance.gold,
-                      size: 20,
-                    ),
-
-                    // Pending count badge
-                    if (pendingCount > 0)
-                      Container(
-                        margin: const EdgeInsets.only(left: 4),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.finance.gold,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '$pendingCount',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.surface,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-
-                    // Manual sync button
-                    IconButton(
-                      icon: const Icon(Icons.sync, size: 20),
-                      tooltip: tr('Sinkronisasi manual', 'Manual sync'),
-                      onPressed: AutoSyncService.instance.isSyncing
-                          ? null
-                          : () async {
-                              await AutoSyncService.instance.syncNow();
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      tr(
-                                        'Sinkronisasi selesai',
-                                        'Sync complete',
-                                      ),
-                                    ),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              }
-                            },
-                    ),
-                  ],
-                );
-              },
-            ),
+            ChatSyncStatus(syncStream: syncStream),
 
           if (selectedGroupId.value != null)
             IconButton(
@@ -3319,57 +3248,10 @@ class ChatScreen extends HookWidget {
           ),
 
           if (replyTarget.value != null)
-            Container(
-              width: double.infinity,
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
-              child: Row(
-                children: [
-                  Container(
-                    width: 4,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          replyTarget.value!['title'] as String,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        Text(
-                          replyTarget.value!['subtitle'] as String,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    tooltip: tr('Tutup balasan', 'Cancel reply'),
-                    onPressed: () => replyTarget.value = null,
-                  ),
-                ],
-              ),
+            ChatReplyBar(
+              title: replyTarget.value!['title'] as String,
+              subtitle: replyTarget.value!['subtitle'] as String,
+              onClose: () => replyTarget.value = null,
             ),
 
           if (isListening.value)
