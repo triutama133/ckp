@@ -159,7 +159,9 @@ class ChatCommandService {
     final now = DateTime.now();
     final scope = groupId == null ? 'personal' : 'group';
 
+    final transferId = _uuid.v4(); // links the two halves
     final transferOut = TransactionModel(
+      transferId: transferId,
       id: _uuid.v4(),
       messageId: messageId,
       amount: amount,
@@ -175,6 +177,7 @@ class ChatCommandService {
       groupId: groupId,
     );
     final transferIn = TransactionModel(
+      transferId: transferId,
       id: _uuid.v4(),
       messageId: messageId,
       amount: amount,

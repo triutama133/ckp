@@ -16,6 +16,9 @@ class TransactionModel {
   final String? voiceUrl; // voice note URL
   final String scope; // 'personal' | 'shared'
   final String? groupId; // optional group id for shared transactions
+  // Shared by the two halves of a transfer, so deleting one finds the other.
+  // Local only (not synced); rows without it fall back to matching.
+  final String? transferId;
 
   TransactionModel({
     required this.id,
@@ -34,6 +37,7 @@ class TransactionModel {
     this.goalId,
     this.imageUrl,
     this.voiceUrl,
+    this.transferId,
   });
 
   Map<String, Object?> toMap() {
@@ -54,6 +58,7 @@ class TransactionModel {
       'voiceUrl': voiceUrl,
       'scope': scope,
       'groupId': groupId,
+      'transferId': transferId,
     };
   }
 
@@ -75,6 +80,7 @@ class TransactionModel {
       voiceUrl: map['voiceUrl'] as String?,
       scope: (map['scope'] as String?) ?? 'personal',
       groupId: (map['groupId'] as String?),
+      transferId: map['transferId'] as String?,
     );
   }
 
@@ -95,6 +101,7 @@ class TransactionModel {
     String? goalId,
     String? imageUrl,
     String? voiceUrl,
+    String? transferId,
   }) {
     return TransactionModel(
       id: id ?? this.id,
@@ -113,6 +120,7 @@ class TransactionModel {
       goalId: goalId ?? this.goalId,
       imageUrl: imageUrl ?? this.imageUrl,
       voiceUrl: voiceUrl ?? this.voiceUrl,
+      transferId: transferId ?? this.transferId,
     );
   }
 }

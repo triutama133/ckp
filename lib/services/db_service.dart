@@ -264,7 +264,7 @@ class DBService {
     return openDatabase(
       path,
       version:
-          32, // v32 adds installments (cicilan / PayLater); v31 adds ious; v30 adds top-up pair columns; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
+          33, // v33 adds transactions.transferId; v32 adds installments (cicilan / PayLater); v31 adds ious; v30 adds top-up pair columns; v29 adds detected_transactions; v28 adds recurring_rules; v27 adds budgets; v26 adds query/sync indexes; v25 adds accounts.openingBalance; v24 adds messages.card
       onConfigure: (db) async {
         // Improve write concurrency and reduce "database is locked" stalls.
         await db.rawQuery('PRAGMA journal_mode=WAL;');
@@ -371,6 +371,7 @@ class DBService {
       'CREATE INDEX IF NOT EXISTS idx_detected_tx_status ON detected_transactions(status, detectedAt DESC)',
       'CREATE INDEX IF NOT EXISTS idx_ious_status ON ious(status, groupId, createdAt DESC)',
       'CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status, groupId, nextDueDate ASC)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)',
       // Also here so a database already opened at version 32 gets it.
       'CREATE TABLE IF NOT EXISTS installment_payments (txId TEXT PRIMARY KEY, planId TEXT NOT NULL)',
     ];
@@ -513,6 +514,20 @@ class DBService {
     final dateMs = (row['date'] as num?)?.toInt() ?? 0;
     final groupId = row['groupId'] as String?;
     final id = row['id'] as String?;
+    // Rows made since v33 carry a transferId shared by both halves.
+    final transferId = row['transferId'] as String?;
+    if (transferId != null && transferId.isNotEmpty) {
+      final linked = await db.query(
+        'transactions',
+        columns: ['id'],
+        where: 'transferId = ? AND id != ? AND deletedAt IS NULL',
+        whereArgs: [transferId, id ?? ''],
+        limit: 1,
+      );
+      if (linked.isNotEmpty) return linked.first['id'] as String?;
+    }
+    // Older rows (and halves downloaded from the cloud) have no transferId:
+    // fall back to matching type, amount, group and time.
     final groupClause = (groupId == null || groupId.isEmpty)
         ? "(groupId IS NULL OR groupId = '')"
         : 'groupId = ?';

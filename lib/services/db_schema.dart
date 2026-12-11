@@ -45,7 +45,8 @@ Future<void> createSchema(Database db) async {
             voiceUrl TEXT,
             deletedAt INTEGER,
             scope TEXT DEFAULT 'personal',
-            groupId TEXT
+            groupId TEXT,
+            transferId TEXT
           )
         ''');
 
@@ -929,6 +930,17 @@ Future<void> upgradeSchema(Database db, int oldVersion, int newVersion) async {
     try {
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_ious_status ON ious(status, groupId, createdAt DESC)',
+      );
+    } catch (_) {}
+  }
+  if (oldVersion < 33) {
+    // v33: the two halves of a transfer share a transferId.
+    try {
+      await db.execute('ALTER TABLE transactions ADD COLUMN transferId TEXT');
+    } catch (_) {}
+    try {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)',
       );
     } catch (_) {}
   }

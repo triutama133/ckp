@@ -663,8 +663,11 @@ class ManualTransactionScreen extends HookWidget {
         );
         final (toAccountId, toGoalId) = resolveAccountTarget(toAcc.id, null);
 
+        final transferId = const Uuid().v4(); // links the two halves
+
         // Create transfer out transaction (from account)
         final transferOut = TransactionModel(
+          transferId: transferId,
           id: id,
           amount: amount,
           currency: CurrencyService.instance.code,
@@ -683,6 +686,7 @@ class ManualTransactionScreen extends HookWidget {
 
         // Create transfer in transaction (to account)
         final transferIn = TransactionModel(
+          transferId: transferId,
           id: const Uuid().v4(),
           amount: amount,
           currency: CurrencyService.instance.code,

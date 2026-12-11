@@ -878,6 +878,8 @@ class SyncService {
       'groups': {'version'},
       'group_members': {'version'},
       'group_invites': {'version'},
+      // Local only: the cloud has no such column.
+      'transactions': {'transferId'},
       // Note: All other tables have user_id in both local and Supabase
     };
     final exclude = excludeColumns[table] ?? {};

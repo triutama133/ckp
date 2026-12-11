@@ -122,6 +122,105 @@ void main() {
     },
   );
 
+  Future<void> twoAccounts(DateTime now) async {
+    await DBService.instance.insertAccount(
+      Account(
+        id: 'acc_a',
+        name: 'Bank A',
+        type: 'bank',
+        balance: 600000,
+        openingBalance: 1000000,
+        createdAt: now,
+      ),
+    );
+    await DBService.instance.insertAccount(
+      Account(
+        id: 'acc_b',
+        name: 'Wallet B',
+        type: 'ewallet',
+        balance: 400000,
+        openingBalance: 0,
+        createdAt: now,
+      ),
+    );
+  }
+
+  TransactionModel leg(
+    String id, {
+    required bool out,
+    required DateTime date,
+    String? transferId,
+  }) => TransactionModel(
+    id: id,
+    amount: 200000,
+    currency: 'IDR',
+    isIncome: !out,
+    type: out ? 'transfer_out' : 'transfer_in',
+    category: 'Transfer',
+    date: date,
+    createdAt: date,
+    accountId: out ? 'acc_a' : 'acc_b',
+    transferId: transferId,
+  );
+
+  test(
+    'a transferId finds the other half even when the times are far apart',
+    () async {
+      final now = DateTime.now();
+      await twoAccounts(now);
+      // Half an hour apart: the old amount+time matching could not pair these.
+      await DBService.instance.insertTransaction(
+        leg('t1_out', out: true, date: now, transferId: 'pair-1'),
+      );
+      await DBService.instance.insertTransaction(
+        leg(
+          't1_in',
+          out: false,
+          date: now.add(const Duration(minutes: 30)),
+          transferId: 'pair-1',
+        ),
+      );
+
+      await DBService.instance.deleteTransaction('t1_out');
+
+      expect(await DBService.instance.getTransactionById('t1_in'), isNull);
+    },
+  );
+
+  test('with a transferId, an identical twin transfer is left alone', () async {
+    final now = DateTime.now();
+    await twoAccounts(now);
+    // Two identical transfers at the same moment: only the linked half goes.
+    await DBService.instance.insertTransaction(
+      leg('a_out', out: true, date: now, transferId: 'pair-a'),
+    );
+    await DBService.instance.insertTransaction(
+      leg('b_out', out: true, date: now, transferId: 'pair-b'),
+    );
+    await DBService.instance.insertTransaction(
+      leg('b_in', out: false, date: now, transferId: 'pair-b'),
+    );
+    await DBService.instance.insertTransaction(
+      leg('a_in', out: false, date: now, transferId: 'pair-a'),
+    );
+
+    await DBService.instance.deleteTransaction('a_out');
+
+    expect(await DBService.instance.getTransactionById('a_in'), isNull);
+    expect(await DBService.instance.getTransactionById('b_out'), isNotNull);
+    expect(await DBService.instance.getTransactionById('b_in'), isNotNull);
+  });
+
+  test('the transferId survives a save and a read', () async {
+    final now = DateTime.now();
+    await twoAccounts(now);
+    await DBService.instance.insertTransaction(
+      leg('s_out', out: true, date: now, transferId: 'pair-s'),
+    );
+    final back = await DBService.instance.getTransactionById('s_out');
+    expect(back?.transferId, 'pair-s');
+  });
+
   test(
     'deleteMessage soft-deletes linked transactions and rolls back balance',
     () async {

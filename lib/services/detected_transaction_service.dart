@@ -378,7 +378,9 @@ class DetectedTransactionService {
           : (item.merchant ??
                 '${tr('Transfer', 'Transfer')} ${item.sourceApp}');
 
+      final transferId = _uuid.v4(); // links the two halves
       final transferOut = TransactionModel(
+        transferId: transferId,
         id: 'tx_${_uuid.v4()}',
         amount: resolvedAmount,
         currency: item.currency,
@@ -393,6 +395,7 @@ class DetectedTransactionService {
         groupId: resolvedGroup,
       );
       final transferIn = TransactionModel(
+        transferId: transferId,
         id: 'tx_${_uuid.v4()}',
         amount: resolvedAmount,
         currency: item.currency,

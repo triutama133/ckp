@@ -77,7 +77,9 @@ class GoalDeposit {
     }
 
     for (final p in used) {
+      final transferId = const Uuid().v4(); // links the two halves
       final out = TransactionModel(
+        transferId: transferId,
         id: 'tx_${const Uuid().v4()}',
         amount: p.amount,
         currency: currency,
@@ -93,6 +95,7 @@ class GoalDeposit {
         groupId: goal.groupId,
       );
       final into = TransactionModel(
+        transferId: transferId,
         id: 'tx_${const Uuid().v4()}',
         amount: p.amount,
         currency: currency,
