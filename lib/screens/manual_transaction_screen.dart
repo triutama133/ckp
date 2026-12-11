@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/manual_entry_parts.dart';
 import 'dart:async';
 import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
@@ -60,9 +61,7 @@ class ManualTransactionScreen extends HookWidget {
     final categoryUse = useState<Map<String, int>>({});
     final refreshOnSave = useState<int>(0);
     final accountPickedFor = useState<String?>(null);
-    final batchItems = useState<List<_BatchItemDraft>>([
-      _BatchItemDraft.empty(),
-    ]);
+    final batchItems = useState<List<BatchItemDraft>>([BatchItemDraft.empty()]);
 
     final categories = useState<List<Category>>([]);
     final accounts = useState<List<Account>>([]);
@@ -346,7 +345,7 @@ class ManualTransactionScreen extends HookWidget {
       return base * multiplier;
     }
 
-    List<_BatchItemDraft> parseBatchShortcut(
+    List<BatchItemDraft> parseBatchShortcut(
       String input,
       List<Category> expenseCategories,
     ) {
@@ -355,7 +354,7 @@ class ManualTransactionScreen extends HookWidget {
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .toList();
-      final out = <_BatchItemDraft>[];
+      final out = <BatchItemDraft>[];
       for (final raw in chunks) {
         final amount = parseLooseAmount(raw);
         if (amount <= 0) continue;
@@ -379,7 +378,7 @@ class ManualTransactionScreen extends HookWidget {
         }
 
         out.add(
-          _BatchItemDraft(
+          BatchItemDraft(
             localId: const Uuid().v4(),
             categoryId: categoryId,
             description: desc,
@@ -530,7 +529,7 @@ class ManualTransactionScreen extends HookWidget {
           selectedToAccount.value = null;
           selectedGoal.value = null;
           selectedDate.value = DateTime.now();
-          batchItems.value = [_BatchItemDraft.empty()];
+          batchItems.value = [BatchItemDraft.empty()];
           unawaited(rememberAccount());
           refreshOnSave.value++;
         } catch (e) {
@@ -874,7 +873,7 @@ class ManualTransactionScreen extends HookWidget {
       (sum, item) => sum + (parseFlexibleAmount(item.amountText) ?? 0.0),
     );
 
-    final typeVisual = _transactionTypeVisual(transactionType.value);
+    final typeVisual = transactionTypeVisual(transactionType.value);
     final canShowPreview = isExpenseBatch
         ? batchTotal > 0
         : (previewAmount > 0 &&
@@ -1106,7 +1105,7 @@ class ManualTransactionScreen extends HookWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: _TypeButton(
+                                child: TypeButton(
                                   label: tr('Pengeluaran', 'Expense'),
                                   iconKind: CoinVloIconKind.expense,
                                   color: const Color(0xFFB42318),
@@ -1116,7 +1115,7 @@ class ManualTransactionScreen extends HookWidget {
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: _TypeButton(
+                                child: TypeButton(
                                   label: tr('Pemasukan', 'Income'),
                                   iconKind: CoinVloIconKind.income,
                                   color: const Color(0xFF16803A),
@@ -1177,7 +1176,7 @@ class ManualTransactionScreen extends HookWidget {
                     const SizedBox(height: 12),
 
                     // 3. Amount
-                    _SectionCard(
+                    SectionCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1299,7 +1298,7 @@ class ManualTransactionScreen extends HookWidget {
                         title: 'Kategori',
                         description:
                             'Kategori yang paling sering kamu pakai muncul lebih dulu. Ketuk "Lainnya" untuk mencari yang lain.',
-                        child: _SectionCard(
+                        child: SectionCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1383,7 +1382,7 @@ class ManualTransactionScreen extends HookWidget {
 
                     // Transfer: where from, where to (both needed)
                     if (transactionType.value == 'transfer')
-                      _SectionCard(
+                      SectionCard(
                         child: Column(
                           children: [
                             accountDropdown(
@@ -1407,7 +1406,7 @@ class ManualTransactionScreen extends HookWidget {
                       const SizedBox(height: 12),
 
                     // 5. Date: usually today
-                    _SectionCard(
+                    SectionCard(
                       child: Row(
                         children: [
                           Icon(
@@ -1476,7 +1475,7 @@ class ManualTransactionScreen extends HookWidget {
                         title: tr('Batch Pengeluaran', 'Expense batch'),
                         description:
                             'Input banyak item sekaligus, termasuk parse cepat dari format seperti "telor 5rb, jajan 10rb".',
-                        child: _SectionCard(
+                        child: SectionCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1600,9 +1599,9 @@ class ManualTransactionScreen extends HookWidget {
                                                 ),
                                                 onPressed: () {
                                                   final next =
-                                                      List<
-                                                        _BatchItemDraft
-                                                      >.from(batchItems.value);
+                                                      List<BatchItemDraft>.from(
+                                                        batchItems.value,
+                                                      );
                                                   next.removeAt(index);
                                                   batchItems.value = next;
                                                 },
@@ -1653,7 +1652,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ],
                                           onChanged: (v) {
                                             final next =
-                                                List<_BatchItemDraft>.from(
+                                                List<BatchItemDraft>.from(
                                                   batchItems.value,
                                                 );
                                             next[index] = next[index].copyWith(
@@ -1681,7 +1680,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ),
                                           onChanged: (v) {
                                             final next =
-                                                List<_BatchItemDraft>.from(
+                                                List<BatchItemDraft>.from(
                                                   batchItems.value,
                                                 );
                                             next[index] = next[index].copyWith(
@@ -1719,7 +1718,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ),
                                           onChanged: (v) {
                                             final next =
-                                                List<_BatchItemDraft>.from(
+                                                List<BatchItemDraft>.from(
                                                   batchItems.value,
                                                 );
                                             next[index] = next[index].copyWith(
@@ -1737,7 +1736,7 @@ class ManualTransactionScreen extends HookWidget {
                                             if (isLast && hasAmount) {
                                               batchItems.value = [
                                                 ...batchItems.value,
-                                                _BatchItemDraft.empty(),
+                                                BatchItemDraft.empty(),
                                               ];
                                             }
                                           },
@@ -1797,7 +1796,7 @@ class ManualTransactionScreen extends HookWidget {
                                           ],
                                           onChanged: (v) {
                                             final next =
-                                                List<_BatchItemDraft>.from(
+                                                List<BatchItemDraft>.from(
                                                   batchItems.value,
                                                 );
                                             next[index] = next[index].copyWith(
@@ -1816,7 +1815,7 @@ class ManualTransactionScreen extends HookWidget {
                                 onPressed: () {
                                   batchItems.value = [
                                     ...batchItems.value,
-                                    _BatchItemDraft.empty(),
+                                    BatchItemDraft.empty(),
                                   ];
                                 },
                                 icon: const Icon(Icons.add),
@@ -1848,7 +1847,7 @@ class ManualTransactionScreen extends HookWidget {
                         ),
                       ),
                       if (showAdvanced.value)
-                        _SectionCard(
+                        SectionCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1989,7 +1988,7 @@ class ManualTransactionScreen extends HookWidget {
                                     isBatchMode.value = true;
                                     if (batchItems.value.isEmpty) {
                                       batchItems.value = [
-                                        _BatchItemDraft.empty(),
+                                        BatchItemDraft.empty(),
                                       ];
                                     }
                                   },
@@ -2048,272 +2047,4 @@ InputDecoration _fieldDecoration(
     ),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
   );
-}
-
-/// Type accents are tuned for light surfaces; lift them on dark ones so
-/// text and icons keep enough contrast.
-Color _accentFor(BuildContext context, Color color) {
-  if (Theme.of(context).brightness == Brightness.light) return color;
-  return Color.lerp(color, Colors.white, 0.4)!;
-}
-
-class _TxTypeVisual {
-  final String label;
-  final IconData icon;
-  final Color color;
-
-  const _TxTypeVisual(this.label, this.icon, this.color);
-}
-
-_TxTypeVisual _transactionTypeVisual(String value) {
-  switch (value) {
-    case 'income':
-      return _TxTypeVisual(
-        tr('Pemasukan', 'Income'),
-        Icons.south_west_rounded,
-        const Color(0xFF16803A),
-      );
-    case 'saving':
-      return _TxTypeVisual(
-        tr('Tabungan', 'Savings'),
-        Icons.savings_outlined,
-        const Color(0xFF155EEF),
-      );
-    case 'investment':
-      return _TxTypeVisual(
-        tr('Investasi', 'Investment'),
-        Icons.trending_up_rounded,
-        const Color(0xFF7A3E9D),
-      );
-    case 'transfer':
-      return const _TxTypeVisual(
-        'Transfer',
-        Icons.swap_horiz_rounded,
-        Color(0xFF0F766E),
-      );
-    default:
-      return _TxTypeVisual(
-        tr('Pengeluaran', 'Expense'),
-        Icons.north_east_rounded,
-        const Color(0xFFB42318),
-      );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  final Widget child;
-
-  const _SectionCard({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// One of the two big buttons for the most common kinds of entry.
-class _TypeButton extends StatelessWidget {
-  final String label;
-  final CoinVloIconKind iconKind;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TypeButton({
-    required this.label,
-    required this.iconKind,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final accent = _accentFor(context, color);
-    return Material(
-      color: selected
-          ? accent.withValues(alpha: 0.14)
-          : cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? accent : cs.outlineVariant,
-              width: selected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CoinVloIcon(
-                iconKind,
-                size: 20,
-                color: selected ? accent : cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? accent : cs.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BatchItemDraft {
-  final String localId;
-  final String? categoryId;
-  final String description;
-  final String amountText;
-  final String? accountId;
-
-  const _BatchItemDraft({
-    required this.localId,
-    this.categoryId,
-    this.description = '',
-    this.amountText = '',
-    this.accountId,
-  });
-
-  factory _BatchItemDraft.empty() {
-    return _BatchItemDraft(localId: const Uuid().v4());
-  }
-
-  _BatchItemDraft copyWith({
-    String? categoryId,
-    bool clearCategory = false,
-    String? description,
-    String? amountText,
-    String? accountId,
-    bool clearAccount = false,
-  }) {
-    return _BatchItemDraft(
-      localId: localId,
-      categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
-      description: description ?? this.description,
-      amountText: amountText ?? this.amountText,
-      accountId: clearAccount ? null : (accountId ?? this.accountId),
-    );
-  }
-}
-
-// Category Search Delegate
-class CategorySearchDelegate extends SearchDelegate<Category?> {
-  final List<Category> categories;
-  final String? selectedId;
-
-  CategorySearchDelegate({required this.categories, this.selectedId});
-
-  @override
-  String get searchFieldLabel => tr('Cari kategori...', 'Search category...');
-
-  @override
-  List<Widget> buildActions(BuildContext context) {
-    return [
-      if (query.isNotEmpty)
-        IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
-    ];
-  }
-
-  @override
-  Widget buildLeading(BuildContext context) {
-    return IconButton(
-      icon: const Icon(Icons.arrow_back),
-      onPressed: () => close(context, null),
-    );
-  }
-
-  @override
-  Widget buildResults(BuildContext context) {
-    return buildSuggestions(context);
-  }
-
-  @override
-  Widget buildSuggestions(BuildContext context) {
-    final filteredCategories = query.isEmpty
-        ? categories
-        : categories.where((cat) {
-            final q = query.toLowerCase().trim();
-            return cat.name.toLowerCase().contains(q) ||
-                categoryLabel(
-                  cat.name,
-                  type: cat.type,
-                ).toLowerCase().contains(q) ||
-                cat.keywords.toLowerCase().contains(q);
-          }).toList();
-
-    if (filteredCategories.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.search_off,
-              size: 64,
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              tr('Kategori tidak ditemukan', 'Category not found'),
-              style: TextStyle(
-                fontSize: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      itemCount: filteredCategories.length,
-      itemBuilder: (context, index) {
-        final cat = filteredCategories[index];
-        final isSelected = cat.id == selectedId;
-
-        return ListTile(
-          leading: CategoryBadge(cat.name, type: cat.type, size: 36),
-          title: Text(
-            categoryLabel(cat.name, type: cat.type),
-            style: TextStyle(
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-              color: isSelected ? Theme.of(context).colorScheme.primary : null,
-            ),
-          ),
-          trailing: isSelected
-              ? Icon(
-                  Icons.check_circle,
-                  color: Theme.of(context).colorScheme.primary,
-                )
-              : null,
-          onTap: () => close(context, cat),
-        );
-      },
-    );
-  }
-
 }
