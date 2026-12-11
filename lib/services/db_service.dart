@@ -14,7 +14,7 @@ import 'package:catatan_keuangan_pintar/services/db_schema.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_permissions.dart';
 import 'package:catatan_keuangan_pintar/services/ledger_rules.dart';
-import 'package:catatan_keuangan_pintar/services/push_service.dart';
+import 'package:catatan_keuangan_pintar/services/group_notifier.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 
 // Re-export models so existing imports still work
@@ -92,63 +92,13 @@ class DBService {
     required String body,
     required String type,
     Map<String, dynamic>? data,
-  }) async {
-    try {
-      final actorId = AuthService.instance.userId;
-      if (groupId.isEmpty || actorId.isEmpty || actorId == 'local_user') {
-        return;
-      }
-
-      final members = await _supabase
-          .from('group_members')
-          .select('user_id')
-          .eq('group_id', groupId)
-          .eq('status', 'accepted')
-          .timeout(const Duration(seconds: 2));
-      if (members is! List || members.isEmpty) return;
-
-      final now = DateTime.now().toUtc().toIso8601String();
-      final rows = <Map<String, dynamic>>[];
-      for (final m in members) {
-        final uid = (m as Map)['user_id']?.toString();
-        if (uid == null || uid.isEmpty || uid == actorId) continue;
-        rows.add({
-          'id':
-              'notif_${DateTime.now().millisecondsSinceEpoch}_${uid}_${const Uuid().v4().substring(0, 8)}',
-          'user_id': uid,
-          'title': title,
-          'body': body,
-          'type': type,
-          'data': {'group_id': groupId, 'actor_id': actorId, ...?data},
-          'is_read': false,
-          'created_at': now,
-        });
-      }
-      if (rows.isNotEmpty) {
-        try {
-          await _supabase
-              .from('notifications')
-              .insert(rows)
-              .timeout(const Duration(seconds: 2));
-        } catch (e) {
-          AppLogger.info(
-            '⚠️ Notification insert failed group=$groupId type=$type err=$e',
-          );
-        }
-        // Push delivery is best-effort and must never block the main data write path.
-        unawaited(
-          PushService.instance
-              .sendPushToUsers(rows)
-              .timeout(const Duration(seconds: 3), onTimeout: () {}),
-        );
-      }
-    } catch (e) {
-      AppLogger.info(
-        '⚠️ Notify group members failed group=$groupId type=$type err=$e',
-      );
-      // best effort only; data operation should not fail because notification fails
-    }
-  }
+  }) => GroupNotifier.notify(
+    groupId: groupId,
+    title: title,
+    body: body,
+    type: type,
+    data: data,
+  );
 
   Future<void> _upsertRemoteGroupAccount(
     Account account, {
