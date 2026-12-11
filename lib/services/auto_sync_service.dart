@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -22,6 +25,55 @@ class AutoSyncService {
 
   final _pendingSync = <String, List<Map<String, dynamic>>>{};
 
+  // Rows waiting for the cloud are kept on disk too, so closing the app while
+  // offline does not lose a group chat message (messages are not re-uploaded by
+  // the periodic SyncService).
+  static const _pendingPrefsKey = 'auto_sync_pending_v1';
+
+  void _enqueue(String table, Map<String, dynamic> row) {
+    _pendingSync.putIfAbsent(table, () => []).add(row);
+    unawaited(_savePending());
+  }
+
+  Future<void> _savePending() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hasAny = _pendingSync.values.any((l) => l.isNotEmpty);
+      if (!hasAny) {
+        await prefs.remove(_pendingPrefsKey);
+      } else {
+        await prefs.setString(_pendingPrefsKey, jsonEncode(_pendingSync));
+      }
+    } catch (e) {
+      AppLogger.warn('Could not save the pending sync queue: $e');
+    }
+  }
+
+  /// Reloads the saved queue after a restart, keeping only rows that belong
+  /// to the person who is logged in now.
+  Future<void> _loadPending({String? userIdForTest}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_pendingPrefsKey);
+      if (raw == null) return;
+      final me = userIdForTest ?? AuthService.instance.userId;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      decoded.forEach((table, rows) {
+        final kept = [
+          for (final r in (rows as List))
+            if (r is Map && me != null && r['user_id'] == me)
+              Map<String, dynamic>.from(r),
+        ];
+        if (kept.isNotEmpty) {
+          _pendingSync.putIfAbsent(table, () => []).addAll(kept);
+        }
+      });
+      await _savePending();
+    } catch (e) {
+      AppLogger.warn('Could not load the pending sync queue: $e');
+    }
+  }
+
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
   DateTime? get lastSyncTime => _lastSyncTime;
@@ -33,8 +85,20 @@ class AutoSyncService {
     return accountId;
   }
 
+  @visibleForTesting
+  void debugEnqueue(String table, Map<String, dynamic> row) =>
+      _enqueue(table, row);
+
+  @visibleForTesting
+  Future<void> debugRestart({required String userId}) async {
+    await Future<void>.delayed(Duration.zero); // let pending saves finish
+    _pendingSync.clear();
+    await _loadPending(userIdForTest: userId);
+  }
+
   /// Initialize auto-sync service
   Future<void> initialize() async {
+    await _loadPending();
     // Check initial connectivity
     final result = await _connectivity.checkConnectivity();
     _isOnline = !result.contains(ConnectivityResult.none);
@@ -60,6 +124,8 @@ class AutoSyncService {
         _triggerSync();
       }
     });
+
+    if (_isOnline && _pendingSync.isNotEmpty) unawaited(_triggerSync());
 
     // Listen to realtime events - trigger immediate sync for priority tables
     RealtimeSyncService.instance.onChange.listen((event) {
@@ -110,7 +176,7 @@ class AutoSyncService {
     };
 
     if (!_isOnline) {
-      _pendingSync.putIfAbsent('messages', () => []).add(row);
+      _enqueue('messages', row);
       return;
     }
 
@@ -124,7 +190,7 @@ class AutoSyncService {
         await Supabase.instance.client.from('messages').upsert(plain);
       }
     } catch (e) {
-      _pendingSync.putIfAbsent('messages', () => []).add(row);
+      _enqueue('messages', row);
       // Try again soon; waiting for the hourly sync would hide it for too long.
       Timer(const Duration(seconds: 15), () {
         if (_isOnline && !_isSyncing) _triggerSync();
@@ -141,7 +207,7 @@ class AutoSyncService {
 
     if (!_isOnline) {
       // Queue for later sync
-      _pendingSync.putIfAbsent('transactions', () => []).add({
+      _enqueue('transactions', {
         'id': transaction.id,
         'message_id': transaction.messageId,
         'amount': transaction.amount,
@@ -202,7 +268,7 @@ class AutoSyncService {
       await _syncTransactionSafe(transaction);
     } catch (e) {
       // Store in pending queue if sync fails
-      _pendingSync.putIfAbsent('transactions', () => []).add({
+      _enqueue('transactions', {
         'id': transaction.id,
         'message_id': transaction.messageId,
         'amount': transaction.amount,
@@ -248,7 +314,7 @@ class AutoSyncService {
     } catch (e) {
       AppLogger.info('⚠️  Transaction sync failed: $e');
       // Store in pending queue
-      _pendingSync.putIfAbsent('transactions', () => []).add({
+      _enqueue('transactions', {
         'id': transaction.id,
         'message_id': transaction.messageId,
         'amount': transaction.amount,
@@ -287,6 +353,7 @@ class AutoSyncService {
               .from('transactions')
               .upsert(pendingTransactions);
           _pendingSync['transactions'] = [];
+          await _savePending();
         } catch (_) {
           // Keep in queue for retry
         }
@@ -306,6 +373,7 @@ class AutoSyncService {
             ]);
           }
           _pendingSync['messages'] = [];
+          await _savePending();
         } catch (_) {
           // Keep in queue for retry
         }
