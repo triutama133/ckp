@@ -23,6 +23,7 @@ Map<String, dynamic> txRow(String id, String group, {num amount = 50000}) => {
 };
 
 void main() {
+  scopedStoreTests();
   late FakeE2eeCloud cloud;
   setUp(() {
     cloud = FakeE2eeCloud()..members['g1'] = ['owner', 'sari'];
@@ -225,7 +226,10 @@ void main() {
         ...cloud.envelopes.map((e) => e.wrappedKey),
       ].join();
       // wrapped keys are opaque blobs; there is no plain key anywhere
-      expect(cloud.envelopes, hasLength(2)); // one for each member, owner included
+      expect(
+        cloud.envelopes,
+        hasLength(2),
+      ); // one for each member, owner included
       expect(all, isNot(contains('e2ee')));
     },
   );
@@ -244,5 +248,20 @@ void main() {
     final f = await owner.myFingerprint;
     expect(f, await owner.myFingerprint);
     expect(f.length, 24);
+  });
+}
+
+void scopedStoreTests() {
+  test('two accounts on one phone never share keys', () async {
+    final inner = MemoryE2eeKeyStore();
+    final a = ScopedE2eeKeyStore(inner, 'alice');
+    final b = ScopedE2eeKeyStore(inner, 'bob');
+    await a.write('e2ee.identity.private', 'A-SECRET');
+    expect(await b.read('e2ee.identity.private'), isNull);
+    expect(await a.read('e2ee.identity.private'), 'A-SECRET');
+    expect(await a.keys(), ['e2ee.identity.private']);
+    expect(await b.keys(), isEmpty);
+    await b.delete('e2ee.identity.private'); // does not touch Alice
+    expect(await a.read('e2ee.identity.private'), 'A-SECRET');
   });
 }

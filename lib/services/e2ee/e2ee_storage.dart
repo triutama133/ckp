@@ -45,3 +45,28 @@ class MemoryE2eeKeyStore implements E2eeKeyStore {
   @override
   Future<List<String>> keys() async => _map.keys.toList();
 }
+
+/// Keeps each account's keys apart on a shared phone: signing out and into a
+/// different account must never reuse the first account's identity.
+class ScopedE2eeKeyStore implements E2eeKeyStore {
+  final E2eeKeyStore inner;
+  final String _prefix;
+
+  ScopedE2eeKeyStore(this.inner, String userId) : _prefix = 'u_$userId.';
+
+  @override
+  Future<String?> read(String key) => inner.read('$_prefix$key');
+
+  @override
+  Future<void> write(String key, String value) =>
+      inner.write('$_prefix$key', value);
+
+  @override
+  Future<void> delete(String key) => inner.delete('$_prefix$key');
+
+  @override
+  Future<List<String>> keys() async => [
+    for (final k in await inner.keys())
+      if (k.startsWith(_prefix)) k.substring(_prefix.length),
+  ];
+}
