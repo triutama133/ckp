@@ -27,8 +27,13 @@ class _FakePaths extends Fake
 ///
 /// Call once at the start of the test (inside the test body, not setUpAll, so
 /// it can use `tester.runAsync`). Seed data afterwards with `DBService`.
-Future<void> prepareScreenTest(WidgetTester tester) async {
-  SharedPreferences.setMockInitialValues({});
+Future<void> prepareScreenTest(
+  WidgetTester tester, {
+  Map<String, Object> prefs = const {},
+}) async {
+  // Settings saved by an earlier test must not leak into this one.
+  SharedPreferences.resetStatic();
+  SharedPreferences.setMockInitialValues(prefs);
   for (final name in [
     'com.llfbandit.app_links/messages',
     'com.llfbandit.app_links/events',
@@ -61,6 +66,9 @@ Future<void> prepareScreenTest(WidgetTester tester) async {
       'gold_transactions',
       'gold_holdings',
       'gold_types',
+      'group_members',
+      'group_invites',
+      'groups',
     ]) {
       await db.delete(table);
     }
@@ -97,3 +105,11 @@ void tallScreen(WidgetTester tester) {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 }
+
+/// Preferences of a user who has already finished the first-run setup, the
+/// welcome notes and the app tour, so none of them covers the screen.
+const returningUserPrefs = <String, Object>{
+  'onboarding_complete': true,
+  'welcome_hints_shown': true,
+  'tutorial_interactive_app_tour_completed': true,
+};
