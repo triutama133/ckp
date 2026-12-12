@@ -238,7 +238,7 @@ void main() {
         final fund = list.singleWhere((i) => i.title == 'Dana Darurat');
         expect(fund.type, InsightType.warning);
         // 6 x the average monthly salary over the last three months.
-      expect(fund.message, contains('Rp 32.000.000'));
+        expect(fund.message, contains('Rp 32.000.000'));
       },
     );
 
