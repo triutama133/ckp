@@ -101,4 +101,77 @@ void main() {
     expect(income, hasLength(1));
     await finishScreenTest(tester);
   });
+
+  testWidgets('a transfer needs both accounts, then moves the money', (
+    tester,
+  ) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.runAsync(() async {
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'bri',
+          name: 'BRI',
+          type: 'bank',
+          balance: 1000000,
+          openingBalance: 1000000,
+          createdAt: DateTime(2026),
+        ),
+      );
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'dana',
+          name: 'DANA',
+          type: 'ewallet',
+          balance: 0,
+          openingBalance: 0,
+          createdAt: DateTime(2026),
+        ),
+      );
+    });
+    await tester.pumpWidget(const MaterialApp(home: ManualTransactionScreen()));
+    await settle(tester, rounds: 10);
+
+    await tester.tap(find.text('Transfer'));
+    await settle(tester, rounds: 8);
+    await tester.enterText(find.byType(TextField).first, '200000');
+    await tester.pump();
+
+    // No source account yet.
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 6);
+    expect(find.text('Pilih akun sumber transfer'), findsOneWidget);
+
+    Future<void> pick(String field, String account) async {
+      await tester.tap(find.textContaining(field).first);
+      await settle(tester, rounds: 8);
+      await tester.tap(find.textContaining(account).last);
+      await settle(tester, rounds: 8);
+    }
+
+    await pick('Dari akun', 'BRI');
+    // Source chosen, destination still missing. Let the first message pass.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 6);
+    final stored = await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    );
+    expect(stored, isEmpty);
+
+    await pick('Ke akun', 'DANA');
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 15);
+
+    final accts = await tester.runAsync(() => DBService.instance.getAccounts());
+    final bal = {for (final a in accts!) a.id: a.balance};
+    expect(bal['bri'], 800000);
+    expect(bal['dana'], 200000);
+    final txs = await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    );
+    expect(txs!.map((t) => t.type).toSet(), {'transfer_out', 'transfer_in'});
+    await finishScreenTest(tester);
+  });
 }
