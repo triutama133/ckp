@@ -5,6 +5,7 @@ import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 /// Shows how much the user can safely spend today across their configured
@@ -187,10 +188,8 @@ class SafeToSpendCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                tight
-                    ? Icons.warning_amber_rounded
-                    : Icons.verified_user_outlined,
+              CoinVloIcon(
+                tight ? CoinVloIconKind.expense : CoinVloIconKind.shield,
                 size: 18,
                 color: accent,
               ),
@@ -228,8 +227,8 @@ class SafeToSpendCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(
-                        Icons.edit_calendar_outlined,
+                      CoinVloIcon(
+                        CoinVloIconKind.calendar,
                         size: 13,
                         color: cs.primary,
                       ),
@@ -300,7 +299,7 @@ class ProactiveCashflowCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.auto_graph_rounded, size: 19, color: cs.primary),
+              CoinVloIcon(CoinVloIconKind.trendUp, size: 19, color: cs.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -322,7 +321,7 @@ class ProactiveCashflowCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (s.hasBillCrunch) ...[
             _AlertTile(
-              icon: Icons.priority_high_rounded,
+              icon: CoinVloIconKind.installment,
               color: f.expense,
               title: tr(
                 'Waspada tagihan sebelum gajian',
@@ -347,8 +346,8 @@ class ProactiveCashflowCard extends StatelessWidget {
               final dayPct = (a.timeProgress * 100).round();
               return _AlertTile(
                 icon: isOver
-                    ? Icons.error_outline_rounded
-                    : Icons.local_fire_department_outlined,
+                    ? CoinVloIconKind.trendUp
+                    : CoinVloIconKind.sparkles,
                 color: isOver ? f.expense : const Color(0xFFD97706),
                 title: isOver
                     ? tr(
@@ -385,8 +384,8 @@ class ProactiveCashflowCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.event_repeat_rounded,
+                  CoinVloIcon(
+                    CoinVloIconKind.recurring,
                     size: 16,
                     color: cs.onSurfaceVariant,
                   ),
@@ -416,7 +415,7 @@ class ProactiveCashflowCard extends StatelessWidget {
 }
 
 class _AlertTile extends StatelessWidget {
-  final IconData icon;
+  final CoinVloIconKind icon;
   final Color color;
   final String title;
   final String subtitle;
@@ -447,7 +446,7 @@ class _AlertTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 18, color: color),
+            CoinVloIcon(icon, size: 18, color: color),
             const SizedBox(width: 8),
             Expanded(
               child: Column(

@@ -26,6 +26,23 @@ enum CoinVloIconKind {
   settings,
   pdf,
   scan,
+  installment,
+  iou,
+  csv,
+  mic,
+  cloudOnline,
+  cloudOffline,
+  group,
+  person,
+  trendUp,
+  trendDown,
+  shield,
+  calendar,
+  search,
+  undo,
+  trash,
+  sparkles,
+  share,
 }
 
 /// Maps a CoinVlo transaction `type` + `isIncome` to its original icon kind.
@@ -55,6 +72,10 @@ class CoinVloIcon extends StatelessWidget {
   final Color? accentColor;
   final bool selected;
 
+  /// Takes the colour of the surrounding [IconTheme] (inside buttons, tiles,
+  /// chips) the way a Material [Icon] does, instead of the default muted tone.
+  final bool inheritColor;
+
   const CoinVloIcon(
     this.kind, {
     super.key,
@@ -62,13 +83,16 @@ class CoinVloIcon extends StatelessWidget {
     this.color,
     this.accentColor,
     this.selected = false,
+    this.inheritColor = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final resolvedColor =
-        color ?? (selected ? cs.primary : cs.onSurfaceVariant);
+        color ??
+        (inheritColor ? IconTheme.of(context).color : null) ??
+        (selected ? cs.primary : cs.onSurfaceVariant);
     final resolvedAccent = accentColor ?? CoinVloBrand.gold;
 
     return SizedBox(
@@ -158,6 +182,40 @@ class _CoinVloIconPainter extends CustomPainter {
         _drawPdf(canvas);
       case CoinVloIconKind.scan:
         _drawScan(canvas);
+      case CoinVloIconKind.installment:
+        _drawInstallment(canvas);
+      case CoinVloIconKind.iou:
+        _drawIou(canvas);
+      case CoinVloIconKind.csv:
+        _drawCsv(canvas);
+      case CoinVloIconKind.mic:
+        _drawMic(canvas);
+      case CoinVloIconKind.cloudOnline:
+        _drawCloud(canvas, online: true);
+      case CoinVloIconKind.cloudOffline:
+        _drawCloud(canvas, online: false);
+      case CoinVloIconKind.group:
+        _drawGroup(canvas);
+      case CoinVloIconKind.person:
+        _drawPerson(canvas);
+      case CoinVloIconKind.trendUp:
+        _drawTrend(canvas, up: true);
+      case CoinVloIconKind.trendDown:
+        _drawTrend(canvas, up: false);
+      case CoinVloIconKind.shield:
+        _drawShield(canvas);
+      case CoinVloIconKind.calendar:
+        _drawCalendar(canvas);
+      case CoinVloIconKind.search:
+        _drawSearch(canvas);
+      case CoinVloIconKind.undo:
+        _drawUndo(canvas);
+      case CoinVloIconKind.trash:
+        _drawTrash(canvas);
+      case CoinVloIconKind.sparkles:
+        _drawSparkles(canvas);
+      case CoinVloIconKind.share:
+        _drawShare(canvas);
     }
 
     canvas.restore();
@@ -739,6 +797,339 @@ class _CoinVloIconPainter extends CustomPainter {
       _stroke(1.9, accent),
     );
     canvas.drawCircle(const Offset(12.0, 12.0), 1.5, _fill(accent));
+  }
+
+  void _drawInstallment(Canvas canvas) {
+    // Stacked payment schedule card with split slice pills + gold coin dot
+    final card = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(4.0, 5.2, 16.0, 14.0),
+      const Radius.circular(3.6),
+    );
+    canvas.drawRRect(card, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(4.2, 9.8),
+      const Offset(19.8, 9.8),
+      _stroke(1.6),
+    );
+    // Split monthly pill bars (1/3, 2/3, final gold beat)
+    canvas.drawLine(
+      const Offset(7.2, 13.6),
+      const Offset(10.2, 13.6),
+      _stroke(2.0),
+    );
+    canvas.drawLine(
+      const Offset(12.4, 13.6),
+      const Offset(16.8, 13.6),
+      _stroke(2.0, accent),
+    );
+    canvas.drawLine(
+      const Offset(7.2, 16.6),
+      const Offset(12.0, 16.6),
+      _stroke(1.7),
+    );
+    canvas.drawCircle(const Offset(16.4, 16.6), 1.3, _fill(accent));
+  }
+
+  void _drawIou(Canvas canvas) {
+    // Two balanced opposing coin nodes connected by flowing V-bridge
+    canvas.drawCircle(const Offset(7.2, 8.6), 2.5, _stroke(1.8));
+    canvas.drawCircle(const Offset(16.8, 8.6), 2.5, _stroke(1.8, accent));
+    final bridge = Path()
+      ..moveTo(4.6, 16.4)
+      ..quadraticBezierTo(8.2, 12.6, 12.0, 15.0)
+      ..quadraticBezierTo(15.8, 17.4, 19.4, 13.6);
+    canvas.drawPath(bridge, _stroke(2.0));
+    canvas.drawCircle(const Offset(12.0, 15.0), 1.7, _fill(accent));
+  }
+
+  void _drawCsv(Canvas canvas) {
+    // Ledger grid sheet + downward import tick with gold node
+    final sheet = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(4.4, 4.0, 15.2, 16.0),
+      const Radius.circular(3.6),
+    );
+    canvas.drawRRect(sheet, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(4.8, 9.0),
+      const Offset(19.2, 9.0),
+      _stroke(1.6),
+    );
+    canvas.drawLine(
+      const Offset(10.0, 9.0),
+      const Offset(10.0, 19.6),
+      _stroke(1.5),
+    );
+    canvas.drawLine(
+      const Offset(4.8, 14.4),
+      const Offset(19.2, 14.4),
+      _stroke(1.5),
+    );
+    canvas.drawCircle(const Offset(15.4, 6.5), 1.3, _fill(accent));
+  }
+
+  void _drawMic(Canvas canvas) {
+    // Rounded capsule + warm reception arc + pedestal foot
+    final capsule = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(9.2, 3.8, 5.6, 9.4),
+      const Radius.circular(2.8),
+    );
+    canvas.drawRRect(capsule, _stroke(1.9));
+    final cradle = Rect.fromLTWH(6.4, 6.2, 11.2, 10.2);
+    canvas.drawArc(cradle, 0.15, 2.84, false, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(12.0, 16.4),
+      const Offset(12.0, 20.0),
+      _stroke(1.9),
+    );
+    canvas.drawLine(
+      const Offset(8.8, 20.0),
+      const Offset(15.2, 20.0),
+      _stroke(1.9),
+    );
+    canvas.drawCircle(const Offset(12.0, 7.2), 1.2, _fill(accent));
+  }
+
+  void _drawCloud(Canvas canvas, {required bool online}) {
+    // Soft geometric vault cloud with gold dot or offline slash
+    final cloud = Path()
+      ..moveTo(7.4, 17.6)
+      ..lineTo(16.8, 17.6)
+      ..cubicTo(19.8, 17.6, 20.6, 13.4, 17.6, 12.4)
+      ..cubicTo(17.4, 8.2, 12.6, 6.8, 10.0, 9.4)
+      ..cubicTo(6.6, 8.8, 4.4, 11.8, 5.0, 14.8)
+      ..cubicTo(5.2, 16.6, 6.2, 17.6, 7.4, 17.6)
+      ..close();
+    canvas.drawPath(cloud, _stroke(1.9));
+    if (online) {
+      final check = Path()
+        ..moveTo(9.4, 13.4)
+        ..lineTo(11.3, 15.2)
+        ..lineTo(15.0, 11.4);
+      canvas.drawPath(check, _stroke(1.9, accent));
+    } else {
+      canvas.drawLine(
+        const Offset(5.2, 5.4),
+        const Offset(18.8, 19.0),
+        _stroke(1.9, accent),
+      );
+    }
+  }
+
+  void _drawGroup(Canvas canvas) {
+    // Twin overlapping arch figures + shared gold bond dot
+    canvas.drawCircle(const Offset(9.2, 8.2), 2.7, _stroke(1.8));
+    canvas.drawArc(
+      const Rect.fromLTWH(4.0, 12.6, 10.4, 7.4),
+      3.14,
+      3.14,
+      false,
+      _stroke(1.9),
+    );
+    canvas.drawCircle(const Offset(15.8, 9.0), 2.2, _stroke(1.7, accent));
+    canvas.drawArc(
+      const Rect.fromLTWH(12.0, 13.2, 8.0, 6.4),
+      3.9,
+      2.3,
+      false,
+      _stroke(1.8, accent),
+    );
+  }
+
+  void _drawPerson(Canvas canvas) {
+    canvas.drawCircle(const Offset(12.0, 8.0), 3.2, _stroke(1.9));
+    canvas.drawArc(
+      const Rect.fromLTWH(5.6, 13.2, 12.8, 8.0),
+      3.2,
+      2.98,
+      false,
+      _stroke(1.9),
+    );
+    canvas.drawCircle(const Offset(16.6, 6.4), 1.3, _fill(accent));
+  }
+
+  void _drawTrend(Canvas canvas, {required bool up}) {
+    final path = up
+        ? (Path()
+            ..moveTo(4.6, 16.8)
+            ..lineTo(10.0, 11.4)
+            ..lineTo(13.4, 14.2)
+            ..lineTo(19.2, 7.8))
+        : (Path()
+            ..moveTo(4.6, 7.8)
+            ..lineTo(10.0, 13.2)
+            ..lineTo(13.4, 10.4)
+            ..lineTo(19.2, 16.8));
+    canvas.drawPath(path, _stroke(2.0));
+    if (up) {
+      canvas.drawLine(
+        const Offset(14.8, 7.8),
+        const Offset(19.2, 7.8),
+        _stroke(2.0),
+      );
+      canvas.drawLine(
+        const Offset(19.2, 7.8),
+        const Offset(19.2, 12.2),
+        _stroke(2.0),
+      );
+      canvas.drawCircle(const Offset(19.2, 7.8), 1.8, _fill(accent));
+    } else {
+      canvas.drawLine(
+        const Offset(14.8, 16.8),
+        const Offset(19.2, 16.8),
+        _stroke(2.0),
+      );
+      canvas.drawLine(
+        const Offset(19.2, 12.4),
+        const Offset(19.2, 16.8),
+        _stroke(2.0),
+      );
+      canvas.drawCircle(const Offset(19.2, 16.8), 1.8, _fill(accent));
+    }
+  }
+
+  void _drawShield(Canvas canvas) {
+    final shield = Path()
+      ..moveTo(12.0, 3.8)
+      ..lineTo(19.0, 6.8)
+      ..lineTo(19.0, 12.0)
+      ..cubicTo(19.0, 16.4, 15.8, 19.2, 12.0, 20.6)
+      ..cubicTo(8.2, 19.2, 5.0, 16.4, 5.0, 12.0)
+      ..lineTo(5.0, 6.8)
+      ..close();
+    canvas.drawPath(shield, _stroke(1.9));
+    final check = Path()
+      ..moveTo(9.0, 12.2)
+      ..lineTo(11.1, 14.3)
+      ..lineTo(15.2, 9.8);
+    canvas.drawPath(check, _stroke(1.9, accent));
+  }
+
+  void _drawCalendar(Canvas canvas) {
+    final box = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(4.4, 5.8, 15.2, 14.2),
+      const Radius.circular(3.6),
+    );
+    canvas.drawRRect(box, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(8.4, 3.8),
+      const Offset(8.4, 7.2),
+      _stroke(1.9),
+    );
+    canvas.drawLine(
+      const Offset(15.6, 3.8),
+      const Offset(15.6, 7.2),
+      _stroke(1.9),
+    );
+    canvas.drawLine(
+      const Offset(4.8, 10.4),
+      const Offset(19.2, 10.4),
+      _stroke(1.6),
+    );
+    canvas.drawCircle(const Offset(14.8, 15.0), 1.8, _fill(accent));
+  }
+
+  void _drawSearch(Canvas canvas) {
+    canvas.drawCircle(const Offset(10.6, 10.6), 5.8, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(14.8, 14.8),
+      const Offset(19.6, 19.6),
+      _stroke(2.1),
+    );
+    canvas.drawCircle(const Offset(10.6, 10.6), 1.5, _fill(accent));
+  }
+
+  void _drawUndo(Canvas canvas) {
+    final arc = Path()
+      ..moveTo(6.0, 9.6)
+      ..lineTo(14.0, 9.6)
+      ..cubicTo(17.8, 9.6, 19.4, 11.8, 19.4, 14.4)
+      ..cubicTo(19.4, 17.2, 17.4, 19.0, 14.0, 19.0)
+      ..lineTo(8.8, 19.0);
+    canvas.drawPath(arc, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(9.2, 6.2),
+      const Offset(5.6, 9.6),
+      _stroke(1.9),
+    );
+    canvas.drawLine(
+      const Offset(9.2, 13.0),
+      const Offset(5.6, 9.6),
+      _stroke(1.9),
+    );
+    canvas.drawCircle(const Offset(14.2, 14.3), 1.4, _fill(accent));
+  }
+
+  void _drawTrash(Canvas canvas) {
+    canvas.drawLine(
+      const Offset(5.2, 7.0),
+      const Offset(18.8, 7.0),
+      _stroke(1.9),
+    );
+    canvas.drawArc(
+      const Rect.fromLTWH(9.2, 4.0, 5.6, 4.0),
+      3.14,
+      3.14,
+      false,
+      _stroke(1.7),
+    );
+    final bin = Path()
+      ..moveTo(6.8, 7.2)
+      ..lineTo(7.8, 18.6)
+      ..quadraticBezierTo(8.0, 20.0, 9.4, 20.0)
+      ..lineTo(14.6, 20.0)
+      ..quadraticBezierTo(16.0, 20.0, 16.2, 18.6)
+      ..lineTo(17.2, 7.2);
+    canvas.drawPath(bin, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(10.2, 10.6),
+      const Offset(10.5, 16.6),
+      _stroke(1.6),
+    );
+    canvas.drawLine(
+      const Offset(13.8, 10.6),
+      const Offset(13.5, 16.6),
+      _stroke(1.6, accent),
+    );
+  }
+
+  void _drawSparkles(Canvas canvas) {
+    final star = Path()
+      ..moveTo(11.0, 4.2)
+      ..quadraticBezierTo(11.4, 11.0, 17.8, 11.4)
+      ..quadraticBezierTo(11.4, 11.8, 11.0, 18.6)
+      ..quadraticBezierTo(10.6, 11.8, 4.2, 11.4)
+      ..quadraticBezierTo(10.6, 11.0, 11.0, 4.2)
+      ..close();
+    canvas.drawPath(star, _stroke(1.9));
+    canvas.drawCircle(const Offset(18.0, 6.0), 1.7, _fill(accent));
+    canvas.drawCircle(const Offset(17.8, 17.6), 1.3, _fill(accent));
+  }
+
+  void _drawShare(Canvas canvas) {
+    final tray = Path()
+      ..moveTo(5.0, 14.0)
+      ..lineTo(5.0, 18.0)
+      ..quadraticBezierTo(5.0, 19.8, 6.8, 19.8)
+      ..lineTo(17.2, 19.8)
+      ..quadraticBezierTo(19.0, 19.8, 19.0, 18.0)
+      ..lineTo(19.0, 14.0);
+    canvas.drawPath(tray, _stroke(1.9));
+    canvas.drawLine(
+      const Offset(12.0, 14.4),
+      const Offset(12.0, 4.8),
+      _stroke(2.0),
+    );
+    canvas.drawLine(
+      const Offset(8.4, 8.2),
+      const Offset(12.0, 4.6),
+      _stroke(2.0),
+    );
+    canvas.drawLine(
+      const Offset(15.6, 8.2),
+      const Offset(12.0, 4.6),
+      _stroke(2.0),
+    );
+    canvas.drawCircle(const Offset(12.0, 4.6), 1.5, _fill(accent));
   }
 
   @override

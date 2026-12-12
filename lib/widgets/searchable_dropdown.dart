@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -199,7 +200,11 @@ class _PickerSheetState<T> extends State<_PickerSheet<T>> {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: tr('Cari…', 'Search…'),
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: const CoinVloIcon(
+                      CoinVloIconKind.search,
+                      size: 20,
+                      inheritColor: true,
+                    ),
                     suffixIcon: _q.isEmpty
                         ? null
                         : IconButton(

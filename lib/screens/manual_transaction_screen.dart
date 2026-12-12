@@ -917,7 +917,10 @@ class ManualTransactionScreen extends HookWidget {
         decoration: _fieldDecoration(
           context,
           label: label,
-          prefix: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+          prefix: const Padding(
+            padding: EdgeInsets.all(11),
+            child: CoinVloIcon(CoinVloIconKind.wallet, size: 18),
+          ),
         ),
         items: [
           if (allowNone)
@@ -1353,8 +1356,8 @@ class ManualTransactionScreen extends HookWidget {
                                     if (filteredCategories.length >
                                         quickCategories.length)
                                       ActionChip(
-                                        avatar: const Icon(
-                                          Icons.search,
+                                        avatar: const CoinVloIcon(
+                                          CoinVloIconKind.search,
                                           size: 16,
                                         ),
                                         label: Text(tr('Lainnya', 'More')),
@@ -1413,8 +1416,8 @@ class ManualTransactionScreen extends HookWidget {
                     SectionCard(
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.calendar_today_outlined,
+                          CoinVloIcon(
+                            CoinVloIconKind.calendar,
                             size: 16,
                             color: cs.onSurfaceVariant,
                           ),
@@ -1548,7 +1551,13 @@ class ManualTransactionScreen extends HookWidget {
                                       batchItems.value = parsed;
                                       batchQuickInputCtrl.clear();
                                     },
-                                    icon: const Icon(Icons.auto_awesome),
+                                    icon: CoinVloIcon(
+                                      CoinVloIconKind.sparkles,
+                                      size: 18,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary,
+                                    ),
                                     label: const Text('Parse cepat'),
                                   ),
                                   Text(
@@ -1609,8 +1618,8 @@ class ManualTransactionScreen extends HookWidget {
                                                   next.removeAt(index);
                                                   batchItems.value = next;
                                                 },
-                                                icon: const Icon(
-                                                  Icons.delete_outline,
+                                                icon: const CoinVloIcon(
+                                                  CoinVloIconKind.trash,
                                                   size: 18,
                                                 ),
                                               ),
@@ -1627,9 +1636,12 @@ class ManualTransactionScreen extends HookWidget {
                                           decoration: _fieldDecoration(
                                             context,
                                             label: tr('Kategori', 'Category'),
-                                            prefix: const Icon(
-                                              Icons.category_outlined,
-                                              size: 18,
+                                            prefix: const Padding(
+                                              padding: EdgeInsets.all(11),
+                                              child: CoinVloIcon(
+                                                CoinVloIconKind.category,
+                                                size: 18,
+                                              ),
                                             ),
                                           ),
                                           items: [
@@ -1677,9 +1689,12 @@ class ManualTransactionScreen extends HookWidget {
                                               'Catatan item (opsional)',
                                               'Item note (optional)',
                                             ),
-                                            prefix: const Icon(
-                                              Icons.notes_outlined,
-                                              size: 18,
+                                            prefix: const Padding(
+                                              padding: EdgeInsets.all(11),
+                                              child: CoinVloIcon(
+                                                CoinVloIconKind.manualEdit,
+                                                size: 18,
+                                              ),
                                             ),
                                           ),
                                           onChanged: (v) {
@@ -1882,9 +1897,12 @@ class ManualTransactionScreen extends HookWidget {
                                       'Target (opsional)',
                                       'Goal (optional)',
                                     ),
-                                    prefix: const Icon(
-                                      Icons.flag_outlined,
-                                      size: 18,
+                                    prefix: const Padding(
+                                      padding: EdgeInsets.all(11),
+                                      child: CoinVloIcon(
+                                        CoinVloIconKind.goal,
+                                        size: 18,
+                                      ),
                                     ),
                                   ),
                                   items: [

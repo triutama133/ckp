@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:catatan_keuangan_pintar/core/theme/app_theme.dart';
@@ -32,7 +33,12 @@ void main() {
     await tester.pumpWidget(_host(ValueNotifier(0), ValueNotifier('')));
     expect(find.text('Mendengarkan…'), findsOneWidget);
     expect(find.textContaining('Bicara sekarang'), findsOneWidget);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is CoinVloIcon && w.kind == CoinVloIconKind.mic,
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows the words as they are recognized', (tester) async {

@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -382,13 +383,19 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       },
                     ),
                     IconButton(
-                      icon: const Icon(Icons.share),
+                      icon: const CoinVloIcon(
+                        CoinVloIconKind.share,
+                        inheritColor: true,
+                      ),
                       onPressed: () async {
                         await _shareInvite(i.token);
                       },
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_forever),
+                      icon: const CoinVloIcon(
+                        CoinVloIconKind.trash,
+                        inheritColor: true,
+                      ),
                       onPressed: () async {
                         final ok = await showDialog<bool>(
                           context: context,
@@ -581,7 +588,11 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                     value: 'delete',
                     child: Row(
                       children: [
-                        Icon(Icons.delete_forever, size: 20, color: cs.error),
+                        CoinVloIcon(
+                          CoinVloIconKind.trash,
+                          size: 20,
+                          color: cs.error,
+                        ),
                         const SizedBox(width: 12),
                         Text(tr('Hapus Grup', 'Delete Group')),
                       ],

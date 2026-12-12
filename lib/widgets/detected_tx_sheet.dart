@@ -6,6 +6,7 @@ import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 
 /// Shows a sleek, non-intrusive suggestion bar whenever bank or e-wallet
@@ -45,7 +46,11 @@ class PendingSuggestionsBanner extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.notifications_active_outlined, color: cs.primary),
+              CoinVloBadge(
+                CoinVloIconKind.notifications,
+                color: cs.primary,
+                size: 36,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(

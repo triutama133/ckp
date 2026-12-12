@@ -641,12 +641,14 @@ class ChatScreen extends HookWidget {
       String label,
       Future<void> Function() action, {
       IconData? icon,
+      CoinVloIconKind? customIcon,
       bool primary = false,
       bool destructive = false,
     }) {
       return QuickReply(
         label,
         icon: icon,
+        customIcon: customIcon,
         primary: primary,
         destructive: destructive,
         onTap: () => runQuick(label, action),
@@ -839,24 +841,28 @@ class ChatScreen extends HookWidget {
       final canRecategorize =
           txs.length == 1 && (p.type == 'expense' || p.type == 'income');
       return [
-        quick(tr('Urungkan', 'Undo'), () => undoSaved(ids), icon: Icons.undo),
+        quick(
+          tr('Urungkan', 'Undo'),
+          () => undoSaved(ids),
+          customIcon: CoinVloIconKind.undo,
+        ),
         for (final acc in accountChoices)
           quick(
             acc.name,
             () => moveToAccount(txs.first, acc),
-            icon: Icons.account_balance_wallet_outlined,
+            customIcon: CoinVloIconKind.wallet,
           ),
         if (canRecategorize)
           quick(
             tr('Ganti kategori', 'Change category'),
             () => askChangeCategory(txs.first, p.description ?? ''),
-            icon: Icons.sell_outlined,
+            customIcon: CoinVloIconKind.category,
           ),
         if (txs.length == 1)
           quick(
             tr('Ubah nominal', 'Edit amount'),
             () => askNewAmountRef(txs.first),
-            icon: Icons.edit_outlined,
+            customIcon: CoinVloIconKind.manualEdit,
           ),
       ];
     }
@@ -1034,7 +1040,11 @@ class ChatScreen extends HookWidget {
 
     List<QuickReply> confirmReplies() => [
       quick(tr('Ya, simpan', 'Yes, save'), confirmYes, primary: true),
-      quick(tr('Ubah', 'Edit'), confirmEdit, icon: Icons.edit_outlined),
+      quick(
+        tr('Ubah', 'Edit'),
+        confirmEdit,
+        customIcon: CoinVloIconKind.manualEdit,
+      ),
       quick(tr('Batal', 'Cancel'), confirmCancel, destructive: true),
     ];
     confirmRepliesRef = confirmReplies;
@@ -1061,7 +1071,7 @@ class ChatScreen extends HookWidget {
         quick(
           tr('Urungkan semua', 'Undo all'),
           () => undoSaved(ids),
-          icon: Icons.undo,
+          customIcon: CoinVloIconKind.undo,
         ),
       ]);
     }
@@ -1246,17 +1256,17 @@ class ChatScreen extends HookWidget {
           quick(
             tr('Ganti kategori', 'Change category'),
             () => askChangeCategory(tx, tx.description ?? ''),
-            icon: Icons.sell_outlined,
+            customIcon: CoinVloIconKind.category,
           ),
         quick(
           tr('Ubah nominal', 'Edit amount'),
           () => askNewAmount(tx),
-          icon: Icons.edit_outlined,
+          customIcon: CoinVloIconKind.manualEdit,
         ),
         quick(
           tr('Hapus', 'Delete'),
           () => confirmDeleteOne(tx),
-          icon: Icons.delete_outline,
+          customIcon: CoinVloIconKind.trash,
           destructive: true,
         ),
         QuickReply(tr('Tutup', 'Close'), onTap: clearReplies),
@@ -2116,7 +2126,7 @@ class ChatScreen extends HookWidget {
                 id,
                 timestamp,
               ),
-              icon: Icons.receipt_long_outlined,
+              customIcon: CoinVloIconKind.history,
             ),
             quick(
               tr('Ekspor PDF', 'Export PDF'),
@@ -2127,7 +2137,7 @@ class ChatScreen extends HookWidget {
                 id,
                 timestamp,
               ),
-              icon: Icons.picture_as_pdf_outlined,
+              customIcon: CoinVloIconKind.pdf,
             ),
           ]);
 
@@ -2702,7 +2712,7 @@ class ChatScreen extends HookWidget {
             GroupLockIcon(groupId: selectedGroupId.value!),
           if (selectedGroupId.value != null)
             IconButton(
-              icon: const Icon(Icons.settings),
+              icon: const CoinVloIcon(CoinVloIconKind.settings, size: 22),
               tooltip: tr('Pengaturan grup', 'Group settings'),
               onPressed: () async {
                 final deleted = await Navigator.of(context).push<bool>(
@@ -2739,7 +2749,7 @@ class ChatScreen extends HookWidget {
               children: [
                 const SizedBox(width: 12),
                 ChoiceChip(
-                  avatar: const Icon(Icons.person_outline, size: 16),
+                  avatar: const CoinVloIcon(CoinVloIconKind.person, size: 16),
                   label: Text(tr('Pribadi', 'Personal')),
                   showCheckmark: false,
                   selected: selectedGroupId.value == null,
@@ -2768,14 +2778,20 @@ class ChatScreen extends HookWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 ListTile(
-                                  leading: const Icon(Icons.edit),
+                                  leading: const CoinVloIcon(
+                                    CoinVloIconKind.manualEdit,
+                                    size: 22,
+                                  ),
                                   title: Text(
                                     tr('Ubah nama grup', 'Rename group'),
                                   ),
                                   onTap: () => Navigator.of(ctx).pop('edit'),
                                 ),
                                 ListTile(
-                                  leading: const Icon(Icons.group),
+                                  leading: const CoinVloIcon(
+                                    CoinVloIconKind.group,
+                                    size: 22,
+                                  ),
                                   title: Text(
                                     tr('Kelola anggota', 'Manage members'),
                                   ),
@@ -2783,7 +2799,11 @@ class ChatScreen extends HookWidget {
                                       Navigator.of(ctx).pop('settings'),
                                 ),
                                 ListTile(
-                                  leading: const Icon(Icons.delete_forever),
+                                  leading: CoinVloIcon(
+                                    CoinVloIconKind.trash,
+                                    size: 22,
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
                                   title: Text(tr('Hapus grup', 'Delete group')),
                                   onTap: () => Navigator.of(ctx).pop('delete'),
                                 ),
@@ -2937,7 +2957,7 @@ class ChatScreen extends HookWidget {
                   ),
                 ),
                 ActionChip(
-                  avatar: const Icon(Icons.group_add_outlined, size: 18),
+                  avatar: const CoinVloIcon(CoinVloIconKind.group, size: 18),
                   label: Text(tr('Grup', 'Group')),
                   tooltip: tr(
                     'Buat grup baru atau gabung dengan undangan',
@@ -3360,13 +3380,16 @@ class ChatScreen extends HookWidget {
                 children: [
                   // Voice button
                   IconButton(
-                    icon: Icon(isListening.value ? Icons.mic : Icons.mic_none),
+                    icon: CoinVloIcon(
+                      CoinVloIconKind.mic,
+                      size: 22,
+                      color: isListening.value
+                          ? Theme.of(context).colorScheme.error
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                     tooltip: isListening.value
                         ? tr('Selesai bicara', 'Finish speaking')
                         : tr('Input suara', 'Voice input'),
-                    color: isListening.value
-                        ? Theme.of(context).colorScheme.error
-                        : null,
                     onPressed: () =>
                         isListening.value ? finishVoice() : startVoice(),
                   ),
@@ -3387,21 +3410,30 @@ class ChatScreen extends HookWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               ListTile(
-                                leading: const Icon(Icons.camera_alt),
+                                leading: const CoinVloIcon(
+                                  CoinVloIconKind.scan,
+                                  size: 22,
+                                ),
                                 title: Text(
                                   tr('Scan dari Kamera', 'Scan from Camera'),
                                 ),
                                 onTap: () => Navigator.pop(ctx, 'camera'),
                               ),
                               ListTile(
-                                leading: const Icon(Icons.photo_library),
+                                leading: const CoinVloIcon(
+                                  CoinVloIconKind.scan,
+                                  size: 22,
+                                ),
                                 title: Text(
                                   tr('Ambil dari Galeri', 'Pick from Gallery'),
                                 ),
                                 onTap: () => Navigator.pop(ctx, 'gallery'),
                               ),
                               ListTile(
-                                leading: const Icon(Icons.upload_file_rounded),
+                                leading: const CoinVloIcon(
+                                  CoinVloIconKind.csv,
+                                  size: 22,
+                                ),
                                 title: Text(
                                   tr(
                                     'Impor Mutasi Bank (CSV)',

@@ -252,6 +252,7 @@ class _SummaryView extends StatelessWidget {
           context,
           Icons.insights_outlined,
           '${tr('Ringkasan', 'Summary')} ${d.periodLabel.isNotEmpty ? d.periodLabel : tr('periode', 'period')}',
+          customIcon: CoinVloIconKind.budget,
           trailing: tr('${d.count} transaksi', '${d.count} transactions'),
         ),
         const SizedBox(height: 8),
@@ -302,6 +303,7 @@ class _ListView extends StatelessWidget {
           context,
           Icons.receipt_long_outlined,
           d.title,
+          customIcon: CoinVloIconKind.history,
           trailing: '${shown.length + d.hiddenCount}',
         ),
         const SizedBox(height: 6),
@@ -422,6 +424,7 @@ class _BatchView extends StatelessWidget {
             'Simpan ${d.items.length} transaksi?',
             'Save ${d.items.length} transactions?',
           ),
+          customIcon: CoinVloIconKind.add,
         ),
         const SizedBox(height: 6),
         for (var i = 0; i < d.items.length; i++)
@@ -474,7 +477,11 @@ class _BatchView extends StatelessWidget {
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: tr('Ubah', 'Edit'),
-                  icon: Icon(Icons.edit_outlined, size: 18, color: cs.primary),
+                  icon: CoinVloIcon(
+                    CoinVloIconKind.manualEdit,
+                    size: 18,
+                    color: cs.primary,
+                  ),
                   onPressed: () => d.onEdit(i),
                 ),
                 IconButton(
@@ -534,6 +541,7 @@ class _DeleteView extends StatelessWidget {
             'Hapus ${d.txs.length} transaksi?',
             'Delete ${d.txs.length} transactions?',
           ),
+          customIcon: CoinVloIconKind.trash,
           color: cs.error,
         ),
         const SizedBox(height: 6),
@@ -718,7 +726,7 @@ class _SavedView extends StatelessWidget {
     final color = context.finance.forType(type, isIncome: tx.isIncome);
     final isExpense = !tx.isIncome && (type == 'expense' || type.isEmpty);
 
-    Widget chip(IconData icon, String label) {
+    Widget chip(IconData icon, String label, {CoinVloIconKind? customIcon}) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -728,7 +736,9 @@ class _SavedView extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: cs.onSurfaceVariant),
+            customIcon != null
+                ? CoinVloIcon(customIcon, size: 14, color: cs.onSurfaceVariant)
+                : Icon(icon, size: 14, color: cs.onSurfaceVariant),
             const SizedBox(width: 5),
             Flexible(
               child: Text(
@@ -785,8 +795,15 @@ class _SavedView extends StatelessWidget {
               (tx.category?.trim().isNotEmpty ?? false)
                   ? categoryLabel(tx.category, type: _catType(tx))
                   : tr('Tanpa kategori', 'No category'),
+              customIcon: (tx.category?.trim().isNotEmpty ?? false)
+                  ? null
+                  : CoinVloIconKind.category,
             ),
-            chip(Icons.calendar_today_outlined, _dateLabel),
+            chip(
+              Icons.calendar_today_outlined,
+              _dateLabel,
+              customIcon: CoinVloIconKind.calendar,
+            ),
             // Which account the money moved in or out of, so it is never a
             // guess ("Bank" the category is not "BRI" the account).
             _AccountChip(accountId: tx.accountId, chip: chip),
@@ -810,7 +827,12 @@ class _SavedView extends StatelessWidget {
 /// cards restored from history).
 class _AccountChip extends StatefulWidget {
   final String? accountId;
-  final Widget Function(IconData icon, String label) chip;
+  final Widget Function(
+    IconData icon,
+    String label, {
+    CoinVloIconKind? customIcon,
+  })
+  chip;
 
   const _AccountChip({required this.accountId, required this.chip});
 
@@ -856,7 +878,11 @@ class _AccountChipState extends State<_AccountChip> {
   Widget build(BuildContext context) {
     final name = _name;
     if (name == null || name.isEmpty) return const SizedBox.shrink();
-    return widget.chip(Icons.account_balance_wallet_outlined, name);
+    return widget.chip(
+      Icons.account_balance_wallet_outlined,
+      name,
+      customIcon: CoinVloIconKind.wallet,
+    );
   }
 }
 
@@ -912,7 +938,7 @@ class _PdfReportViewState extends State<_PdfReportView> {
           context,
           isCsv ? Icons.table_chart_outlined : Icons.picture_as_pdf_outlined,
           d.title,
-          customIcon: isCsv ? null : CoinVloIconKind.pdf,
+          customIcon: isCsv ? CoinVloIconKind.csv : CoinVloIconKind.pdf,
           color: cs.primary,
           trailing: formatBadge,
         ),
@@ -999,7 +1025,11 @@ class _PdfReportViewState extends State<_PdfReportView> {
                     height: 14,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.ios_share_rounded, size: 17),
+                : CoinVloIcon(
+                    CoinVloIconKind.share,
+                    size: 17,
+                    color: cs.onPrimary,
+                  ),
             label: Text(
               isCsv
                   ? tr('Bagikan / Simpan CSV', 'Share / Save CSV')

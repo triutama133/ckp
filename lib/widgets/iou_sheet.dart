@@ -44,7 +44,7 @@ class OpenIousBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CoinVloBadge(CoinVloIconKind.transfer, color: cs.primary, size: 36),
+          CoinVloBadge(CoinVloIconKind.iou, color: cs.primary, size: 36),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

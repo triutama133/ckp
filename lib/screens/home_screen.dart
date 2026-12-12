@@ -616,7 +616,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               'Cari menu, misalnya "saldo" atau "emas"',
               'Search menu, e.g. "wallet" or "budget"',
             ),
-            prefixIcon: const Icon(Icons.search),
+            prefixIcon: const CoinVloIcon(
+              CoinVloIconKind.search,
+              size: 20,
+              inheritColor: true,
+            ),
             suffixIcon: searching
                 ? IconButton(
                     tooltip: tr('Hapus pencarian', 'Clear search'),

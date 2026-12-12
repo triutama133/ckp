@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -77,7 +78,11 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
             child: Row(
               children: [
                 ChoiceChip(
-                  avatar: const Icon(Icons.person_outline, size: 16),
+                  avatar: const CoinVloIcon(
+                    CoinVloIconKind.person,
+                    size: 16,
+                    inheritColor: true,
+                  ),
                   label: Text(tr('Pribadi', 'Personal')),
                   showCheckmark: false,
                   selected: current == null,
@@ -86,7 +91,11 @@ class _SpaceSwitcherState extends State<SpaceSwitcher> {
                 for (final g in _groups) ...[
                   const SizedBox(width: 8),
                   ChoiceChip(
-                    avatar: const Icon(Icons.groups_outlined, size: 16),
+                    avatar: const CoinVloIcon(
+                      CoinVloIconKind.group,
+                      size: 16,
+                      inheritColor: true,
+                    ),
                     label: Text(g.name),
                     showCheckmark: false,
                     selected: current == g.id,

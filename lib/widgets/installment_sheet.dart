@@ -55,7 +55,7 @@ class InstallmentsBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CoinVloBadge(CoinVloIconKind.recurring, color: f.expense, size: 36),
+          CoinVloBadge(CoinVloIconKind.installment, color: f.expense, size: 36),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

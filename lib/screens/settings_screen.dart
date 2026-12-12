@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/tutorial_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:flutter/material.dart';
@@ -186,7 +187,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Lihat ringkasan keuanganmu: pemasukan, pengeluaran, saldo, dan grafik.',
             'See your money at a glance: income, spending, balance and charts.',
           ),
-          icon: Icons.dashboard,
+          customIcon: CoinVloIconKind.home,
         ),
         GuideStep(
           title: tr('Chat', 'Chat'),
@@ -194,7 +195,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Catat dengan kalimat biasa, contoh: "beli nasi goreng 25rb" atau "gaji 5 juta".',
             'Record with plain sentences, e.g. "lunch 15" or "salary 3000".',
           ),
-          icon: Icons.chat,
+          customIcon: CoinVloIconKind.chat,
         ),
         GuideStep(
           title: tr('Input manual', 'Manual entry'),
@@ -202,7 +203,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Pakai form lengkap untuk mengisi kategori, akun, dan tanggal.',
             'Use the full form to set category, account and date.',
           ),
-          icon: Icons.edit,
+          customIcon: CoinVloIconKind.manualEdit,
         ),
         GuideStep(
           title: tr('Target Tabungan', 'Savings goals'),
@@ -210,7 +211,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Buat dan pantau target tabungan seperti Haji, Rumah, atau dana darurat.',
             'Create and track savings goals such as a house, a trip or an emergency fund.',
           ),
-          icon: Icons.flag,
+          customIcon: CoinVloIconKind.goal,
         ),
         GuideStep(
           title: tr('Akun & Dompet', 'Accounts & wallets'),
@@ -218,7 +219,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Kelola akun: Bank, Tunai, Dompet Digital, Kartu Kredit, dan lihat saldo tiap akun.',
             'Manage accounts: bank, cash, e-wallet, credit card, and see each balance.',
           ),
-          icon: Icons.account_balance_wallet,
+          customIcon: CoinVloIconKind.wallet,
         ),
         GuideStep(
           title: tr('Kategori', 'Categories'),
@@ -226,7 +227,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Atur kategori pemasukan dan pengeluaran sesuai kebutuhanmu.',
             'Set up income and expense categories the way you like.',
           ),
-          icon: Icons.category,
+          customIcon: CoinVloIconKind.category,
         ),
         GuideStep(
           title: tr('Scan struk', 'Scan receipts'),
@@ -234,7 +235,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Foto struk belanja, lalu CoinVlo membaca isinya untukmu.',
             'Photograph a receipt and CoinVlo reads it for you.',
           ),
-          icon: Icons.camera_alt,
+          customIcon: CoinVloIconKind.scan,
         ),
         GuideStep(
           title: tr('Suara', 'Voice'),
@@ -242,7 +243,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Ucapkan transaksimu, tanpa perlu mengetik.',
             'Say your transaction out loud, no typing needed.',
           ),
-          icon: Icons.mic,
+          customIcon: CoinVloIconKind.mic,
         ),
         GuideStep(
           title: tr('Pengingat & wawasan', 'Reminders & insights'),
@@ -250,7 +251,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Dapat pola pengeluaran, tips hemat, dan pengingat untuk targetmu.',
             'Get spending patterns, saving tips and reminders for your goals.',
           ),
-          icon: Icons.notifications,
+          customIcon: CoinVloIconKind.notifications,
         ),
         GuideStep(
           title: tr('Grup bersama', 'Shared groups'),
@@ -258,7 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Buat grup untuk keluarga atau pasangan, lalu catat dan pantau bersama. Catatan pribadimu tetap di HP ini.',
             'Create a group for family or a partner and track together. Your personal records stay on this phone.',
           ),
-          icon: Icons.group,
+          customIcon: CoinVloIconKind.group,
         ),
       ],
     );
@@ -449,7 +450,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (!summary.isEmpty)
                 FilledButton.tonalIcon(
                   onPressed: () => Navigator.pop(ctx, 'backup'),
-                  icon: const Icon(Icons.ios_share),
+                  icon: const CoinVloIcon(
+                    CoinVloIconKind.share,
+                    inheritColor: true,
+                  ),
                   label: Text(
                     tr('Simpan cadangan dulu', 'Save a backup first'),
                   ),
@@ -580,14 +584,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     Widget actionTile({
-      required IconData icon,
+      IconData? icon,
+      CoinVloIconKind? customIcon,
       required Color color,
       required String title,
       required String subtitle,
       required VoidCallback onTap,
     }) {
       return ListTile(
-        leading: IconBadge(icon, color: color, size: 40),
+        leading: customIcon != null
+            ? CoinVloBadge(customIcon, color: color, size: 40)
+            : IconBadge(icon ?? Icons.settings, color: color, size: 40),
         title: Text(title),
         subtitle: Text(subtitle),
         trailing: Icon(Icons.chevron_right, color: cs.outline),
@@ -606,8 +613,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (!_isLoggedIn)
                 section(tr('Akun', 'Account'), [
                   ListTile(
-                    leading: IconBadge(
-                      Icons.person_outline,
+                    leading: CoinVloBadge(
+                      CoinVloIconKind.person,
                       color: cs.primary,
                       size: 40,
                     ),
@@ -633,7 +640,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           textCapitalization: TextCapitalization.words,
                           decoration: InputDecoration(
                             labelText: tr('Nama lengkap', 'Full name'),
-                            prefixIcon: const Icon(Icons.person_outline),
+                            prefixIcon: const CoinVloIcon(
+                              CoinVloIconKind.person,
+                              inheritColor: true,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -753,8 +763,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               section(tr('Preferensi', 'Preferences'), [
                 SwitchListTile(
-                  secondary: IconBadge(
-                    Icons.mic_none,
+                  secondary: CoinVloBadge(
+                    CoinVloIconKind.mic,
                     color: f.saving,
                     size: 40,
                   ),
@@ -771,7 +781,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               section(tr('Bantuan & tutorial', 'Help & tutorial'), [
                 actionTile(
-                  icon: Icons.help_outline,
+                  customIcon: CoinVloIconKind.assistant,
                   color: f.saving,
                   title: tr('Panduan aplikasi', 'App guide'),
                   subtitle: tr(
@@ -781,7 +791,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => _showAppGuide(context),
                 ),
                 actionTile(
-                  icon: Icons.play_circle_outline,
+                  customIcon: CoinVloIconKind.sparkles,
                   color: f.income,
                   title: tr(
                     'Mulai tutorial interaktif',
@@ -794,7 +804,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _startInteractiveTutorialNow,
                 ),
                 actionTile(
-                  icon: Icons.refresh,
+                  customIcon: CoinVloIconKind.sync,
                   color: f.gold,
                   title: tr('Reset tutorial', 'Reset tutorials'),
                   subtitle: tr(
@@ -806,7 +816,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               section(tr('Cadangan data', 'Data backup'), [
                 actionTile(
-                  icon: Icons.ios_share,
+                  customIcon: CoinVloIconKind.share,
                   color: f.income,
                   title: tr('Simpan cadangan (JSON)', 'Export backup (JSON)'),
                   subtitle: tr(
@@ -816,7 +826,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _exportBackup,
                 ),
                 actionTile(
-                  icon: Icons.restore_page_outlined,
+                  customIcon: CoinVloIconKind.csv,
                   color: f.saving,
                   title: _restoring
                       ? tr('Memulihkan cadangan...', 'Restoring backup...')
@@ -831,7 +841,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (_isLoggedIn)
                 section(tr('Keamanan', 'Security'), [
                   actionTile(
-                    icon: Icons.lock_reset,
+                    customIcon: CoinVloIconKind.shield,
                     color: f.investment,
                     title: tr('Reset password', 'Reset password'),
                     subtitle: tr(
@@ -841,7 +851,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: _resetPassword,
                   ),
                   actionTile(
-                    icon: Icons.delete_forever_outlined,
+                    customIcon: CoinVloIconKind.trash,
                     color: cs.error,
                     title: _deleting
                         ? tr('Menghapus akun...', 'Deleting account...')

@@ -11,14 +11,16 @@ import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 
 // Small widgets used by the Home dashboard, moved out of dashboard_screen.dart.
 class PeriodDialogOption extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
+  final CoinVloIconKind? customIcon;
   final String label;
   final String? subtitle;
   final VoidCallback onTap;
 
   const PeriodDialogOption({
     super.key,
-    required this.icon,
+    this.icon,
+    this.customIcon,
     required this.label,
     this.subtitle,
     required this.onTap,
@@ -33,7 +35,17 @@ class PeriodDialogOption extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
         child: Row(
           children: [
-            Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+            customIcon != null
+                ? CoinVloIcon(
+                    customIcon!,
+                    size: 22,
+                    color: Theme.of(context).colorScheme.primary,
+                  )
+                : Icon(
+                    icon ?? Icons.calendar_today,
+                    size: 22,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -93,7 +105,11 @@ class EmptyPeriodCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              IconBadge(Icons.event_note_outlined, color: cs.primary, size: 36),
+              CoinVloBadge(
+                CoinVloIconKind.calendar,
+                color: cs.primary,
+                size: 36,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

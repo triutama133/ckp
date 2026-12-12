@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,7 +65,11 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'kopi 20rb');
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is CoinVloIcon && w.kind == CoinVloIconKind.send,
+      ),
+    );
     await tester.pump();
     await tester.pump();
 
@@ -147,7 +152,11 @@ void main() {
     );
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'saldo?');
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is CoinVloIcon && w.kind == CoinVloIconKind.send,
+      ),
+    );
     await tester.pump();
     await tester.pump();
 

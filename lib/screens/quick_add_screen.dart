@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -257,7 +258,7 @@ class _QuickAddScreenState extends State<QuickAddScreen> {
                 : IconButton(
                     tooltip: tr('Simpan', 'Save'),
                     onPressed: () => _submit(_controller.text),
-                    icon: Icon(Icons.send_rounded, color: cs.primary),
+                    icon: CoinVloIcon(CoinVloIconKind.send, color: cs.primary),
                   ),
           ),
         ),
@@ -327,7 +328,11 @@ class _QuickAddScreenState extends State<QuickAddScreen> {
             if (r.savedIds.isNotEmpty && !_undone)
               TextButton.icon(
                 onPressed: _undo,
-                icon: const Icon(Icons.undo_rounded, size: 18),
+                icon: const CoinVloIcon(
+                  CoinVloIconKind.undo,
+                  size: 18,
+                  inheritColor: true,
+                ),
                 label: Text(tr('Urungkan', 'Undo')),
               ),
             if (!_undone)

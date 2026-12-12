@@ -736,7 +736,10 @@ class GoldSavingsScreen extends HookWidget {
                           formatLocalizedDate(txDate, 'dd MMM yyyy'),
                         ),
                         trailing: IconButton(
-                          icon: const Icon(Icons.calendar_today),
+                          icon: const CoinVloIcon(
+                            CoinVloIconKind.calendar,
+                            inheritColor: true,
+                          ),
                           onPressed: () async {
                             final picked = await showDatePicker(
                               context: ctx,
@@ -957,7 +960,10 @@ class GoldSavingsScreen extends HookWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.person_outline),
+                    leading: const CoinVloIcon(
+                      CoinVloIconKind.person,
+                      size: 22,
+                    ),
                     title: Text(tr('Pribadi', 'Personal')),
                     trailing: selectedGroupId.value == null
                         ? const Icon(Icons.check)
@@ -966,7 +972,10 @@ class GoldSavingsScreen extends HookWidget {
                   ),
                   ...groups.value.map(
                     (g) => ListTile(
-                      leading: const Icon(Icons.groups_outlined),
+                      leading: const CoinVloIcon(
+                        CoinVloIconKind.group,
+                        size: 22,
+                      ),
                       title: Text(g.name),
                       trailing: selectedGroupId.value == g.id
                           ? const Icon(Icons.check)
@@ -994,7 +1003,7 @@ class GoldSavingsScreen extends HookWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.add_circle_outline),
+                    leading: const CoinVloIcon(CoinVloIconKind.gold, size: 22),
                     title: Text(tr('Tambah emas', 'Add holding')),
                     subtitle: Text(
                       tr('Catat emas yang kamu pegang', 'Record gold you own'),
@@ -1002,7 +1011,10 @@ class GoldSavingsScreen extends HookWidget {
                     onTap: () => Navigator.pop(sheetContext, 'holding'),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.swap_horiz),
+                    leading: const CoinVloIcon(
+                      CoinVloIconKind.transfer,
+                      size: 22,
+                    ),
                     title: Text(tr('Catat transaksi', 'Record transaction')),
                     subtitle: Text(
                       tr(
@@ -1013,7 +1025,10 @@ class GoldSavingsScreen extends HookWidget {
                     onTap: () => Navigator.pop(sheetContext, 'tx'),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.sell_outlined),
+                    leading: const CoinVloIcon(
+                      CoinVloIconKind.category,
+                      size: 22,
+                    ),
                     title: Text(
                       tr('Kelola tipe & harga', 'Manage types & prices'),
                     ),
@@ -1095,12 +1110,15 @@ class GoldSavingsScreen extends HookWidget {
                       ButtonSegment(
                         value: 0,
                         label: Text(tr('Emas Saya', 'Holdings')),
-                        icon: const Icon(Icons.account_balance_wallet),
+                        icon: const CoinVloIcon(CoinVloIconKind.gold, size: 18),
                       ),
                       ButtonSegment(
                         value: 1,
                         label: Text(tr('Transaksi', 'Transactions')),
-                        icon: const Icon(Icons.receipt_long),
+                        icon: const CoinVloIcon(
+                          CoinVloIconKind.history,
+                          size: 18,
+                        ),
                       ),
                     ],
                     selected: {selectedTab.value},
@@ -1246,7 +1264,11 @@ class GoldSavingsScreen extends HookWidget {
                     value: 'edit',
                     child: Row(
                       children: [
-                        const Icon(Icons.edit, size: 20),
+                        const CoinVloIcon(
+                          CoinVloIconKind.manualEdit,
+                          size: 20,
+                          inheritColor: true,
+                        ),
                         const SizedBox(width: 8),
                         Text(tr('Edit', 'Edit')),
                       ],
@@ -1428,8 +1450,8 @@ class GoldSavingsScreen extends HookWidget {
                           ],
                         ),
                         IconButton(
-                          icon: Icon(
-                            Icons.delete_outline,
+                          icon: CoinVloIcon(
+                            CoinVloIconKind.trash,
                             size: 20,
                             color: Theme.of(
                               context,
@@ -1542,8 +1564,8 @@ class GoldSavingsScreen extends HookWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.receipt_long,
+            CoinVloIcon(
+              CoinVloIconKind.history,
               size: 60,
               color: Theme.of(context).colorScheme.outlineVariant,
             ),
@@ -1653,8 +1675,8 @@ class GoldSavingsScreen extends HookWidget {
                   ],
                 ),
                 IconButton(
-                  icon: Icon(
-                    Icons.delete_outline,
+                  icon: CoinVloIcon(
+                    CoinVloIconKind.trash,
                     size: 20,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -1760,8 +1782,10 @@ class _GoldSummaryCard extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        up ? Icons.trending_up : Icons.trending_down,
+                      CoinVloIcon(
+                        up
+                            ? CoinVloIconKind.trendUp
+                            : CoinVloIconKind.trendDown,
                         size: 14,
                         color: on,
                       ),

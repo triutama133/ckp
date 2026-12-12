@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 
 /// Cloud icon, number of changes waiting to upload, and the manual Sync button
 /// shown in the Chat app bar. Rebuilds only when [syncStream] emits.
@@ -28,8 +29,10 @@ class ChatSyncStatus extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Network status icon
-            Icon(
-              isOnline ? Icons.cloud_done : Icons.cloud_off,
+            CoinVloIcon(
+              isOnline
+                  ? CoinVloIconKind.cloudOnline
+                  : CoinVloIconKind.cloudOffline,
               color: isOnline ? context.finance.income : context.finance.gold,
               size: 20,
             ),
@@ -55,7 +58,7 @@ class ChatSyncStatus extends StatelessWidget {
 
             // Manual sync button
             IconButton(
-              icon: const Icon(Icons.sync, size: 20),
+              icon: const CoinVloIcon(CoinVloIconKind.sync, size: 20),
               tooltip: tr('Sinkronisasi manual', 'Manual sync'),
               onPressed: AutoSyncService.instance.isSyncing
                   ? null

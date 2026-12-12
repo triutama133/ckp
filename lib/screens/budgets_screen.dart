@@ -381,7 +381,10 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                                 Navigator.pop(ctx);
                                 _deleteBudget(existing);
                               },
-                              icon: Icon(Icons.delete_outline, color: cs.error),
+                              icon: CoinVloIcon(
+                                CoinVloIconKind.trash,
+                                color: cs.error,
+                              ),
                               label: Text(
                                 tr('Hapus', 'Delete'),
                                 style: TextStyle(color: cs.error),

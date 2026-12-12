@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 
 /// One tap-to-answer option shown above the chat input.
 class QuickReply {
   final String label;
   final IconData? icon;
+  final CoinVloIconKind? customIcon;
 
   /// The recommended answer: filled button.
   final bool primary;
@@ -16,6 +18,7 @@ class QuickReply {
     this.label, {
     required this.onTap,
     this.icon,
+    this.customIcon,
     this.primary = false,
     this.destructive = false,
   });
@@ -59,7 +62,15 @@ class QuickReplyBar extends StatelessWidget {
   Widget _button(BuildContext context, QuickReply r) {
     final cs = Theme.of(context).colorScheme;
     final label = Text(r.label);
-    final icon = r.icon == null ? null : Icon(r.icon, size: 18);
+    final Widget? icon = r.customIcon != null
+        ? CoinVloIcon(
+            r.customIcon!,
+            size: 18,
+            color: r.primary
+                ? cs.onPrimary
+                : (r.destructive ? cs.error : cs.primary),
+          )
+        : (r.icon == null ? null : Icon(r.icon, size: 18));
     const size = Size(0, 40);
     const padding = EdgeInsets.symmetric(horizontal: 16);
 

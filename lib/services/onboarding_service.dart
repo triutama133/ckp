@@ -69,12 +69,18 @@ class OnboardingService {
         actions: [
           TextButton.icon(
             onPressed: () => Navigator.pop(ctx, false),
-            icon: const Icon(Icons.edit),
+            icon: const CoinVloIcon(
+              CoinVloIconKind.manualEdit,
+              inheritColor: true,
+            ),
             label: const Text('Buat Manual'),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.auto_awesome),
+            icon: const CoinVloIcon(
+              CoinVloIconKind.sparkles,
+              inheritColor: true,
+            ),
             label: const Text('Generate Otomatis'),
           ),
         ],
@@ -108,12 +114,18 @@ class OnboardingService {
         actions: [
           TextButton.icon(
             onPressed: () => Navigator.pop(ctx, false),
-            icon: const Icon(Icons.edit),
+            icon: const CoinVloIcon(
+              CoinVloIconKind.manualEdit,
+              inheritColor: true,
+            ),
             label: const Text('Buat Manual'),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.auto_awesome),
+            icon: const CoinVloIcon(
+              CoinVloIconKind.sparkles,
+              inheritColor: true,
+            ),
             label: const Text('Generate Otomatis'),
           ),
         ],

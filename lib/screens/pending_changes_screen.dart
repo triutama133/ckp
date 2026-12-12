@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -215,7 +216,10 @@ class _PendingChangesScreenState extends State<PendingChangesScreen> {
                         const SizedBox(height: 16),
                         FilledButton.icon(
                           onPressed: _syncNow,
-                          icon: const Icon(Icons.sync),
+                          icon: const CoinVloIcon(
+                            CoinVloIconKind.sync,
+                            inheritColor: true,
+                          ),
                           label: Text(tr('Sinkronkan sekarang', 'Sync now')),
                         ),
                       ],

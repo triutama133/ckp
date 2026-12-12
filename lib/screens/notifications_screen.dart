@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 
@@ -373,7 +374,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             AppCard(
               child: Row(
                 children: [
-                  const Icon(Icons.notifications_none),
+                  const CoinVloIcon(
+                    CoinVloIconKind.notifications,
+                    inheritColor: true,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(

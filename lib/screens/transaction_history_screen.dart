@@ -590,28 +590,28 @@ class TransactionHistoryScreen extends HookWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.today),
+                leading: const CoinVloIcon(CoinVloIconKind.calendar, size: 22),
                 title: Text(tr('Hari Ini', 'Today')),
                 onTap: () => Navigator.of(ctx).pop('today'),
               ),
               ListTile(
-                leading: const Icon(Icons.view_week),
+                leading: const CoinVloIcon(CoinVloIconKind.calendar, size: 22),
                 title: Text(tr('Minggu Ini', 'This Week')),
                 onTap: () => Navigator.of(ctx).pop('week'),
               ),
               ListTile(
-                leading: const Icon(Icons.calendar_month),
+                leading: const CoinVloIcon(CoinVloIconKind.calendar, size: 22),
                 title: Text(tr('Bulan Ini', 'This Month')),
                 onTap: () => Navigator.of(ctx).pop('month'),
               ),
               ListTile(
-                leading: const Icon(Icons.calendar_today),
+                leading: const CoinVloIcon(CoinVloIconKind.calendar, size: 22),
                 title: Text(tr('Tahun Ini', 'This Year')),
                 onTap: () => Navigator.of(ctx).pop('year'),
               ),
               const Divider(),
               ListTile(
-                leading: const Icon(Icons.date_range),
+                leading: const CoinVloIcon(CoinVloIconKind.calendar, size: 22),
                 title: Text(tr('Pilih Tanggal Custom', 'Custom Date Range')),
                 onTap: () => Navigator.of(ctx).pop('custom'),
               ),
@@ -730,9 +730,9 @@ class TransactionHistoryScreen extends HookWidget {
         context: context,
         showDragHandle: true,
         builder: (sheetContext) {
-          Widget option(String value, IconData icon, String label) {
+          Widget option(String value, CoinVloIconKind kind, String label) {
             return ListTile(
-              leading: Icon(icon),
+              leading: CoinVloIcon(kind, size: 22),
               title: Text(label),
               trailing: selectedGroupId.value == value
                   ? const Icon(Icons.check)
@@ -747,16 +747,16 @@ class TransactionHistoryScreen extends HookWidget {
               children: [
                 option(
                   'personal',
-                  Icons.person_outline,
+                  CoinVloIconKind.person,
                   tr('Pribadi', 'Personal'),
                 ),
                 option(
                   'all',
-                  Icons.layers_outlined,
+                  CoinVloIconKind.wallet,
                   tr('Semua kantong', 'All spaces'),
                 ),
                 ...groups.value.map(
-                  (g) => option(g.id, Icons.groups_outlined, g.name),
+                  (g) => option(g.id, CoinVloIconKind.group, g.name),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -803,7 +803,7 @@ class TransactionHistoryScreen extends HookWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.upload_file_rounded),
+                leading: const CoinVloIcon(CoinVloIconKind.csv, size: 22),
                 title: Text(
                   tr(
                     'Impor Mutasi Bank / Wallet (CSV)',
@@ -821,7 +821,7 @@ class TransactionHistoryScreen extends HookWidget {
               if (hasData) ...[
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.table_chart_outlined),
+                  leading: const CoinVloIcon(CoinVloIconKind.csv, size: 22),
                   title: Text(
                     tr(
                       'Ekspor CSV (Excel / Sheets)',
@@ -834,7 +834,7 @@ class TransactionHistoryScreen extends HookWidget {
                   onTap: () => Navigator.pop(sheetCtx, 'csv'),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  leading: const CoinVloIcon(CoinVloIconKind.pdf, size: 22),
                   title: Text(
                     tr(
                       'Ekspor PDF (Laporan Cetak)',
@@ -922,7 +922,7 @@ class TransactionHistoryScreen extends HookWidget {
               ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.ios_share),
+            icon: const CoinVloIcon(CoinVloIconKind.share, size: 22),
             tooltip: tr('Ekspor CSV / PDF', 'Export CSV / PDF'),
             onPressed: openExportSheet,
           ),
@@ -939,7 +939,10 @@ class TransactionHistoryScreen extends HookWidget {
                   onChanged: (v) => searchQuery.value = v,
                   decoration: InputDecoration(
                     isDense: true,
-                    prefixIcon: const Icon(Icons.search, size: 20),
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.all(11),
+                      child: CoinVloIcon(CoinVloIconKind.search, size: 18),
+                    ),
                     hintText: tr(
                       'Cari catatan atau kategori...',
                       'Search description or category...',
@@ -960,7 +963,7 @@ class TransactionHistoryScreen extends HookWidget {
                   children: [
                     Expanded(
                       child: _Pill(
-                        icon: Icons.calendar_today_outlined,
+                        customIcon: CoinVloIconKind.calendar,
                         label: rangeText,
                         onTap: pickDateRange,
                       ),
@@ -970,9 +973,9 @@ class TransactionHistoryScreen extends HookWidget {
                       // An account lives in one space, so there is nothing to
                       // pick when looking at a single account.
                       child: _Pill(
-                        icon: selectedGroupId.value == 'personal'
-                            ? Icons.person_outline
-                            : Icons.groups_outlined,
+                        customIcon: selectedGroupId.value == 'personal'
+                            ? CoinVloIconKind.person
+                            : CoinVloIconKind.group,
                         label: pocketLabel(),
                         onTap: account == null ? pickPocket : null,
                       ),
@@ -1128,11 +1131,11 @@ String _dayLabel(DateTime day) {
 }
 
 class _Pill extends StatelessWidget {
-  final IconData icon;
+  final CoinVloIconKind customIcon;
   final String label;
   final VoidCallback? onTap;
 
-  const _Pill({required this.icon, required this.label, this.onTap});
+  const _Pill({required this.customIcon, required this.label, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1147,7 +1150,7 @@ class _Pill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: cs.onSurfaceVariant),
+              CoinVloIcon(customIcon, size: 18, color: cs.onSurfaceVariant),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1270,7 +1273,11 @@ class _HistoryRow extends StatelessWidget {
             color: cs.errorContainer,
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
+          child: CoinVloIcon(
+            CoinVloIconKind.trash,
+            size: 22,
+            color: cs.onErrorContainer,
+          ),
         ),
         // deleteTransaction confirms and reloads the list itself.
         confirmDismiss: (_) async {

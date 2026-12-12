@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'dart:async';
 import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
@@ -776,7 +777,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               onTap: () => Navigator.pop(sheetContext, 'all'),
             ),
             ListTile(
-              leading: const Icon(Icons.person_outline),
+              leading: const CoinVloIcon(
+                CoinVloIconKind.person,
+                inheritColor: true,
+              ),
               title: Text(tr('Personal saja', 'Personal only')),
               trailing: _accountFilter == 'global'
                   ? const Icon(Icons.check)
@@ -829,7 +833,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             actions: [
               if (_accountFilter != 'all' && _accountFilter != 'global')
                 IconButton(
-                  icon: const Icon(Icons.auto_awesome),
+                  icon: const CoinVloIcon(
+                    CoinVloIconKind.sparkles,
+                    inheritColor: true,
+                  ),
                   tooltip: tr(
                     'Generate kategori otomatis untuk grup ini',
                     'Auto-generate categories for this group',
@@ -901,7 +908,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                           'Cari kategori atau kata kunci...',
                           'Search categories or keywords...',
                         ),
-                        prefixIcon: const Icon(Icons.search),
+                        prefixIcon: const CoinVloIcon(
+                          CoinVloIconKind.search,
+                          size: 20,
+                          inheritColor: true,
+                        ),
                         suffixIcon: _query.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear),
@@ -1213,7 +1224,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             ),
             IconButton(
               tooltip: tr('Hapus', 'Delete'),
-              icon: Icon(Icons.delete_outline, color: cs.onSurfaceVariant),
+              icon: CoinVloIcon(
+                CoinVloIconKind.trash,
+                color: cs.onSurfaceVariant,
+              ),
               onPressed: () => _confirmDeleteCategory(c),
             ),
           ],

@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
@@ -300,7 +301,10 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                                     color: cs.onSurface.withValues(alpha: 0.5),
                                   ),
                                 )
-                              : const Icon(Icons.sync),
+                              : const CoinVloIcon(
+                                  CoinVloIconKind.sync,
+                                  inheritColor: true,
+                                ),
                           label: Text(
                             _syncing
                                 ? tr('Menyinkron...', 'Syncing...')

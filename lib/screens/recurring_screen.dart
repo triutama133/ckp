@@ -865,7 +865,10 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                   ButtonSegment(
                     value: 'expense',
                     label: Text(tr('Pengeluaran', 'Expense')),
-                    icon: const Icon(Icons.receipt_long_rounded),
+                    icon: const CoinVloIcon(
+                      CoinVloIconKind.history,
+                      inheritColor: true,
+                    ),
                   ),
                   ButtonSegment(
                     value: 'income',

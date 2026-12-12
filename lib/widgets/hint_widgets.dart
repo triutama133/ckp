@@ -1,4 +1,5 @@
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 
 /// Widget untuk menampilkan hint/bantuan pada setiap fitur
@@ -183,16 +184,26 @@ class FeatureGuideSheet {
                             shape: BoxShape.circle,
                           ),
                           child: Center(
-                            child: step.icon != null
-                                ? Icon(step.icon, color: Colors.white, size: 20)
-                                : Text(
-                                    '${index + 1}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
+                            child: step.customIcon != null
+                                ? CoinVloIcon(
+                                    step.customIcon!,
+                                    color: Colors.white,
+                                    size: 20,
+                                  )
+                                : (step.icon != null
+                                      ? Icon(
+                                          step.icon,
+                                          color: Colors.white,
+                                          size: 20,
+                                        )
+                                      : Text(
+                                          '${index + 1}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16,
+                                          ),
+                                        )),
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -236,6 +247,12 @@ class GuideStep {
   final String title;
   final String description;
   final IconData? icon;
+  final CoinVloIconKind? customIcon;
 
-  const GuideStep({required this.title, required this.description, this.icon});
+  const GuideStep({
+    required this.title,
+    required this.description,
+    this.icon,
+    this.customIcon,
+  });
 }

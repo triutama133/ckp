@@ -560,7 +560,10 @@ class GoalsScreen extends HookWidget {
                                 : tr('Belum diset', 'Not set'),
                           ),
                           trailing: IconButton(
-                            icon: const Icon(Icons.calendar_today),
+                            icon: const CoinVloIcon(
+                              CoinVloIconKind.calendar,
+                              inheritColor: true,
+                            ),
                             onPressed: () async {
                               final picked = await showDatePicker(
                                 context: context,
@@ -1056,8 +1059,8 @@ class GoalsScreen extends HookWidget {
                     onTap: () => Navigator.pop(sheetContext, 'edit'),
                   ),
                   ListTile(
-                    leading: Icon(
-                      Icons.delete_outline,
+                    leading: CoinVloIcon(
+                      CoinVloIconKind.trash,
                       color: Theme.of(sheetContext).colorScheme.error,
                     ),
                     title: Text(

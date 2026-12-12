@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -224,7 +225,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         'Masukkan nama lengkap',
                         'Enter your full name',
                       ),
-                      prefixIcon: const Icon(Icons.person_outlined),
+                      prefixIcon: const CoinVloIcon(
+                        CoinVloIconKind.person,
+                        inheritColor: true,
+                      ),
                     ),
                     validator: (value) {
                       final trimmed = value?.trim() ?? '';

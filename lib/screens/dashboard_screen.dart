@@ -392,32 +392,32 @@ class DashboardScreen extends HookWidget {
                 ),
                 const SizedBox(height: 8),
                 PeriodDialogOption(
-                  icon: Icons.today,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Hari Ini', 'Today'),
                   onTap: () => Navigator.of(ctx).pop('today'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.view_week,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Minggu Ini', 'This Week'),
                   onTap: () => Navigator.of(ctx).pop('week'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.view_week_outlined,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Minggu Lalu', 'Last Week'),
                   onTap: () => Navigator.of(ctx).pop('last_week'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.calendar_month,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Bulan Ini', 'This Month'),
                   onTap: () => Navigator.of(ctx).pop('month'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.calendar_month_outlined,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Bulan Lalu', 'Last Month'),
                   onTap: () => Navigator.of(ctx).pop('last_month'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.calendar_today,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Tahun Ini', 'This Year'),
                   onTap: () => Navigator.of(ctx).pop('year'),
                 ),
@@ -435,7 +435,7 @@ class DashboardScreen extends HookWidget {
                 ),
                 const SizedBox(height: 8),
                 PeriodDialogOption(
-                  icon: Icons.compare_arrows,
+                  customIcon: CoinVloIconKind.transfer,
                   label: tr(
                     'Bulan Ini vs Bulan Lalu',
                     'This Month vs Last Month',
@@ -447,7 +447,7 @@ class DashboardScreen extends HookWidget {
                   onTap: () => Navigator.of(ctx).pop('compare_month'),
                 ),
                 PeriodDialogOption(
-                  icon: Icons.compare_arrows,
+                  customIcon: CoinVloIconKind.transfer,
                   label: tr(
                     'Tahun Ini vs Tahun Lalu',
                     'This Year vs Last Year',
@@ -460,7 +460,7 @@ class DashboardScreen extends HookWidget {
 
                 // === Custom Range ===
                 PeriodDialogOption(
-                  icon: Icons.date_range,
+                  customIcon: CoinVloIconKind.calendar,
                   label: tr('Pilih Tanggal Custom', 'Custom Date Range'),
                   onTap: () => Navigator.of(ctx).pop('custom'),
                 ),
@@ -624,7 +624,7 @@ class DashboardScreen extends HookWidget {
           final incomeChange = ((income - prevIncome) / prevIncome * 100);
           if (incomeChange > 5) {
             insights.add({
-              'icon': Icons.trending_up,
+              'icon': CoinVloIconKind.trendUp,
               'color': f.income,
               'severity': 2,
               'title': tr('Pendapatan Naik!', 'Income Up!'),
@@ -635,7 +635,7 @@ class DashboardScreen extends HookWidget {
             });
           } else if (incomeChange < -5) {
             insights.add({
-              'icon': Icons.trending_down,
+              'icon': CoinVloIconKind.trendDown,
               'color': f.gold,
               'severity': 1,
               'title': tr('Pendapatan Turun', 'Income Down'),
@@ -652,7 +652,7 @@ class DashboardScreen extends HookWidget {
           final expenseChange = ((expense - prevExpense) / prevExpense * 100);
           if (expenseChange > 10) {
             insights.add({
-              'icon': Icons.warning_amber,
+              'icon': CoinVloIconKind.trendUp,
               'color': f.expense,
               'severity': 0,
               'title': tr('Pengeluaran Meningkat!', 'Spending Increased!'),
@@ -663,7 +663,7 @@ class DashboardScreen extends HookWidget {
             });
           } else if (expenseChange < -5) {
             insights.add({
-              'icon': Icons.check_circle,
+              'icon': CoinVloIconKind.shield,
               'color': f.income,
               'severity': 2,
               'title': tr('Pengeluaran Terkendali', 'Spending Controlled'),
@@ -680,7 +680,7 @@ class DashboardScreen extends HookWidget {
           final savingChange = ((saving - prevSaving) / prevSaving * 100);
           if (savingChange > 10) {
             insights.add({
-              'icon': Icons.savings,
+              'icon': CoinVloIconKind.saving,
               'color': f.income,
               'severity': 2,
               'title': tr('Tabungan Meningkat!', 'Savings Up!'),
@@ -700,7 +700,7 @@ class DashboardScreen extends HookWidget {
         final savingsPercentage = (saving / income * 100);
         if (savingsPercentage < 20) {
           insights.add({
-            'icon': Icons.pie_chart_outline,
+            'icon': CoinVloIconKind.budget,
             'color': f.gold,
             'severity': 1,
             'title': tr('Aturan 50/30/20', '50/30/20 Rule'),
@@ -711,7 +711,7 @@ class DashboardScreen extends HookWidget {
           });
         } else {
           insights.add({
-            'icon': Icons.pie_chart,
+            'icon': CoinVloIconKind.budget,
             'color': f.income,
             'severity': 2,
             'title': tr('Aturan 50/30/20 ✓', '50/30/20 Rule ✓'),
@@ -732,7 +732,7 @@ class DashboardScreen extends HookWidget {
         // skip: cash vs. one month of income only makes sense monthly
       } else if (emergencyFundMonths < 3) {
         insights.add({
-          'icon': Icons.emergency,
+          'icon': CoinVloIconKind.shield,
           'color': f.expense,
           'severity': 0,
           'title': tr('Dana Darurat Kurang!', 'Low Emergency Fund!'),
@@ -743,7 +743,7 @@ class DashboardScreen extends HookWidget {
         });
       } else if (emergencyFundMonths < 6) {
         insights.add({
-          'icon': Icons.shield,
+          'icon': CoinVloIconKind.shield,
           'color': cs.primary,
           'severity': 2,
           'title': tr('Dana Darurat Cukup', 'Solid Emergency Fund'),
@@ -754,7 +754,7 @@ class DashboardScreen extends HookWidget {
         });
       } else {
         insights.add({
-          'icon': Icons.verified_user,
+          'icon': CoinVloIconKind.shield,
           'color': f.income,
           'severity': 2,
           'title': tr('Dana Darurat Aman!', 'Strong Emergency Fund!'),
@@ -770,7 +770,7 @@ class DashboardScreen extends HookWidget {
         // Only show saving rate insights when not in deficit
         if (savingRate > 30) {
           insights.add({
-            'icon': Icons.star,
+            'icon': CoinVloIconKind.sparkles,
             'color': f.gold,
             'severity': 2,
             'title': tr('Saving Rate Luar Biasa!', 'Outstanding Savings Rate!'),
@@ -781,7 +781,7 @@ class DashboardScreen extends HookWidget {
           });
         } else if (savingRate > 20) {
           insights.add({
-            'icon': Icons.celebration,
+            'icon': CoinVloIconKind.sparkles,
             'color': f.income,
             'severity': 2,
             'title': tr('Saving Rate Hebat!', 'Great Savings Rate!'),
@@ -792,7 +792,7 @@ class DashboardScreen extends HookWidget {
           });
         } else if (savingRate > 10) {
           insights.add({
-            'icon': Icons.thumb_up,
+            'icon': CoinVloIconKind.saving,
             'color': cs.primary,
             'severity': 2,
             'title': tr('Saving Rate Bagus', 'Good Savings Rate'),
@@ -803,7 +803,7 @@ class DashboardScreen extends HookWidget {
           });
         } else if (savingRate > 0) {
           insights.add({
-            'icon': Icons.warning,
+            'icon': CoinVloIconKind.saving,
             'color': f.gold,
             'severity': 1,
             'title': tr('Tingkatkan Saving Rate', 'Boost Your Savings Rate'),
@@ -814,7 +814,7 @@ class DashboardScreen extends HookWidget {
           });
         } else {
           insights.add({
-            'icon': Icons.info_outline,
+            'icon': CoinVloIconKind.saving,
             'color': cs.primary,
             'severity': 2,
             'title': tr('Belum Ada Tabungan', 'No Savings Yet'),
@@ -826,7 +826,7 @@ class DashboardScreen extends HookWidget {
         }
       } else if (income > 0 && expense > income) {
         insights.add({
-          'icon': Icons.error,
+          'icon': CoinVloIconKind.expense,
           'color': f.expense,
           'severity': 0,
           'title': tr('Pengeluaran Melebihi!', 'Overspending Alert!'),
@@ -846,7 +846,7 @@ class DashboardScreen extends HookWidget {
         final percentage = expense > 0 ? (catAmount / expense * 100) : 0;
 
         insights.add({
-          'icon': Icons.analytics,
+          'icon': CoinVloIconKind.category,
           'color': cs.tertiary,
           'severity': 2,
           'title': tr('Kategori Terbesar', 'Top Spending Category'),
@@ -862,7 +862,7 @@ class DashboardScreen extends HookWidget {
         final surplus = income - expense;
         final surplusRate = (surplus / income * 100);
         insights.add({
-          'icon': Icons.trending_up,
+          'icon': CoinVloIconKind.trendUp,
           'color': f.income,
           'severity': 2,
           'title': 'Surplus ${surplusRate.toStringAsFixed(0)}%',
@@ -874,7 +874,7 @@ class DashboardScreen extends HookWidget {
       } else if (expense > income) {
         final deficit = expense - income;
         insights.add({
-          'icon': Icons.trending_down,
+          'icon': CoinVloIconKind.trendDown,
           'color': f.expense,
           'severity': 0,
           'title': tr('Defisit Keuangan', 'Cash Flow Deficit'),
@@ -905,8 +905,8 @@ class DashboardScreen extends HookWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.cloud_off_rounded,
+                CoinVloIcon(
+                  CoinVloIconKind.cloudOffline,
                   size: 48,
                   color: Theme.of(context).colorScheme.error,
                 ),
@@ -924,7 +924,11 @@ class DashboardScreen extends HookWidget {
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: loadStats,
-                  icon: const Icon(Icons.refresh),
+                  icon: CoinVloIcon(
+                    CoinVloIconKind.sync,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onPrimary,
+                  ),
                   label: Text(tr('Coba Lagi', 'Retry')),
                 ),
               ],
@@ -1031,7 +1035,7 @@ class DashboardScreen extends HookWidget {
             chip(tr('Bulan ini', 'This month'), 'month'),
             chip(tr('Tahun ini', 'This year'), 'year'),
             ChoiceChip(
-              avatar: const Icon(Icons.calendar_today_outlined, size: 16),
+              avatar: const CoinVloIcon(CoinVloIconKind.calendar, size: 16),
               label: Text(custom ? _rangeLabel() : tr('Lainnya', 'Custom')),
               showCheckmark: false,
               selected: custom,
@@ -1237,13 +1241,12 @@ class DashboardScreen extends HookWidget {
                       if (aiInsights.isNotEmpty) ...[
                         _buildSectionHeader(
                           tr('Saran untukmu', 'Tips for you'),
-                          Icons.lightbulb,
                         ),
                         const SizedBox(height: 4),
                         ...aiInsights.map(
                           (insight) => _buildInsightCard(
                             context,
-                            insight['icon'] as IconData,
+                            insight['icon'] as CoinVloIconKind,
                             insight['color'] as Color,
                             insight['title'] as String,
                             insight['message'] as String,
@@ -1267,7 +1270,6 @@ class DashboardScreen extends HookWidget {
                                   'Tahun Ini vs Tahun Lalu',
                                   'This Year vs Last Year',
                                 ),
-                          Icons.compare_arrows,
                         ),
                         const SizedBox(height: 12),
                         _buildComparisonCard(
@@ -1285,7 +1287,6 @@ class DashboardScreen extends HookWidget {
                       if (topCategories.isNotEmpty) ...[
                         _buildSectionHeader(
                           tr('Kategori pengeluaran', 'Expense breakdown'),
-                          Icons.pie_chart,
                         ),
                         const SizedBox(height: 12),
                         _buildCategoryPieChart(
@@ -1447,7 +1448,6 @@ class DashboardScreen extends HookWidget {
                           goldHoldings.value.isNotEmpty) ...[
                         _buildSectionHeader(
                           tr('Portfolio Emas', 'Gold Portfolio'),
-                          Icons.stars,
                         ),
                         const SizedBox(height: 12),
                         _buildGoldPortfolioCard(
@@ -1645,14 +1645,14 @@ class DashboardScreen extends HookWidget {
   }
 
   // Helper: Build Section Header
-  Widget _buildSectionHeader(String title, IconData icon) {
+  Widget _buildSectionHeader(String title) {
     return SectionHeader(title);
   }
 
   // Helper: Build Insight Card
   Widget _buildInsightCard(
     BuildContext context,
-    IconData icon,
+    CoinVloIconKind icon,
     Color color,
     String title,
     String message,
@@ -1674,7 +1674,7 @@ class DashboardScreen extends HookWidget {
               color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: color, size: 24),
+            child: CoinVloIcon(icon, color: color, size: 24),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1829,13 +1829,16 @@ class DashboardScreen extends HookWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isPositive
-                    ? Icons.trending_up
-                    : (isNegative ? Icons.trending_down : Icons.remove),
-                color: changeColor,
-                size: 16,
-              ),
+              if (isPositive || isNegative)
+                CoinVloIcon(
+                  isPositive
+                      ? CoinVloIconKind.trendUp
+                      : CoinVloIconKind.trendDown,
+                  color: changeColor,
+                  size: 16,
+                )
+              else
+                Icon(Icons.remove, color: changeColor, size: 16),
               const SizedBox(width: 4),
               Text(
                 '${changePercent >= 0 ? '+' : ''}${changePercent.toStringAsFixed(1)}%',
@@ -2032,8 +2035,8 @@ class DashboardScreen extends HookWidget {
                   color: context.finance.saving.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  Icons.flag,
+                child: CoinVloIcon(
+                  CoinVloIconKind.goal,
                   color: context.finance.saving,
                   size: 20,
                 ),

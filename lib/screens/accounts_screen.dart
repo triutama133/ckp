@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/widgets/emoji_icon_picker.dart';
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/widgets/ui.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -954,7 +955,11 @@ class AccountsScreen extends HookWidget {
                 ),
               ),
               ListTile(
-                leading: Icon(Icons.edit, color: cs.primary),
+                leading: CoinVloIcon(
+                  CoinVloIconKind.manualEdit,
+                  size: 22,
+                  color: cs.primary,
+                ),
                 title: Text(tr('Edit Akun', 'Edit Account')),
                 onTap: () {
                   Navigator.pop(context);
@@ -962,7 +967,11 @@ class AccountsScreen extends HookWidget {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.account_balance_wallet, color: f.gold),
+                leading: CoinVloIcon(
+                  CoinVloIconKind.wallet,
+                  size: 22,
+                  color: f.gold,
+                ),
                 title: Text(tr('Sesuaikan Saldo', 'Adjust Balance')),
                 onTap: () {
                   Navigator.pop(context);
@@ -970,7 +979,11 @@ class AccountsScreen extends HookWidget {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.delete, color: cs.error),
+                leading: CoinVloIcon(
+                  CoinVloIconKind.trash,
+                  size: 22,
+                  color: cs.error,
+                ),
                 title: Text(tr('Hapus Akun', 'Delete Account')),
                 subtitle: Text(
                   tr(
@@ -1094,6 +1107,7 @@ class AccountsScreen extends HookWidget {
                         child: filteredAccounts.isEmpty
                             ? EmptyState(
                                 icon: Icons.account_balance_wallet_outlined,
+                                customIcon: CoinVloIconKind.wallet,
                                 title: filterScope.value == 'personal'
                                     ? tr(
                                         'Belum ada akun personal',

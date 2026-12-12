@@ -142,11 +142,7 @@ class _StatementPreviewSheetState extends State<_StatementPreviewSheet> {
           children: [
             Row(
               children: [
-                CoinVloBadge(
-                  CoinVloIconKind.history,
-                  color: cs.primary,
-                  size: 36,
-                ),
+                CoinVloBadge(CoinVloIconKind.csv, color: cs.primary, size: 36),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

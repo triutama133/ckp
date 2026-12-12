@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/material.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
@@ -70,7 +71,11 @@ Future<LogoutDataChoice> askLogoutDataChoice(BuildContext context) async {
             ),
             TextButton.icon(
               onPressed: () => Navigator.pop(ctx, 'share'),
-              icon: const Icon(Icons.ios_share, size: 18),
+              icon: const CoinVloIcon(
+                CoinVloIconKind.share,
+                size: 18,
+                inheritColor: true,
+              ),
               label: Text(tr('Kirim file cadangan', 'Send backup file')),
             ),
             TextButton(

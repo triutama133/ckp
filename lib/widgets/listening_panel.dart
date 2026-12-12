@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -160,7 +161,11 @@ class _PulsingMic extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: cs.error,
                 ),
-                child: Icon(Icons.mic, color: cs.onError, size: 24),
+                child: CoinVloIcon(
+                  CoinVloIconKind.mic,
+                  color: cs.onError,
+                  size: 24,
+                ),
               ),
             ],
           );
