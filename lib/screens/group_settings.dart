@@ -15,6 +15,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
+import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/hint_widgets.dart';
 import 'package:catatan_keuangan_pintar/widgets/group_encryption_card.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
@@ -529,6 +530,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
         table: 'group_members',
         id: widget.groupId,
       );
+      unawaited(SyncService.instance.pushNow());
       if (mounted) {
         Navigator.of(context).pop(true);
       }

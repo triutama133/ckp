@@ -6,7 +6,6 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
-import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
@@ -195,6 +194,7 @@ class ChatSpaceBar extends StatelessWidget {
 
                     if (confirm == true) {
                       await DBService.instance.deleteGroup(g.id);
+                      unawaited(SyncService.instance.pushNow());
                       final gs2 = await DBService.instance.getGroups();
                       onGroupsChanged(gs2);
 
@@ -364,7 +364,7 @@ class ChatSpaceBar extends StatelessWidget {
                               final gs2 = await DBService.instance.getGroups();
                               onGroupsChanged(gs2);
                               await onSelect(id);
-                              unawaited(_pushNewGroup());
+                              unawaited(SyncService.instance.pushNow());
 
                               if (ctx.mounted) {
                                 Navigator.of(ctx).pop(true);
@@ -386,16 +386,5 @@ class ChatSpaceBar extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  /// A new Group reaches the cloud now, not on the next app resume: until it
-  /// is there, invites cannot be redeemed and its chat messages stay queued.
-  Future<void> _pushNewGroup() async {
-    try {
-      await SyncService.instance.syncAll();
-      await AutoSyncService.instance.syncNow();
-    } catch (_) {
-      // Offline or signed out: the next sync picks it up.
-    }
   }
 }

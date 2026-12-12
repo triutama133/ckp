@@ -46,6 +46,16 @@ class SyncService {
     await prefs.setInt(_prefLastSync, ms);
   }
 
+  /// Sends Group changes (a new or deleted Group, queued chat messages) to the
+  /// cloud now instead of at the next app resume. Never throws: offline or
+  /// signed out, the next regular sync picks the changes up.
+  Future<void> pushNow() async {
+    try {
+      await syncAll();
+      await AutoSyncService.instance.syncNow();
+    } catch (_) {}
+  }
+
   Future<void> syncAll({String? strategyOverride}) async {
     final strategy = strategyOverride ?? await getStrategy();
     final lastSync = await _lastSyncMs();

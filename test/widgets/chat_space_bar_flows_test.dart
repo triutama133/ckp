@@ -156,6 +156,9 @@ void main() {
       expect(h.changes.last, isEmpty);
       // The deleted Group was selected, so the app goes back to Personal.
       expect(h.selections, [null]);
+      // The deletion is sent to the cloud now, not at the next app resume.
+      expect(api.sent('POST', '/rest/v1/groups'), isNotEmpty);
+      await tester.runAsync(RealtimeSyncService.instance.unsubscribeAll);
       await finishScreenTest(tester);
     });
 
