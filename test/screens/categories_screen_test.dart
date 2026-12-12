@@ -14,7 +14,9 @@ void main() {
     tallScreen(tester);
     await tester.runAsync(() async {
       await DBService.instance.insertCategory(cat('c1', 'Warteg', 'expense'));
-      await DBService.instance.insertCategory(cat('c2', 'Royalti Buku', 'income'));
+      await DBService.instance.insertCategory(
+        cat('c2', 'Royalti Buku', 'income'),
+      );
       await DBService.instance.insertCategory(cat('c3', 'Ngojek', 'expense'));
     });
 
@@ -26,11 +28,17 @@ void main() {
     expect(find.text('Ngojek'), findsOneWidget);
 
     // Searching narrows the list.
-    await tester.enterText(find.widgetWithText(TextField, 'Cari kategori atau kata kunci...'), 'royalti');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Cari kategori atau kata kunci...'),
+      'royalti',
+    );
     await settle(tester, rounds: 8); // list cross-fade is 300 ms
     expect(find.text('Royalti Buku'), findsOneWidget);
     expect(find.text('Warteg'), findsNothing);
-    await tester.enterText(find.widgetWithText(TextField, 'Cari kategori atau kata kunci...'), '');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Cari kategori atau kata kunci...'),
+      '',
+    );
     await settle(tester, rounds: 8); // list cross-fade is 300 ms
 
     // Deleting asks first, then removes the category.

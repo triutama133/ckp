@@ -149,26 +149,28 @@ void main() {
       expect(nudge.first.priority, InsightPriority.high);
     });
 
-    test('a slow goal with a near deadline asks for a monthly amount',
-        () async {
-      await d.insertGoal(
-        Goal(
-          id: 'g2',
-          name: 'Liburan',
-          targetAmount: 3000000,
-          currentAmount: 100000,
-          targetDate: DateTime.now().add(const Duration(days: 60)),
-          createdAt: DateTime(2026),
-        ),
-      );
-      final list = await svc.generateInsights();
-      final info = list.where(
-        (x) => x.goalId == 'g2' && x.type == InsightType.info,
-      );
-      expect(info, hasLength(1));
-      // 60 days away, shown as 59 once part of today has passed.
-      expect(info.single.message, matches(RegExp(r'\b(59|60)\b')));
-    });
+    test(
+      'a slow goal with a near deadline asks for a monthly amount',
+      () async {
+        await d.insertGoal(
+          Goal(
+            id: 'g2',
+            name: 'Liburan',
+            targetAmount: 3000000,
+            currentAmount: 100000,
+            targetDate: DateTime.now().add(const Duration(days: 60)),
+            createdAt: DateTime(2026),
+          ),
+        );
+        final list = await svc.generateInsights();
+        final info = list.where(
+          (x) => x.goalId == 'g2' && x.type == InsightType.info,
+        );
+        expect(info, hasLength(1));
+        // 60 days away, shown as 59 once part of today has passed.
+        expect(info.single.message, matches(RegExp(r'\b(59|60)\b')));
+      },
+    );
 
     test('an empty install produces no false alarms', () async {
       final list = await svc.generateInsights();

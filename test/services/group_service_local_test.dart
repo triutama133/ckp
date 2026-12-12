@@ -94,20 +94,22 @@ void main() {
     expect(inv.expiresAt!.difference(inv.createdAt).inHours, 2);
   });
 
-  test('accepting a valid invite adds an accepted member and uses it up',
-      () async {
-    final inv = await svc.generateInvite('g1', 'owner');
-    final member = await svc.acceptInvite(inv.token, 'newbie');
-    expect(member, isNotNull);
-    expect(member!.userId, 'newbie');
-    expect(member.role, 'member');
-    expect(member.status, 'accepted');
+  test(
+    'accepting a valid invite adds an accepted member and uses it up',
+    () async {
+      final inv = await svc.generateInvite('g1', 'owner');
+      final member = await svc.acceptInvite(inv.token, 'newbie');
+      expect(member, isNotNull);
+      expect(member!.userId, 'newbie');
+      expect(member.role, 'member');
+      expect(member.status, 'accepted');
 
-    final members = await svc.getMembers('g1');
-    expect(members.map((m) => m.userId), containsAll(['owner', 'newbie']));
-    final stored = await DBService.instance.getInviteByToken(inv.token);
-    expect(stored!.usedAt, isNotNull);
-  });
+      final members = await svc.getMembers('g1');
+      expect(members.map((m) => m.userId), containsAll(['owner', 'newbie']));
+      final stored = await DBService.instance.getInviteByToken(inv.token);
+      expect(stored!.usedAt, isNotNull);
+    },
+  );
 
   test('an unknown or expired invite adds nobody', () async {
     expect(await svc.acceptInvite('nope', 'newbie'), isNull);
@@ -134,9 +136,9 @@ void main() {
     final member = (await svc.acceptInvite(inv.token, 'newbie'))!;
 
     await svc.promoteMember(member.id, 'admin');
-    var found = (await svc.getMembers('g1')).firstWhere(
-      (m) => m.userId == 'newbie',
-    );
+    var found = (await svc.getMembers(
+      'g1',
+    )).firstWhere((m) => m.userId == 'newbie');
     expect(found.role, 'admin');
 
     await svc.removeMember(member.id);
@@ -150,9 +152,6 @@ void main() {
       svc.inviteByEmail('g1', 'owner', 'a@example.com'),
       throwsException,
     );
-    await expectLater(
-      svc.respondToInvite('m1', accept: true),
-      throwsException,
-    );
+    await expectLater(svc.respondToInvite('m1', accept: true), throwsException);
   });
 }

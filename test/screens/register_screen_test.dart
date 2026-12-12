@@ -48,7 +48,10 @@ void main() {
   testWidgets('passwords that differ are caught', (tester) async {
     await open(tester);
     await tester.enterText(field('Nama Lengkap'), 'Budi');
-    await tester.enterText(find.byType(TextFormField).at(1), 'budi@example.com');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'budi@example.com',
+    );
     await tester.enterText(field('Password'), 'rahasia1');
     await tester.enterText(field('Konfirmasi Password'), 'rahasia2');
     await submit(tester);
@@ -60,7 +63,10 @@ void main() {
   testWidgets('a valid form still needs the terms accepted', (tester) async {
     await open(tester);
     await tester.enterText(field('Nama Lengkap'), 'Budi');
-    await tester.enterText(find.byType(TextFormField).at(1), 'budi@example.com');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'budi@example.com',
+    );
     await tester.enterText(field('Password'), 'rahasia1');
     await tester.enterText(field('Konfirmasi Password'), 'rahasia1');
     await submit(tester);

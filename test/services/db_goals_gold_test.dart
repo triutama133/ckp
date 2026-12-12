@@ -65,24 +65,26 @@ void main() {
   );
 
   group('goals', () {
-    test('progress adds up, completes at the target and reopens on rollback',
-        () async {
-      await d.insertGoal(goal('g1'));
-      await d.updateGoalProgress('g1', 400);
-      var g = (await d.getGoal('g1'))!;
-      expect(g.currentAmount, 400);
-      expect(g.completedAt, isNull);
+    test(
+      'progress adds up, completes at the target and reopens on rollback',
+      () async {
+        await d.insertGoal(goal('g1'));
+        await d.updateGoalProgress('g1', 400);
+        var g = (await d.getGoal('g1'))!;
+        expect(g.currentAmount, 400);
+        expect(g.completedAt, isNull);
 
-      await d.updateGoalProgress('g1', 600);
-      g = (await d.getGoal('g1'))!;
-      expect(g.currentAmount, 1000);
-      expect(g.completedAt, isNotNull);
+        await d.updateGoalProgress('g1', 600);
+        g = (await d.getGoal('g1'))!;
+        expect(g.currentAmount, 1000);
+        expect(g.completedAt, isNotNull);
 
-      await d.updateGoalProgress('g1', -300);
-      g = (await d.getGoal('g1'))!;
-      expect(g.currentAmount, 700);
-      expect(g.completedAt, isNull);
-    });
+        await d.updateGoalProgress('g1', -300);
+        g = (await d.getGoal('g1'))!;
+        expect(g.currentAmount, 700);
+        expect(g.completedAt, isNull);
+      },
+    );
 
     test('progress on a missing goal changes nothing', () async {
       await d.updateGoalProgress('nope', 50);
@@ -111,10 +113,10 @@ void main() {
       await d.insertGoal(goal('on'));
       await d.insertGoal(goal('off', active: false));
       expect((await d.getGoals()).map((g) => g.id), ['on']);
-      expect(
-        (await d.getGoals(activeOnly: false)).map((g) => g.id).toSet(),
-        {'on', 'off'},
-      );
+      expect((await d.getGoals(activeOnly: false)).map((g) => g.id).toSet(), {
+        'on',
+        'off',
+      });
     });
 
     test('insertGoalIfNameMissing does not duplicate a name', () async {
@@ -172,20 +174,22 @@ void main() {
       expect(all.single.grams, 3);
     });
 
-    test('deleting a holding or a type removes it from lists and summary',
-        () async {
-      await d.insertGoldType(type('antam', 1000000));
-      await d.insertGoldType(type('ubs', 1000000));
-      await d.upsertGoldHolding(holding('h1', 'antam', 1));
-      await d.upsertGoldHolding(holding('h2', 'ubs', 2));
+    test(
+      'deleting a holding or a type removes it from lists and summary',
+      () async {
+        await d.insertGoldType(type('antam', 1000000));
+        await d.insertGoldType(type('ubs', 1000000));
+        await d.upsertGoldHolding(holding('h1', 'antam', 1));
+        await d.upsertGoldHolding(holding('h2', 'ubs', 2));
 
-      await d.deleteGoldHolding('h1');
-      expect((await d.getGoldHoldings()).map((h) => h.id), ['h2']);
-      expect((await d.getGoldSummary())['grams'], 2);
+        await d.deleteGoldHolding('h1');
+        expect((await d.getGoldHoldings()).map((h) => h.id), ['h2']);
+        expect((await d.getGoldSummary())['grams'], 2);
 
-      await d.deleteGoldType('ubs');
-      expect((await d.getGoldTypes()).map((t) => t.id), ['antam']);
-    });
+        await d.deleteGoldType('ubs');
+        expect((await d.getGoldTypes()).map((t) => t.id), ['antam']);
+      },
+    );
 
     test('transactions are stored and can be filtered by type', () async {
       await d.insertGoldType(type('antam', 1000000));

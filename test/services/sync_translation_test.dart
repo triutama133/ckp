@@ -102,12 +102,16 @@ void main() {
         'u1',
       );
       expect(
-        sync
-            .toRemoteForTest('accounts', {'id': 'a', 'userId': 'owner'}, 'u1')['user_id'],
+        sync.toRemoteForTest('accounts', {
+          'id': 'a',
+          'userId': 'owner',
+        }, 'u1')['user_id'],
         'owner',
       );
       expect(
-        sync.toRemoteForTest('groups', {'id': 'g'}, 'u1').containsKey('user_id'),
+        sync
+            .toRemoteForTest('groups', {'id': 'g'}, 'u1')
+            .containsKey('user_id'),
         isFalse,
       );
     });
@@ -175,11 +179,14 @@ void main() {
   });
 
   group('settings and pending changes', () {
-    test('conflict strategy defaults to last write wins and can change', () async {
-      expect(await sync.getStrategy(), 'last_write_wins');
-      await sync.setStrategy('local_wins');
-      expect(await sync.getStrategy(), 'local_wins');
-    });
+    test(
+      'conflict strategy defaults to last write wins and can change',
+      () async {
+        expect(await sync.getStrategy(), 'last_write_wins');
+        await sync.setStrategy('local_wins');
+        expect(await sync.getStrategy(), 'local_wins');
+      },
+    );
 
     test('personal rows are never "pending"; Group rows are', () async {
       for (final t in ['accounts', 'goals', 'transactions', 'categories']) {
@@ -213,17 +220,19 @@ void main() {
       expect(await sync.hasPendingLocalChanges(), isTrue);
     });
 
-    test('auto sync can be started, replaced and stopped from settings',
-        () async {
-      SharedPreferences.setMockInitialValues({
-        'sync_auto_enabled': true,
-        'sync_interval_min': 30,
-      });
-      await sync.startAutoSyncFromPrefs();
-      sync.startAutoSync(interval: const Duration(hours: 1));
-      SharedPreferences.setMockInitialValues({'sync_auto_enabled': false});
-      await sync.startAutoSyncFromPrefs();
-      sync.stopAutoSync();
-    });
+    test(
+      'auto sync can be started, replaced and stopped from settings',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'sync_auto_enabled': true,
+          'sync_interval_min': 30,
+        });
+        await sync.startAutoSyncFromPrefs();
+        sync.startAutoSync(interval: const Duration(hours: 1));
+        SharedPreferences.setMockInitialValues({'sync_auto_enabled': false});
+        await sync.startAutoSyncFromPrefs();
+        sync.stopAutoSync();
+      },
+    );
   });
 }
