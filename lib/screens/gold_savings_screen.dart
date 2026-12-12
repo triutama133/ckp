@@ -942,7 +942,13 @@ class GoldSavingsScreen extends HookWidget {
         await TutorialService.instance.markGoldTutorialCompleted();
       },
       builder: (showcaseContext) {
-        goldShowcaseContext.value = showcaseContext;
+        // Remember the tour's context after this frame: changing hook state
+        // while building is an error in debug builds and in tests.
+        if (goldShowcaseContext.value != showcaseContext) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) goldShowcaseContext.value = showcaseContext;
+          });
+        }
         String goldScopeLabel() {
           if (selectedGroupId.value == null) return tr('Pribadi', 'Personal');
           for (final g in groups.value) {

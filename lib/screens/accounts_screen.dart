@@ -1025,7 +1025,13 @@ class AccountsScreen extends HookWidget {
         await TutorialService.instance.markAccountsTutorialCompleted();
       },
       builder: (showcaseContext) {
-        accountsShowcaseContext.value = showcaseContext;
+        // Remember the tour's context after this frame: changing hook state
+        // while building is an error in debug builds and in tests.
+        if (accountsShowcaseContext.value != showcaseContext) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) accountsShowcaseContext.value = showcaseContext;
+          });
+        }
         return Scaffold(
           appBar: AppBar(
             title: Text(tr('Akun & Sumber Dana', 'Accounts & Wallets')),

@@ -1,0 +1,80 @@
+import 'dart:io';
+
+
+import 'package:flutter/widgets.dart';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _FakePaths extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  final String dir;
+  _FakePaths(this.dir);
+  @override
+  Future<String?> getApplicationDocumentsPath() async => dir;
+}
+
+/// Gives a screen test a real, empty app database in a temp folder, a
+/// signed-out Supabase client and the plugin stubs the app expects.
+///
+/// Call once at the start of the test (inside the test body, not setUpAll, so
+/// it can use `tester.runAsync`). Seed data afterwards with `DBService`.
+Future<void> prepareScreenTest(WidgetTester tester) async {
+  SharedPreferences.setMockInitialValues({});
+  for (final name in [
+    'com.llfbandit.app_links/messages',
+    'com.llfbandit.app_links/events',
+  ]) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
+  }
+  await tester.runAsync(() async {
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      anonKey: 'test-anon-key',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+    );
+    await initializeDateFormatting('id_ID');
+    await initializeDateFormatting('en_US');
+    final tmp = await Directory.systemTemp.createTemp('ckp_screen_');
+    PathProviderPlatform.instance = _FakePaths(tmp.path);
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+}
+
+/// Lets database work and animations finish, then draws the result.
+Future<void> settle(WidgetTester tester, {int rounds = 20}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Removes the screen and lets zero-length timers (tour start, debounced
+/// saves) run, so the test does not end with a timer still pending.
+Future<void> finishScreenTest(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 50)),
+  );
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pump(const Duration(seconds: 1));
+}
+
+/// Makes the test window tall enough that long lists are fully built.
+void tallScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 8000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}

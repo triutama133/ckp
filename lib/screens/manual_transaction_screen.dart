@@ -899,7 +899,13 @@ class ManualTransactionScreen extends HookWidget {
         await TutorialService.instance.markTransactionTutorialCompleted();
       },
       builder: (showcaseContext) {
-        manualShowcaseContext.value = showcaseContext;
+        // Remember the tour's context after this frame: changing hook state
+        // while building is an error in debug builds and in tests.
+        if (manualShowcaseContext.value != showcaseContext) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) manualShowcaseContext.value = showcaseContext;
+          });
+        }
         return Scaffold(
           backgroundColor: cs.surfaceContainerLow,
           appBar: AppBar(

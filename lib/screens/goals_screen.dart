@@ -1004,7 +1004,13 @@ class GoalsScreen extends HookWidget {
         await TutorialService.instance.markGoalsTutorialCompleted();
       },
       builder: (showcaseContext) {
-        goalsShowcaseContext.value = showcaseContext;
+        // Remember the tour's context after this frame: changing hook state
+        // while building is an error in debug builds and in tests.
+        if (goalsShowcaseContext.value != showcaseContext) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) goalsShowcaseContext.value = showcaseContext;
+          });
+        }
         Future<void> confirmDeleteGoal(Goal goal) async {
           final confirm = await showDialog<bool>(
             context: context,
