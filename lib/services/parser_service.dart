@@ -1447,6 +1447,21 @@ class ParserService {
   }) async {
     final lower = text.toLowerCase().trim();
 
+    // "hapus semua transaksi" is a delete (asked to confirm in the chat), not a
+    // reset: it would otherwise match the reset keyword "hapus semua" and the
+    // chat, which has no reset flow, would ask for an amount.
+    if (lower.contains('transaksi')) {
+      final del = await parseDeleteIntent(text);
+      if (del != null) {
+        return {
+          'intent': 'delete',
+          'confidence': 0.95,
+          'delete': del,
+          'raw': text,
+        };
+      }
+    }
+
     // 1) reset intent (per kantong/group)
     final resetKeywords = [
       'reset',
