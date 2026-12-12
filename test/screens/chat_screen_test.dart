@@ -162,4 +162,91 @@ void main() {
     expect(await saved(tester), isEmpty);
     await finishScreenTest(tester);
   });
+
+  Future<void> openWithAccounts(WidgetTester tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.runAsync(() async {
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'bri',
+          name: 'BRI',
+          type: 'bank',
+          balance: 1000000,
+          openingBalance: 1000000,
+          createdAt: DateTime(2026),
+        ),
+      );
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'dana',
+          name: 'DANA',
+          type: 'ewallet',
+          balance: 0,
+          openingBalance: 0,
+          createdAt: DateTime(2026),
+        ),
+      );
+    });
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settle(tester, rounds: 10);
+  }
+
+  Future<Map<String, double>> balances(WidgetTester tester) async {
+    final accts = await tester.runAsync(() => DBService.instance.getAccounts());
+    return {for (final a in accts!) a.name: a.balance};
+  }
+
+  testWidgets('a transfer moves money between two accounts', (tester) async {
+    await openWithAccounts(tester);
+    await send(tester, 'transfer 100rb dari BRI ke DANA');
+
+    final b = await balances(tester);
+    expect(b['BRI'], 900000);
+    expect(b['DANA'], 100000);
+    final types = (await saved(tester)).map((t) => t.type).toSet();
+    expect(types, {'transfer_out', 'transfer_in'});
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('lending to a friend is kept as money owed, not spending', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await send(tester, 'talangin budi 50rb');
+
+    expect(find.text('Talangan / Piutang'), findsOneWidget);
+    expect(find.textContaining('Budi'), findsWidgets);
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.type, 'receivable_out');
+    expect(txs.single.amount, 50000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('asking for a balance answers without recording anything', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await send(tester, 'saldo BRI berapa');
+
+    expect(find.text('💳 Saldo BRI: Rp 1.000.000'), findsOneWidget);
+    expect(await saved(tester), isEmpty);
+    expect((await balances(tester))['BRI'], 1000000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('the monthly summary counts the entries but changes nothing', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await send(tester, 'makan siang 25rb');
+    final before = (await saved(tester)).length;
+    await send(tester, 'Ringkasan bulan ini');
+
+    expect(find.text('Saldo bersih'), findsOneWidget);
+    expect(find.text('Pengeluaran'), findsWidgets);
+    expect((await saved(tester)).length, before);
+    await finishScreenTest(tester);
+  });
 }
