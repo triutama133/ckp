@@ -11,6 +11,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
 
 class _FakePaths extends Fake
     with MockPlatformInterfaceMixin
@@ -49,6 +50,20 @@ Future<void> prepareScreenTest(WidgetTester tester) async {
     PathProviderPlatform.instance = _FakePaths(tmp.path);
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+    // The app database is a singleton that outlives a single test, so start
+    // each test from an empty ledger.
+    final db = await DBService.instance.database;
+    for (final table in [
+      'transactions',
+      'messages',
+      'accounts',
+      'goals',
+      'gold_transactions',
+      'gold_holdings',
+      'gold_types',
+    ]) {
+      await db.delete(table);
+    }
   });
 }
 
@@ -65,6 +80,8 @@ Future<void> settle(WidgetTester tester, {int rounds = 20}) async {
 /// Removes the screen and lets zero-length timers (tour start, debounced
 /// saves) run, so the test does not end with a timer still pending.
 Future<void> finishScreenTest(WidgetTester tester) async {
+  // Let database reads that are still running finish while the screen exists.
+  await settle(tester, rounds: 6);
   await tester.pumpWidget(const SizedBox());
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 50)),

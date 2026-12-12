@@ -27,4 +27,78 @@ void main() {
     expect(all, isEmpty);
     await finishScreenTest(tester);
   });
+
+  testWidgets('saving an expense with an amount and category stores it', (
+    tester,
+  ) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: ManualTransactionScreen()));
+    await settle(tester, rounds: 10);
+
+    await tester.enterText(find.byType(TextField).first, '45000');
+    await tester.pump();
+    await tester.tap(find.text('Makan & Minum'));
+    await settle(tester, rounds: 3);
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 15);
+
+    final txs = await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    );
+    expect(txs, hasLength(1));
+    expect(txs!.single.amount, 45000);
+    expect(txs.single.isIncome, isFalse);
+    expect(txs.single.type, 'expense');
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('an amount without a category is refused', (tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: ManualTransactionScreen()));
+    await settle(tester, rounds: 10);
+
+    final before = (await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    ))!.length;
+    await tester.enterText(find.byType(TextField).first, '12000');
+    await tester.pump();
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 5);
+
+    expect(find.text('Pilih kategori terlebih dahulu'), findsOneWidget);
+    final after = (await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    ))!.length;
+    expect(after, before);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('income uses its own categories and saves as income', (
+    tester,
+  ) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: ManualTransactionScreen()));
+    await settle(tester, rounds: 10);
+
+    await tester.tap(find.text('Pemasukan'));
+    await settle(tester, rounds: 5);
+    // Expense-only categories are not offered for income.
+    expect(find.text('Bensin'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, '3000000');
+    await tester.pump();
+    await tester.tap(find.text('Bonus & THR'));
+    await settle(tester, rounds: 3);
+    await tester.tap(find.textContaining('Simpan').last);
+    await settle(tester, rounds: 15);
+
+    final txs = await tester.runAsync(
+      () => DBService.instance.getRecentTransactions(10),
+    );
+    final income = txs!.where((t) => t.isIncome && t.amount == 3000000);
+    expect(income, hasLength(1));
+    await finishScreenTest(tester);
+  });
 }

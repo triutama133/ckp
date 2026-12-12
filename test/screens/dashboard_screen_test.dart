@@ -1,0 +1,81 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+
+import '../helpers/screen_harness.dart';
+
+Future<void> add(String id, double amount, bool income, String category) =>
+    DBService.instance.insertTransaction(
+      TransactionModel(
+        id: id,
+        amount: amount,
+        currency: 'IDR',
+        category: category,
+        description: id,
+        date: DateTime.now(),
+        createdAt: DateTime.now(),
+        isIncome: income,
+        type: income ? 'income' : 'expense',
+      ),
+    );
+
+void main() {
+  testWidgets('shows this month\'s totals, recent entries and spending', (
+    tester,
+  ) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.runAsync(() async {
+      await add('gajian', 8000000, true, 'Gaji');
+      await add('makan', 1250000, false, 'Makan & Minum');
+      await add('bensin', 300000, false, 'Bensin');
+    });
+    await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+    await settle(tester, rounds: 15);
+
+    expect(find.text('Pemasukan'), findsOneWidget);
+    expect(find.text('Rp 8.000.000'), findsWidgets);
+    expect(find.text('Pengeluaran'), findsOneWidget);
+    // 1.250.000 + 300.000
+    expect(find.text('Rp 1.550.000'), findsWidgets);
+    // Left over: 8.000.000 - 1.550.000, also the cash balance.
+    expect(find.text('Rp 6.450.000'), findsWidgets);
+
+    expect(find.text('Transaksi terbaru'), findsOneWidget);
+    expect(find.text('gajian'), findsOneWidget);
+    expect(find.text('-Rp 1.250.000'), findsWidgets);
+    expect(find.text('+Rp 8.000.000'), findsWidgets);
+    expect(find.textContaining('Makan & Minum (Rp 1.250.000)'), findsOneWidget);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('switching the period reloads without errors', (tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.runAsync(() => add('x', 100000, false, 'Bensin'));
+    await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+    await settle(tester, rounds: 10);
+
+    for (final label in ['Hari ini', 'Minggu ini', 'Tahun ini', 'Bulan ini']) {
+      await tester.tap(find.text(label).first);
+      await settle(tester, rounds: 8);
+      expect(tester.takeException(), isNull, reason: label);
+      expect(find.text('Pengeluaran'), findsOneWidget, reason: label);
+    }
+    // Today's entry belongs to every one of those periods.
+    expect(find.text('x'), findsOneWidget);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('an empty ledger shows zero totals, not an error', (tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+    await settle(tester, rounds: 10);
+
+    expect(find.text('Rp 0'), findsWidgets);
+    expect(find.textContaining('Gagal memuat'), findsNothing);
+    await finishScreenTest(tester);
+  });
+}

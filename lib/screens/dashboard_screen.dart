@@ -215,6 +215,7 @@ class DashboardScreen extends HookWidget {
             end: prevEnd,
             groupId: selectedGroupId.value,
           );
+          if (!context.mounted) return;
           previousStats.value = data;
         } else if (comparisonMode.value == 'year') {
           // Compare current year vs previous year
@@ -226,6 +227,7 @@ class DashboardScreen extends HookWidget {
             end: prevEnd,
             groupId: selectedGroupId.value,
           );
+          if (!context.mounted) return;
           previousStats.value = data;
         } else {
           // Default: compare with same-length previous period
@@ -246,10 +248,11 @@ class DashboardScreen extends HookWidget {
             end: previousEnd,
             groupId: selectedGroupId.value,
           );
+          if (!context.mounted) return;
           previousStats.value = data;
         }
       } catch (e) {
-        previousStats.value = null;
+        if (context.mounted) previousStats.value = null;
       }
     }
 
@@ -314,6 +317,7 @@ class DashboardScreen extends HookWidget {
         // Load previous period for comparison
         await loadComparisonStats(start, end);
       } catch (e) {
+        if (!context.mounted) return;
         loadError.value = e.toString();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -328,7 +332,7 @@ class DashboardScreen extends HookWidget {
           );
         }
       }
-      isLoading.value = false;
+      if (context.mounted) isLoading.value = false;
     }
 
     // Follow the shared "Dicatat ke" choice made on any tab.
