@@ -45,12 +45,21 @@ class GroupEncryption {
 
   /// Uploads every chat message of the Group again, sealed. (Messages are not
   /// part of the regular table sync, so they need their own pass.)
-  static Future<int> resendMessages(String groupId) async {
+  ///
+  /// [onlyMine] sends only the messages this person wrote: a member whose key
+  /// just arrived reseals their own, and leaves other people's alone.
+  static Future<int> resendMessages(
+    String groupId, {
+    bool onlyMine = false,
+  }) async {
     final db = await DBService.instance.database;
+    final me = AuthService.instance.userId;
     final rows = await db.query(
       'messages',
-      where: 'groupId = ? AND deletedAt IS NULL',
-      whereArgs: [groupId],
+      where: onlyMine
+          ? "groupId = ? AND deletedAt IS NULL AND (userId = ? OR userId IS NULL OR userId = '' OR userId = 'local_user')"
+          : 'groupId = ? AND deletedAt IS NULL',
+      whereArgs: onlyMine ? [groupId, me] : [groupId],
     );
     final remote = <Map<String, dynamic>>[];
     for (final r in rows) {

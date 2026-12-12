@@ -144,6 +144,14 @@ class SyncService {
     for (final g in E2ee.takeKeyArrived()) {
       // Rows this phone had to hold back go up in this very pass.
       await GroupEncryption.touchRows(g, onlyMine: true);
+      try {
+        // Chat messages are not part of the table sync: send mine again, sealed,
+        // so what I wrote before encryption was switched on is no longer
+        // readable on the server.
+        await GroupEncryption.resendMessages(g, onlyMine: true);
+      } catch (e) {
+        AppLogger.warn('E2EE: could not reseal my messages for $g: $e');
+      }
       unawaited(AutoSyncService.instance.syncNow()); // queued chat messages
     }
     final groupDataLastSync =
