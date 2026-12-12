@@ -12,8 +12,8 @@ Future<void> send(WidgetTester tester, String text) async {
   await settle(tester, rounds: 20);
 }
 
-Future<List<TransactionModel>> saved(WidgetTester tester) async =>
-    (await tester.runAsync(() => DBService.instance.getRecentTransactions(20)))!;
+Future<List<TransactionModel>> saved(WidgetTester tester) async => (await tester
+    .runAsync(() => DBService.instance.getRecentTransactions(20)))!;
 
 void main() {
   testWidgets('chat records an expense, an income, and can undo', (
@@ -247,6 +247,131 @@ void main() {
     expect(find.text('Saldo bersih'), findsOneWidget);
     expect(find.text('Pengeluaran'), findsWidgets);
     expect((await saved(tester)).length, before);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"ubah jadi 40rb" changes the amount of the last entry', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'ubah jadi 40rb');
+
+    expect(
+      find.textContaining('Nominal diubah menjadi Rp 40.000'),
+      findsOneWidget,
+    );
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.amount, 40000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('deleting the last entry asks first; "Batal" keeps it', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'bensin 50rb');
+    await send(tester, 'hapus transaksi terakhir');
+
+    expect(find.text('Hapus 1 transaksi?'), findsOneWidget);
+    expect(await saved(tester), hasLength(2));
+
+    await tester.tap(find.text('Batal'));
+    await settle(tester, rounds: 10);
+    expect(await saved(tester), hasLength(2));
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('confirming "Ya, hapus" removes only the last entry', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'bensin 50rb');
+    await send(tester, 'hapus transaksi terakhir');
+
+    await tester.tap(find.text('Ya, hapus'));
+    await settle(tester, rounds: 15);
+    final left = await saved(tester);
+    expect(left, hasLength(1));
+    expect(left.single.amount, 25000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('asking for the list shows this month\'s entries', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'bensin 50rb');
+    await send(tester, 'tampilkan pengeluaran bulan ini');
+
+    expect(find.textContaining('Daftar transaksi'), findsOneWidget);
+    expect(
+      find.text('Ketuk baris untuk mengubah atau menghapus'),
+      findsOneWidget,
+    );
+    // The list only shows; nothing is changed.
+    expect(await saved(tester), hasLength(2));
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"total pengeluaran minggu ini" answers with a summary', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'bensin 50rb');
+    await send(tester, 'total pengeluaran minggu ini');
+
+    expect(find.text('Ringkasan minggu ini'), findsOneWidget);
+    expect(find.text('Rp 75.000'), findsWidgets);
+    expect(find.text('2 transaksi'), findsOneWidget);
+    expect(await saved(tester), hasLength(2));
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"pengeluaran terbesar" lists the related entries', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await send(tester, 'makan siang 25rb');
+    await send(tester, 'bensin 50rb');
+    await send(tester, 'pengeluaran terbesar bulan ini');
+
+    expect(find.text('Transaksi terkait'), findsOneWidget);
+    expect(await saved(tester), hasLength(2));
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('income is credited to the only account the user has', (
+    tester,
+  ) async {
+    await prepareScreenTest(tester, prefs: returningUserPrefs);
+    tallScreen(tester);
+    await tester.runAsync(
+      () => DBService.instance.insertAccount(
+        Account(
+          id: 'bri',
+          name: 'BRI',
+          type: 'bank',
+          balance: 0,
+          openingBalance: 0,
+          createdAt: DateTime(2026),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settle(tester, rounds: 10);
+    await send(tester, 'gaji 3jt');
+
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.isIncome, isTrue);
+    expect(txs.single.amount, 3000000);
+    expect(txs.single.accountId, 'bri');
     await finishScreenTest(tester);
   });
 }
