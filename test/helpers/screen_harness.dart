@@ -44,6 +44,34 @@ Future<void> prepareScreenTest(
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
   }
+  // Secure storage (E2EE keys) kept in memory, empty at the start of each test.
+  final secure = <String, String>{};
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+        const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+        (call) async {
+          final args = (call.arguments as Map?) ?? const {};
+          final key = args['key'] as String?;
+          switch (call.method) {
+            case 'read':
+              return secure[key];
+            case 'write':
+              secure[key!] = args['value'] as String;
+              return null;
+            case 'delete':
+              secure.remove(key);
+              return null;
+            case 'deleteAll':
+              secure.clear();
+              return null;
+            case 'readAll':
+              return Map<String, String>.from(secure);
+            case 'containsKey':
+              return secure.containsKey(key);
+          }
+          return null;
+        },
+      );
   // Notifications: accept every call; permission questions are answered "yes".
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(
