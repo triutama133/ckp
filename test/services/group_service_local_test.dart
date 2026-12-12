@@ -125,6 +125,14 @@ void main() {
     expect(members.map((m) => m.userId), isNot(contains('newbie')));
   });
 
+  test('an invite that was already used cannot be used again', () async {
+    final inv = await svc.generateInvite('g1', 'owner');
+    expect(await svc.acceptInvite(inv.token, 'first'), isNotNull);
+    expect(await svc.acceptInvite(inv.token, 'second'), isNull);
+    final members = await svc.getMembers('g1');
+    expect(members.map((m) => m.userId), isNot(contains('second')));
+  });
+
   test('a revoked invite can no longer be accepted', () async {
     final inv = await svc.generateInvite('g1', 'owner');
     await svc.revokeInvite(inv.id);

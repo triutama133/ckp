@@ -40,7 +40,7 @@ void main() {
         id: 'hobi',
         name: 'Hobi Burung',
         type: 'expense',
-        keywords: 'sangkar,kicau mania,jambul',
+        keywords: 'sangkar,kicau mania,jambul,pakan burung',
         createdAt: DateTime(2026),
       ),
     );
@@ -64,6 +64,16 @@ void main() {
     expect(p.amount, 45000);
     expect(p.isIncome, isFalse);
   });
+
+  test(
+    'the user\'s own phrase beats a built-in category with a similar one',
+    () async {
+      // "pakan burung" is also a built-in Pets phrase; the person's own wins.
+      final p = await parse('beli pakan burung 30rb');
+      expect(p.category, 'Hobi Burung');
+      expect(p.amount, 30000);
+    },
+  );
 
   test('"kategori:" in the sentence names the category', () async {
     final p = await parse('beli sesuatu 30rb kategori hobi burung');

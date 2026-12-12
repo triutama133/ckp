@@ -645,6 +645,8 @@ class GroupService {
     if (inv == null) return null;
     final now = DateTime.now();
     if (inv.expiresAt != null && inv.expiresAt!.isBefore(now)) return null;
+    // An invite works once, as on the server.
+    if (inv.usedAt != null) return null;
 
     final memberId =
         'gm_${inv.groupId}_${userId}_${now.millisecondsSinceEpoch}';

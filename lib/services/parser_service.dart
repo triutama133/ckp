@@ -673,10 +673,19 @@ class ParserService {
               for (final cat in availableCategories) {
                 final kwStr = (cat.keywords ?? '').toLowerCase();
                 if (kwStr.isEmpty) continue;
+                // A built-in category is also stored as a row, with its own
+                // keywords; those are scored below, so count them only once.
+                final builtIn = cat.id.startsWith('builtin_')
+                    ? {
+                        for (final e in _categoryMap)
+                          if (e['category'] == cat.name)
+                            ...(e['keywords'] as List).cast<String>(),
+                      }
+                    : const <String>{};
                 final kws = kwStr
                     .split(',')
                     .map((s) => s.trim())
-                    .where((s) => s.isNotEmpty);
+                    .where((s) => s.isNotEmpty && !builtIn.contains(s));
                 double score = 0.0;
 
                 for (final kw in kws) {
@@ -685,6 +694,13 @@ class ParserService {
                     score += 1.0;
                     // Bonus for longer keywords (more specific)
                     if (kw.length > 3) score += 0.5;
+                    // The same bonuses a built-in keyword gets, plus a little
+                    // more: a phrase the person typed themselves ("pakan
+                    // burung") must win over a built-in with a similar phrase.
+                    if (kw.contains(' ')) score += 0.5;
+                    if (kw.length > 4) score += 0.3;
+                    if (lower.split(' ').contains(kw)) score += 0.2;
+                    score += 0.5;
                   } else {
                     // Fuzzy match for partial matches
                     final similarity = _similarity(lower, kw);
