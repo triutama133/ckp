@@ -7,6 +7,7 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -853,6 +854,22 @@ class SyncService {
     if (strategy == 'local_wins') return false;
     return remoteUpdatedAt >= localUpdatedAt;
   }
+
+  /// The cloud-shaped copy of a local row. Exposed so tests can check the
+  /// translation without a network.
+  @visibleForTesting
+  Map<String, dynamic> toRemoteForTest(
+    String table,
+    Map<String, Object?> local,
+    String userId,
+  ) => _toRemote(table, local, userId);
+
+  /// The local-shaped copy of a cloud row (see [toRemoteForTest]).
+  @visibleForTesting
+  Map<String, Object?> fromRemoteForTest(
+    String table,
+    Map<String, dynamic> remote,
+  ) => _fromRemote(table, remote);
 
   bool _hasUserId(String table) {
     // CRITICAL: Tables that have user_id column in Supabase schema (checked against supabase/db_schema.txt)
