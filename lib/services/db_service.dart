@@ -1870,7 +1870,12 @@ class DBService {
 
   Future<Goal?> getGoal(String id) async {
     final db = await database;
-    final maps = await db.query('goals', where: 'id = ?', whereArgs: [id]);
+    // A deleted goal is gone as far as the app is concerned.
+    final maps = await db.query(
+      'goals',
+      where: 'id = ? AND deletedAt IS NULL',
+      whereArgs: [id],
+    );
     if (maps.isEmpty) return null;
     return Goal.fromMap(maps.first);
   }

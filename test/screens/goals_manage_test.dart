@@ -54,6 +54,8 @@ void main() {
       () => DBService.instance.getGoals(activeOnly: false),
     );
     expect(left!.where((g) => g.id == 'haji'), isEmpty);
+    // A deleted goal can no longer be fetched by id either.
+    expect(await goal(tester), isNull);
     await finishScreenTest(tester);
   });
 

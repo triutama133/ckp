@@ -109,6 +109,17 @@ void main() {
       expect(left.map((g) => g.id), ['g1']);
     });
 
+    test(
+      'a deleted goal is not found by id and takes no more deposits',
+      () async {
+        await d.insertGoal(goal('gone'));
+        await d.deleteGoal('gone');
+        expect(await d.getGoal('gone'), isNull);
+        await d.updateGoalProgress('gone', 100);
+        expect(await d.getGoal('gone'), isNull);
+      },
+    );
+
     test('inactive goals only show when asked for', () async {
       await d.insertGoal(goal('on'));
       await d.insertGoal(goal('off', active: false));
