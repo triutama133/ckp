@@ -468,6 +468,9 @@ class RealtimeSyncService {
     }
   }
 
+  @visibleForTesting
+  void trackRealtimeIdForTest(String id) => _trackRealtimeId(id);
+
   void _trackRealtimeId(String id) {
     _recentRealtimeIds.add(id);
     // Prevent unbounded growth

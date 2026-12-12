@@ -293,8 +293,11 @@ class ChatScreen extends HookWidget {
       final gid = selectedGroupId.value;
       if (gid == null) return;
       try {
-        // Pick up the Group key if someone shared it, and share it onward.
-        await E2ee.syncGroups([gid]);
+        // Pick up the Group key if someone shared it, and share it onward. A
+        // failure here must not stop the messages from loading.
+        try {
+          await E2ee.syncGroups([gid]);
+        } catch (_) {}
         final rows = await Supabase.instance.client
             .from('messages')
             .select()

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/sync_service.dart';
 
 class _FakePaths extends Fake
@@ -218,6 +219,39 @@ void main() {
         ),
       );
       expect(await sync.hasPendingLocalChanges(), isTrue);
+    });
+
+    test('only changes made after the last sync count as pending', () async {
+      for (final t in ['groups', 'group_members', 'goals']) {
+        await db.delete(t);
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      Future<void> shared(String id) => DBService.instance.insertGoal(
+        Goal(
+          id: id,
+          name: id,
+          targetAmount: 100,
+          createdAt: DateTime.now(),
+          scope: 'group',
+          groupId: 'grp-1',
+        ),
+      );
+      await shared('sent');
+      // The sync ran just after the row was written: nothing is waiting.
+      SharedPreferences.setMockInitialValues({'sync_last_at': now + 5000});
+      expect(await sync.hasPendingLocalChanges(), isFalse);
+
+      // A row from another member that arrived live is not this phone's.
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      SharedPreferences.setMockInitialValues({'sync_last_at': now - 5000});
+      expect(await sync.hasPendingLocalChanges(), isTrue);
+      RealtimeSyncService.instance.trackRealtimeIdForTest('sent');
+      expect(await sync.hasPendingLocalChanges(), isFalse);
+
+      // An edit made after the sync is pending.
+      await shared('edited-later');
+      expect(await sync.hasPendingLocalChanges(), isTrue);
+      SharedPreferences.setMockInitialValues({});
     });
 
     test(

@@ -342,13 +342,15 @@ class SyncService {
     }
   }
 
-  /// Check if there are local rows that look like pending changes
-  /// (updatedAt == NULL or updatedAt >= lastSyncWithBuffer) and not deleted.
+  /// True when a Group row was changed on this phone after the last sync and
+  /// has not been sent yet (Group rows only: personal data never leaves).
   Future<bool> hasPendingLocalChanges() async {
     try {
+      // Own edits are stamped with this phone's clock, the same one that
+      // stamps the last sync, so no skew buffer is needed here (the 2 h
+      // buffer belongs to downloads). Rows that other members just sent
+      // through realtime are not this person's to upload.
       final lastSync = await _lastSyncMs();
-      const bufferMs = 2 * 60 * 60 * 1000;
-      final lastSyncWithBuffer = lastSync > 0 ? lastSync - bufferMs : 0;
       final db = await DBService.instance.database;
       final tablesToCheck = [
         'groups',
@@ -367,15 +369,16 @@ class SyncService {
           final scope = _isGroupScopedCloudTable(table)
               ? ' AND groupId IS NOT NULL'
               : '';
-          final res = await db.rawQuery(
-            'SELECT COUNT(1) as c FROM $table WHERE (updatedAt IS NULL OR updatedAt >= ? OR (deletedAt IS NOT NULL AND deletedAt >= ?))$scope',
-            [lastSyncWithBuffer, lastSyncWithBuffer],
+          final rows = await db.rawQuery(
+            'SELECT id FROM $table WHERE (updatedAt IS NULL OR updatedAt > ? OR (deletedAt IS NOT NULL AND deletedAt > ?))$scope',
+            [lastSync, lastSync],
           );
-          if (res.isNotEmpty) {
-            final c =
-                res.first['c'] as int? ??
-                (int.tryParse(res.first.values.first.toString()) ?? 0);
-            if (c > 0) return true;
+          final realtime = RealtimeSyncService.instance;
+          for (final r in rows) {
+            final id = r['id']?.toString();
+            if (id == null || !realtime.wasRecentlyReceivedFromRealtime(id)) {
+              return true;
+            }
           }
         } catch (_) {
           // ignore tables that don't exist on older schemas

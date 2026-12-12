@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_space_bar.dart';
 
 import '../helpers/fake_auth.dart';
@@ -212,6 +213,9 @@ void main() {
       );
       expect(members!.single.role, 'owner');
       expect(members.single.userId, 'u1');
+      // It is sent to the cloud right away, not on the next app resume.
+      expect(api.sent('POST', '/rest/v1/groups'), isNotEmpty);
+      await tester.runAsync(RealtimeSyncService.instance.unsubscribeAll);
       await finishScreenTest(tester);
     });
 

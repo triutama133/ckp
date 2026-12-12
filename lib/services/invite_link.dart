@@ -1,3 +1,5 @@
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+
 /// The link that brings someone into a group: `ckp://invite?token=…`.
 String inviteLinkFor(String token) => Uri(
   scheme: 'ckp',
@@ -34,12 +36,19 @@ class PendingInvite {
 }
 
 /// The message people receive: a link that opens the app, and the code to
-/// type by hand if the link does not open it.
+/// type by hand if the link does not open it. Written in the sender's language.
 String inviteMessage(String token, {String? groupName}) {
-  final where = (groupName == null || groupName.trim().isEmpty)
-      ? 'grup keuangan'
-      : 'grup "${groupName.trim()}"';
-  return 'Kamu diundang ke $where di CoinVlo.\n'
-      'Buka link ini di HP yang sudah terpasang aplikasinya: ${inviteLinkFor(token)}\n\n'
-      'Atau buka Gabung grup dan tempel kode ini: $token';
+  final name = groupName?.trim() ?? '';
+  final where = name.isEmpty
+      ? tr('grup keuangan', 'a finance group')
+      : tr('grup "$name"', 'the group "$name"');
+  final link = inviteLinkFor(token);
+  return tr(
+    'Kamu diundang ke $where di CoinVlo.\n'
+        'Buka link ini di HP yang sudah terpasang aplikasinya: $link\n\n'
+        'Atau buka Gabung grup dan tempel kode ini: $token',
+    'You are invited to $where on CoinVlo.\n'
+        'Open this link on a phone that has the app installed: $link\n\n'
+        'Or open Join group and paste this code: $token',
+  );
 }
