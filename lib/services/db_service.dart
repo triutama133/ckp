@@ -1909,6 +1909,11 @@ class DBService {
 
   Future<void> _goalEnsureChain = Future.value();
 
+  /// Tests run each case in its own zone; a chain left over from the last
+  /// case would never finish, so they start a fresh one.
+  @visibleForTesting
+  void resetGoalEnsureChainForTest() => _goalEnsureChain = Future.value();
+
   /// Adds [goal] unless this space already has a live goal with the same name
   /// (done or not). Calls run one at a time, so two screens loading at once
   /// cannot both decide the goal is missing and each add one.

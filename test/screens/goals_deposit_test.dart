@@ -5,9 +5,8 @@ import 'package:catatan_keuangan_pintar/services/db_service.dart';
 
 import '../helpers/screen_harness.dart';
 
-// One test on purpose: opening the Goals screen a second time in the same
-// test process shows an empty list, so the whole deposit story runs in one
-// session.
+// One session on purpose: the three steps read as one story (refuse, warn,
+// then move the money).
 void main() {
   testWidgets('depositing into a goal: checks, warning, then the transfer', (
     tester,

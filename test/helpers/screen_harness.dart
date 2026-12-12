@@ -57,6 +57,7 @@ Future<void> prepareScreenTest(
     databaseFactory = databaseFactoryFfi;
     // The app database is a singleton that outlives a single test, so start
     // each test from an empty ledger.
+    DBService.instance.resetGoalEnsureChainForTest();
     final db = await DBService.instance.database;
     for (final table in [
       'transactions',
