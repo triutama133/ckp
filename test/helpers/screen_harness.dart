@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +30,7 @@ class _FakePaths extends Fake
 Future<void> prepareScreenTest(
   WidgetTester tester, {
   Map<String, Object> prefs = const {},
+  http.Client? httpClient,
 }) async {
   // Settings saved by an earlier test must not leak into this one.
   SharedPreferences.resetStatic();
@@ -46,6 +48,7 @@ Future<void> prepareScreenTest(
     await Supabase.initialize(
       url: 'https://example.supabase.co',
       anonKey: 'test-anon-key',
+      httpClient: httpClient,
       authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
     );
     await initializeDateFormatting('id_ID');
