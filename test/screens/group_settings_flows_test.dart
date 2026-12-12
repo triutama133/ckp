@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/group_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 
 import '../helpers/fake_supabase.dart';
 import '../helpers/screen_harness.dart';
@@ -361,6 +363,73 @@ void main() {
       } finally {
         svc.useRemote = false;
       }
+    });
+  });
+
+  group('member list', () {
+    testWidgets('English says "1 member", not "1 members"', (tester) async {
+      await seedGroup(tester, 'owner', withSiti: false);
+      await tester.runAsync(() => LocaleService.instance.set(AppLanguage.en));
+      try {
+        await open(tester);
+        expect(find.text('1 member'), findsOneWidget);
+        expect(find.text('1 members'), findsNothing);
+        await finishScreenTest(tester);
+      } finally {
+        await tester.runAsync(() => LocaleService.instance.set(AppLanguage.id));
+      }
+    });
+
+    testWidgets('a member who joins while the screen is open appears', (
+      tester,
+    ) async {
+      await seedGroup(tester, 'owner', withSiti: false);
+      await open(tester);
+      expect(find.text('siti'), findsNothing);
+
+      await tester.runAsync(
+        () => DBService.instance.insertGroupMember(
+          GroupMember(
+            id: 'm-siti',
+            groupId: 'g1',
+            userId: 'siti',
+            fullName: 'Siti',
+            role: 'member',
+            status: 'accepted',
+            joinedAt: DateTime(2026),
+          ),
+        ),
+      );
+      RealtimeSyncService.instance.notifyLocalChange(
+        table: 'group_members',
+        id: 'g1',
+      );
+      await settle(tester, rounds: 10);
+      expect(find.text('siti'), findsOneWidget);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('the invite list shows a readable expiry', (tester) async {
+      await seedGroup(tester, 'owner');
+      await tester.runAsync(
+        () => DBService.instance.insertGroupInvite(
+          GroupInvite(
+            id: 'i1',
+            groupId: 'g1',
+            token: 't_abc123',
+            createdBy: 'siti',
+            createdAt: DateTime(2026),
+            expiresAt: DateTime(2030, 1, 2, 3, 4, 5, 678),
+          ),
+        ),
+      );
+      await open(tester);
+      await openMenu(tester, 'Daftar Invite');
+      expect(find.text('t_abc123'), findsOneWidget);
+      expect(find.textContaining('Dibuat oleh: siti'), findsOneWidget);
+      expect(find.textContaining('678'), findsNothing);
+      expect(find.textContaining('2 Jan 2030'), findsOneWidget);
+      await finishScreenTest(tester);
     });
   });
 }

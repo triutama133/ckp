@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,11 +36,23 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   bool _loading = true;
   String _groupName = 'Grup';
 
+  StreamSubscription<RealtimeChangeEvent>? _realtimeSub;
+
   @override
   void initState() {
     super.initState();
     _loadGroup();
     _loadMembers();
+    // Someone joined, left or changed role while this screen is open.
+    _realtimeSub = RealtimeSyncService.instance.onChange.listen((event) {
+      if (event.table == 'group_members') _loadMembers();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtimeSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadGroup() async {
@@ -60,6 +74,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       _members = members;
       _loading = false;
     });
+  }
+
+  /// A person's name for a user id, for lists that only carry the id.
+  String _memberName(String userId) {
+    final m = _members.where((m) => m.userId == userId).firstOrNull;
+    return m == null ? tr('anggota', 'member') : _displayName(m);
   }
 
   GroupMember? get _currentMember =>
@@ -363,7 +383,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               (i) => ListTile(
                 title: Text(i.token),
                 subtitle: Text(
-                  '${tr('Dibuat oleh', 'Created by')}: ${i.createdBy} • Exp: ${i.expiresAt ?? '-'}',
+                  '${tr('Dibuat oleh', 'Created by')}: ${_memberName(i.createdBy)}'
+                  ' • ${tr('Berlaku sampai', 'Expires')} '
+                  '${i.expiresAt == null ? '-' : formatLocalizedDate(i.expiresAt!.toLocal(), 'd MMM y, HH:mm')}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -655,7 +677,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       Text(
                         tr(
                           '${_members.length} anggota',
-                          '${_members.length} members',
+                          '${_members.length} ${_members.length == 1 ? 'member' : 'members'}',
                         ),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
