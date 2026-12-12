@@ -31,6 +31,8 @@ Future<void> prepareScreenTest(WidgetTester tester) async {
   for (final name in [
     'com.llfbandit.app_links/messages',
     'com.llfbandit.app_links/events',
+    'dev.fluttercommunity.plus/connectivity',
+    'dev.fluttercommunity.plus/connectivity_status',
   ]) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
