@@ -626,7 +626,12 @@ class SyncService {
                 '  ⚠️  This is usually a permission issue - data saved locally only',
               );
               // Important: avoid downloading stale cloud rows that can override local changes.
-              skipDownload = true;
+              // Except memberships: they carry no local edits worth protecting,
+              // and the download is how this phone finds out about a Group it
+              // just joined. A phone that was removed from a Group still holds
+              // its old membership row, whose upload is always refused, and
+              // that used to block discovering every later Group.
+              if (table != 'group_members') skipDownload = true;
               // Continue sync for other tables
             } else {
               // Re-throw other errors
