@@ -75,4 +75,91 @@ void main() {
     expect((await saved(tester)).length, before);
     await finishScreenTest(tester);
   });
+
+  Future<void> openChat(WidgetTester tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settle(tester, rounds: 10);
+  }
+
+  testWidgets('"kopi 2x 25rb" is recorded as 50.000', (tester) async {
+    await openChat(tester);
+    await send(tester, 'kopi 2x 25rb');
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.amount, 50000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('Ganti kategori moves the entry to the chosen category', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    final before = (await saved(tester)).single.category;
+
+    await tester.tap(find.text('Ganti kategori').last);
+    await settle(tester, rounds: 10);
+    expect(find.text('Pindahkan ke kategori apa?'), findsOneWidget);
+    await tester.tap(find.text('Bills'));
+    await settle(tester, rounds: 10);
+
+    final after = (await saved(tester)).single;
+    expect(after.category, 'Bills');
+    expect(after.category, isNot(before));
+    expect(after.amount, 25000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"Tidak jadi" leaves the category alone', (tester) async {
+    await openChat(tester);
+    await send(tester, 'makan siang 25rb');
+    final before = (await saved(tester)).single.category;
+
+    await tester.tap(find.text('Ganti kategori').last);
+    await settle(tester, rounds: 10);
+    await tester.tap(find.text('Tidak jadi'));
+    await settle(tester, rounds: 10);
+
+    expect((await saved(tester)).single.category, before);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('two items in one message are confirmed together', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'bayar listrik 300rb dan beli bensin 50rb');
+
+    expect(find.text('Simpan 2 transaksi?'), findsOneWidget);
+    expect(find.text('-Rp 350.000'), findsOneWidget);
+    // Nothing is stored until the user agrees.
+    expect(await saved(tester), isEmpty);
+
+    await tester.tap(find.text('Simpan semua'));
+    await settle(tester, rounds: 15);
+    final txs = await saved(tester);
+    expect(txs.map((t) => t.amount).toSet(), {300000.0, 50000.0});
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('cancelling a two-item message stores nothing', (tester) async {
+    await openChat(tester);
+    await send(tester, 'bayar listrik 300rb dan beli bensin 50rb');
+    await tester.tap(find.text('Batal'));
+    await settle(tester, rounds: 10);
+    expect(await saved(tester), isEmpty);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"Aman jajan?" with no accounts explains what to set up', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'Aman jajan?');
+    expect(find.textContaining('Tambahkan akun bank/dompet'), findsOneWidget);
+    expect(await saved(tester), isEmpty);
+    await finishScreenTest(tester);
+  });
 }
