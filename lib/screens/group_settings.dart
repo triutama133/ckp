@@ -284,13 +284,19 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            QrImageView(
-              data: deep,
-              version: QrVersions.auto,
-              size: 200.0,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerLow,
+            // A fixed box: the dialog asks its children for their natural
+            // width, which the QR widget (it uses a LayoutBuilder) cannot give.
+            SizedBox(
+              width: 200,
+              height: 200,
+              child: QrImageView(
+                data: deep,
+                version: QrVersions.auto,
+                size: 200.0,
+                backgroundColor: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerLow,
+              ),
             ),
             const SizedBox(height: 16),
             Text('Token: $token', style: const TextStyle(fontSize: 12)),
@@ -557,7 +563,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       children: [
                         const Icon(Icons.person_add, size: 20),
                         const SizedBox(width: 12),
-                        Text(tr('Buat Invite', 'Create Invite')),
+                        Flexible(
+                          child: Text(
+                            tr('Buat Invite', 'Create Invite'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -568,7 +579,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       children: [
                         const Icon(Icons.email, size: 20),
                         const SizedBox(width: 12),
-                        Text(tr('Undang via Email', 'Invite via Email')),
+                        Flexible(
+                          child: Text(
+                            tr('Undang via Email', 'Invite via Email'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -579,7 +595,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                       children: [
                         const Icon(Icons.list, size: 20),
                         const SizedBox(width: 12),
-                        Text(tr('Daftar Invite', 'Invite List')),
+                        Flexible(
+                          child: Text(
+                            tr('Daftar Invite', 'Invite List'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -594,7 +615,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                           color: cs.error,
                         ),
                         const SizedBox(width: 12),
-                        Text(tr('Hapus Grup', 'Delete Group')),
+                        Flexible(
+                          child: Text(
+                            tr('Hapus Grup', 'Delete Group'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
