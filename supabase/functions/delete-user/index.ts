@@ -110,6 +110,7 @@ serve(async (req) => {
           ...groupChildTables,
           "messages",
           "group_invites",
+          "group_key_envelopes",
           "group_members",
         ]) {
           await must(
@@ -197,6 +198,8 @@ serve(async (req) => {
       "messages",
       "notifications",
       "device_tokens",
+      "group_key_envelopes",
+      "user_keys",
       "group_members",
     ]) {
       await must(

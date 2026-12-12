@@ -5,7 +5,12 @@ import 'package:catatan_keuangan_pintar/services/e2ee/e2ee_cloud.dart';
 /// [E2eeCloud] backed by Supabase. Needs
 /// `supabase/migrations/20261212000000_e2ee.sql` applied.
 class SupabaseE2eeCloud implements E2eeCloud {
-  SupabaseClient get _db => Supabase.instance.client;
+  /// Uses the app's signed-in client unless one is given (tests that sign in
+  /// as several people at once).
+  SupabaseE2eeCloud([SupabaseClient? client]) : _client = client;
+  final SupabaseClient? _client;
+
+  SupabaseClient get _db => _client ?? Supabase.instance.client;
 
   @override
   Future<void> publishPublicKey(String userId, String publicKeyBase64) async {
