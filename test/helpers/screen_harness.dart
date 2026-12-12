@@ -44,6 +44,15 @@ Future<void> prepareScreenTest(
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(MethodChannel(name), (call) async => null);
   }
+  // Notifications: accept every call; permission questions are answered "yes".
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+        const MethodChannel('dexterous.com/flutter/local_notifications'),
+        (call) async =>
+            call.method == 'initialize' || call.method.startsWith('request')
+            ? true
+            : null,
+      );
   await tester.runAsync(() async {
     await Supabase.initialize(
       url: 'https://example.supabase.co',

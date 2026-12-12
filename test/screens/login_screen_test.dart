@@ -6,7 +6,7 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 
 import '../helpers/fake_supabase.dart';
 import '../helpers/screen_harness.dart';
-import '../services/auth_service_cloud_test.dart' show sessionJson;
+import '../helpers/fake_auth.dart';
 
 final api = FakeSupabaseHttp();
 

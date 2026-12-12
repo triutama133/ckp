@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 
+import '../helpers/fake_auth.dart';
 import '../helpers/fake_supabase.dart';
 
 class _FakePaths extends Fake
@@ -24,34 +24,6 @@ class _FakePaths extends Fake
   @override
   Future<String?> getTemporaryPath() async => dir;
 }
-
-String _b64(Object o) =>
-    base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
-
-/// A token the client accepts as unexpired.
-String jwt(String userId) {
-  final exp = DateTime.now().add(const Duration(hours: 1));
-  return '${_b64({'alg': 'HS256', 'typ': 'JWT'})}.'
-      '${_b64({'sub': userId, 'exp': exp.millisecondsSinceEpoch ~/ 1000, 'role': 'authenticated'})}.sig';
-}
-
-Map<String, dynamic> userJson(String id, String email, {String? name}) => {
-  'id': id,
-  'aud': 'authenticated',
-  'role': 'authenticated',
-  'email': email,
-  'created_at': DateTime(2026).toUtc().toIso8601String(),
-  'app_metadata': <String, dynamic>{},
-  'user_metadata': {if (name != null) 'full_name': name},
-};
-
-Map<String, dynamic> sessionJson(String id, String email, {String? name}) => {
-  'access_token': jwt(id),
-  'token_type': 'bearer',
-  'expires_in': 3600,
-  'refresh_token': 'refresh-$id',
-  'user': userJson(id, email, name: name),
-};
 
 void main() {
   sqfliteFfiInit();
