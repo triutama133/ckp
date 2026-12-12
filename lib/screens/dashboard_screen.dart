@@ -301,11 +301,15 @@ class DashboardScreen extends HookWidget {
           end: end,
           groupId: selectedGroupId.value,
         );
+        // The screen may have been closed while the database was working.
+        if (!context.mounted) return;
         stats.value = data;
-        recent.value = await DBService.instance.getRecentTransactions(
+        final latest = await DBService.instance.getRecentTransactions(
           5,
           groupId: selectedGroupId.value,
         );
+        if (!context.mounted) return;
+        recent.value = latest;
 
         // Load previous period for comparison
         await loadComparisonStats(start, end);
