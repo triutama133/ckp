@@ -244,7 +244,7 @@ class AutoSyncService {
       if (transaction.accountId != null && transaction.accountId!.isNotEmpty) {
         final normalized = _normalizeAccountId(transaction.accountId);
         if (normalized == null) {
-          await _syncTransactionSafe(transaction, accountId: null);
+          await _syncTransactionSafe(transaction, dropAccount: true);
           return;
         }
         final account = await DBService.instance.getAccount(normalized);
@@ -254,7 +254,7 @@ class AutoSyncService {
             '⚠️  Transaction accountId (${transaction.accountId}) no longer exists, syncing with null',
           );
           // Sync with null accountId
-          await _syncTransactionSafe(transaction, accountId: null);
+          await _syncTransactionSafe(transaction, dropAccount: true);
           return;
         }
       }
@@ -268,7 +268,7 @@ class AutoSyncService {
             '⚠️  Transaction goalId (${transaction.goalId}) no longer exists, syncing with null',
           );
           // Sync with null goalId
-          await _syncTransactionSafe(transaction, goalId: null);
+          await _syncTransactionSafe(transaction, dropGoal: true);
           return;
         }
       }
@@ -297,11 +297,15 @@ class AutoSyncService {
     }
   }
 
+  /// [dropAccount] / [dropGoal] send the row without that link: the account
+  /// or goal was deleted here, and the cloud would refuse a row pointing at it.
   Future<void> _syncTransactionSafe(
     TransactionModel transaction, {
-    String? accountId,
-    String? goalId,
+    bool dropAccount = false,
+    bool dropGoal = false,
   }) async {
+    final accountId = dropAccount ? null : transaction.accountId;
+    final goalId = dropGoal ? null : transaction.goalId;
     try {
       await _upsertSealed('transactions', {
         'id': transaction.id,
@@ -316,8 +320,8 @@ class AutoSyncService {
         'type': transaction.type,
         'scope': transaction.scope,
         'group_id': transaction.groupId,
-        'account_id': _normalizeAccountId(accountId ?? transaction.accountId),
-        'goal_id': goalId ?? transaction.goalId,
+        'account_id': _normalizeAccountId(accountId),
+        'goal_id': goalId,
         'user_id': AuthService.instance.userId,
       });
     } catch (e) {
@@ -336,8 +340,8 @@ class AutoSyncService {
         'type': transaction.type,
         'scope': transaction.scope,
         'group_id': transaction.groupId,
-        'account_id': _normalizeAccountId(accountId ?? transaction.accountId),
-        'goal_id': goalId ?? transaction.goalId,
+        'account_id': _normalizeAccountId(accountId),
+        'goal_id': goalId,
         'user_id': AuthService.instance.userId,
       });
     }
