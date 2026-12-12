@@ -200,4 +200,29 @@ void main() {
       expect((await txs('beli bayam 10rb')).first.description, 'beli bayam');
     });
   });
+
+  group('everyday things people buy', () {
+    test('electronics and accessories are shopping, not groceries', () async {
+      for (final text in [
+        'beli laptop 12,5 juta',
+        'beli hp baru 3jt',
+        'beli tv 3jt',
+        'beli charger 80rb',
+        'beli jam tangan 500rb',
+        'beli kacamata 400rb',
+      ]) {
+        expect((await txs(text)).first.category, 'Shopping', reason: text);
+      }
+    });
+
+    test('selling an old phone is still income', () async {
+      final t = (await txs('jual hp bekas 1,5jt')).first;
+      expect(t.isIncome, isTrue);
+      expect(t.category, 'Other Income');
+    });
+
+    test('phone credit stays phone credit', () async {
+      expect((await txs('pulsa hp 50rb')).first.category, 'Phone & Data');
+    });
+  });
 }
