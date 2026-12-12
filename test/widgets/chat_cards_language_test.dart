@@ -63,6 +63,16 @@ void main() {
     expect(find.textContaining('Tercatat'), findsNothing);
   });
 
+  testWidgets('English says "1 transaction", not "1 transactions"', (
+    tester,
+  ) async {
+    await LocaleService.instance.set(AppLanguage.en);
+    await _show(tester, DeleteCardData(txs: [_tx()]));
+    expect(find.text('Delete 1 transaction?'), findsOneWidget);
+    await _show(tester, DeleteCardData(txs: [_tx(), _tx()]));
+    expect(find.text('Delete 2 transactions?'), findsOneWidget);
+  });
+
   testWidgets('cards speak Indonesian when the app is in Indonesian', (
     tester,
   ) async {

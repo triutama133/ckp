@@ -422,7 +422,7 @@ class _BatchView extends StatelessWidget {
           Icons.playlist_add_check_rounded,
           tr(
             'Simpan ${d.items.length} transaksi?',
-            'Save ${d.items.length} transactions?',
+            'Save ${d.items.length} ${d.items.length == 1 ? 'transaction' : 'transactions'}?',
           ),
           customIcon: CoinVloIconKind.add,
         ),
@@ -539,7 +539,7 @@ class _DeleteView extends StatelessWidget {
           Icons.warning_amber_rounded,
           tr(
             'Hapus ${d.txs.length} transaksi?',
-            'Delete ${d.txs.length} transactions?',
+            'Delete ${d.txs.length} ${d.txs.length == 1 ? 'transaction' : 'transactions'}?',
           ),
           customIcon: CoinVloIconKind.trash,
           color: cs.error,
