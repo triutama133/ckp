@@ -42,4 +42,4 @@ OPEN = needs a person or a larger project.
 
 ## Added after this audit
 - **Group end-to-end encryption** is built on branch `feat/screens-and-e2ee` (see `docs/10-e2ee.md`). Unit/widget tested with a fake cloud; builds compile for Android and iOS. **Not yet run against the real Supabase project or on a phone**; the SQL migration is not applied.
-- Chat screen split further (message row, sync/reply bars): 4,127 to about 3,520 lines. Dashboard and manual-entry screens are still large (OPEN, optional).
+- Big screens split further, each piece with tests: Chat 4,127 to 2,904 lines (message row, sync and reply bars, space bar, input bar, edit dialog), Dashboard 2,278 to 1,471 (cards), Manual entry 2,072 to 1,631 (batch editor, batch shortcut parser). The `build` methods and Chat's `handleText` (about 530 lines of intent routing that call `sendSystemReply` and `setReplies`) are still long; splitting them means a separate chat controller, which is a larger change (OPEN, optional).

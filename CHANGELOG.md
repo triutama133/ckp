@@ -7,7 +7,7 @@
 - **New phone? Another member re-shares the key** the next time they open the app. Until then the new phone shows "Waiting for the key" and holds back uploads rather than sending anything readable.
 - **Removing a member makes a new key** for everyone who stays. A "security key changed" notice and a safety number let members check each other.
 - **Push text for encrypted Groups is generic.** The server still sees the Group name, members and timestamps (see docs/10-e2ee.md).
-- Needs the SQL migration `supabase/migrations/20261212000000_e2ee.sql` applied first.
+- Needs the SQL migrations `supabase/migrations/20261212000000_e2ee.sql` and `20261212010000_e2ee_guards.sql` applied first. The second one stops any Group admin from switching encryption off.
 
 ### ✨ Smarter, calmer (1.0.38)
 - **New built-in categories:** about 35 clear, generic ones (Food & Drinks, Groceries, Transport, Fuel, Bills, Phone & Data, Rent & Home, Health, Education, Salary, Bonus, Savings…) in both languages, each with its own icon and colour. The old very personal Indonesian list ("Bonus Anak Sekolah", "Kontrakan"…) is no longer added; unused old ones are cleaned out, and anything you already used keeps working and now shows an icon and a translated name. Deleted categories no longer come back on the next launch.
