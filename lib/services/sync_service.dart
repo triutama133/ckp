@@ -625,6 +625,28 @@ class SyncService {
         }
       }
 
+      // Only the creator and Group admins may change the Group row. A plain
+      // member holds a copy it downloaded earlier; sending it back is refused
+      // by the server, and a refused upload skips this table's download, which
+      // is how a rename or deletion reaches the member's phone.
+      if (table == 'groups') {
+        final roles = await db.query(
+          'group_members',
+          columns: ['groupId', 'role'],
+          where: 'userId = ? AND status = ? AND deletedAt IS NULL',
+          whereArgs: [userId, 'accepted'],
+        );
+        final adminOf = {
+          for (final r in roles)
+            if (r['role'] == 'owner' || r['role'] == 'admin')
+              r['groupId'] as String?,
+        };
+        payload.removeWhere(
+          (item) =>
+              item['created_by'] != userId && !adminOf.contains(item['id']),
+        );
+      }
+
       // End-to-end encryption: rows of an encrypted Group are sealed here, and
       // held back (never sent readable) until this phone has the key.
       final held = payload.length;

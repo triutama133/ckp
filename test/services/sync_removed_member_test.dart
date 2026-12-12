@@ -289,4 +289,67 @@ void main() {
 
     expect(await DBService.instance.getGroups(), hasLength(1));
   });
+
+  test('a Group the owner deleted disappears from a member phone', () async {
+    await seedGroup();
+    serverAnswers(memberOf: ['g1']);
+    final deleted = DateTime(2026, 6, 2).toUtc().toIso8601String();
+    api.on(
+      'GET',
+      '/rest/v1/groups',
+      (r) => FakeReply.ok([
+        {
+          'id': 'g1',
+          'name': 'Keluarga',
+          'created_by': 'owner1',
+          'created_at': DateTime(2026, 1, 1).toUtc().toIso8601String(),
+          'updated_at': deleted,
+          'deleted_at': deleted,
+        },
+      ]),
+    );
+
+    // Only a Group admin may write the Group row; the server refuses others.
+    api.on(
+      'POST',
+      '/rest/v1/groups',
+      (r) => FakeReply.error(
+        403,
+        '42501',
+        'new row violates row-level security policy for table "groups"',
+      ),
+    );
+
+    await SyncService.instance.syncAll();
+
+    expect(await DBService.instance.getGroups(), isEmpty);
+    // A plain member never tries to write the Group row, so the download of
+    // the deletion is not skipped.
+    expect(api.sent('POST', '/rest/v1/groups'), isEmpty);
+  });
+
+  test('an admin still uploads the Group row', () async {
+    await seedGroup();
+    await db.update('group_members', {'role': 'admin'});
+    serverAnswers(memberOf: ['g1']);
+    api.on(
+      'GET',
+      '/rest/v1/group_members',
+      (r) => FakeReply.ok([
+        {
+          'id': 'gm-me',
+          'group_id': 'g1',
+          'user_id': 'u1',
+          'role': 'admin',
+          'status': 'accepted',
+          'created_at': DateTime(2026, 1, 1).toUtc().toIso8601String(),
+          'updated_at': DateTime(2026, 1, 1).toUtc().toIso8601String(),
+        },
+      ]),
+    );
+
+    await SyncService.instance.syncAll();
+
+    expect(api.sent('POST', '/rest/v1/groups'), isNotEmpty);
+  });
 }
