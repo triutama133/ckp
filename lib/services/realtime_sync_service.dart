@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
@@ -176,6 +177,20 @@ class RealtimeSyncService {
       );
     });
   }
+
+  /// Test entry points: run what a realtime event does without a live socket.
+  @visibleForTesting
+  Future<void> handleBroadcastForTest(
+    String eventType,
+    Map<String, dynamic> payload,
+  ) => _handleBroadcastMessage(eventType, payload);
+
+  @visibleForTesting
+  Future<void> handleChangeForTest(
+    String table,
+    String eventType,
+    PostgresChangePayload payload,
+  ) => _handleChange(table, eventType, payload);
 
   /// Handle broadcast message from outbox
   Future<void> _handleBroadcastMessage(
