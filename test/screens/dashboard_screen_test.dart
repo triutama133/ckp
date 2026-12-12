@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:catatan_keuangan_pintar/screens/dashboard_screen.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
@@ -157,5 +158,147 @@ void main() {
     expect(find.text('Defisit Keuangan'), findsOneWidget);
     expect(find.text('Makan & Minum (Rp 450.000)'), findsOneWidget);
     await finishScreenTest(tester);
+  });
+
+  group('the period dialog', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Lainnya'));
+      await tester.tap(find.text('Lainnya'));
+      await settle(tester, rounds: 6);
+      expect(find.text('Pilih Periode'), findsOneWidget);
+    }
+
+    Future<void> seedTwoMonths(WidgetTester tester) =>
+        tester.runAsync(() async {
+          final now = DateTime.now();
+          await DBService.instance.insertTransaction(
+            TransactionModel(
+              id: 'lalu',
+              amount: 400000,
+              currency: 'IDR',
+              category: 'Bensin',
+              description: 'bulan lalu',
+              date: DateTime(now.year, now.month - 1, 10, 12),
+              createdAt: DateTime(now.year, now.month - 1, 10, 12),
+              type: 'expense',
+            ),
+          );
+          await add('kini', 100000, false, 'Bensin');
+        });
+
+    testWidgets('"Bulan Lalu" shows last month only, labelled with its dates', (
+      tester,
+    ) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await seedTwoMonths(tester);
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+
+      await openDialog(tester);
+      await tester.tap(find.text('Bulan Lalu'));
+      await settle(tester, rounds: 12);
+      expect(find.textContaining('—'), findsWidgets);
+      expect(find.text('bulan lalu'), findsOneWidget);
+      expect(find.text('Rp 400.000'), findsWidgets);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('"Minggu Lalu" opens a custom range too', (tester) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+      await openDialog(tester);
+      await tester.tap(find.text('Minggu Lalu'));
+      await settle(tester, rounds: 12);
+      expect(find.textContaining('—'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('the month comparison shows both months', (tester) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await seedTwoMonths(tester);
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+      await openDialog(tester);
+      await tester.tap(find.text('Bulan Ini vs Bulan Lalu'));
+      await settle(tester, rounds: 14);
+      expect(find.text('Bulan Ini vs Lalu'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('the year comparison loads without errors', (tester) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await seedTwoMonths(tester);
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+      await openDialog(tester);
+      await tester.tap(find.text('Tahun Ini vs Tahun Lalu'));
+      await settle(tester, rounds: 14);
+      expect(find.text('Tahun Ini vs Lalu'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('the quick presets go back to the normal periods', (
+      tester,
+    ) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+      for (final label in [
+        'Hari Ini',
+        'Minggu Ini',
+        'Bulan Ini',
+        'Tahun Ini',
+      ]) {
+        await openDialog(tester);
+        await tester.tap(find.text(label).last);
+        await settle(tester, rounds: 8);
+        expect(tester.takeException(), isNull, reason: label);
+      }
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('closing the date picker keeps the current period', (
+      tester,
+    ) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: [Locale('id'), Locale('en')],
+          home: DashboardScreen(),
+        ),
+      );
+      await settle(tester, rounds: 10);
+      await openDialog(tester);
+      await tester.tap(find.text('Pilih Tanggal Custom'));
+      await settle(tester, rounds: 8);
+      await tester.tap(find.byType(CloseButton));
+      await settle(tester, rounds: 8);
+      expect(find.text('Lainnya'), findsOneWidget);
+      await finishScreenTest(tester);
+    });
+
+    testWidgets('the payday cycle chip loads', (tester) async {
+      await prepareScreenTest(tester);
+      tallScreen(tester);
+      await tester.runAsync(() => add('x', 100000, false, 'Bensin'));
+      await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await settle(tester, rounds: 10);
+      await tester.ensureVisible(find.text('Siklus gaji'));
+      await tester.tap(find.text('Siklus gaji'));
+      await settle(tester, rounds: 10);
+      expect(tester.takeException(), isNull);
+      await finishScreenTest(tester);
+    });
   });
 }
