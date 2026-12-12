@@ -4,6 +4,7 @@ import 'package:catatan_keuangan_pintar/screens/transaction_history_screen.dart'
 import 'package:catatan_keuangan_pintar/widgets/chat_cards.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_card_codec.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/chat_catch_up.dart';
 import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_message_item.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
@@ -292,54 +293,14 @@ class ChatScreen extends HookWidget {
     Future<void> catchUpMessages() async {
       final gid = selectedGroupId.value;
       if (gid == null) return;
+      final added = await catchUpGroupMessages(
+        gid,
+        knownIds: {for (final m in messagesState.value) m.id},
+        senderNameFor: senderNameFor,
+      );
+      if (!added || !context.mounted || selectedGroupId.value != gid) return;
       try {
-        // Pick up the Group key if someone shared it, and share it onward. A
-        // failure here must not stop the messages from loading.
-        try {
-          await E2ee.syncGroups([gid]);
-        } catch (_) {}
-        final rows = await Supabase.instance.client
-            .from('messages')
-            .select()
-            .eq('group_id', gid)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(200)
-            .timeout(const Duration(seconds: 8));
-
-        final known = {for (final m in messagesState.value) m.id};
-        var added = false;
-        for (final raw in rows) {
-          final id = raw['id']?.toString();
-          if (id == null || known.contains(id)) continue;
-          final r = await E2ee.openRow(
-            'messages',
-            Map<String, dynamic>.from(raw),
-          );
-          if (r == null) continue; // sealed and the key is not here yet
-          final senderId = r['user_id']?.toString();
-          await DBService.instance.insertMessage(
-            Message(
-              id: id,
-              text: r['text']?.toString() ?? '',
-              createdAt:
-                  DateTime.tryParse(
-                    r['created_at']?.toString() ?? '',
-                  )?.toLocal() ??
-                  DateTime.now(),
-              isSystem: r['is_system'] == true,
-              groupId: gid,
-              userId: senderId,
-              senderName: await senderNameFor(senderId),
-              card: r['card']?.toString(),
-            ),
-          );
-          added = true;
-        }
-        if (!added || !context.mounted || selectedGroupId.value != gid) return;
-
-        final list = await DBService.instance.getMessagesForGroup(gid);
-        setMessages(list);
+        setMessages(await DBService.instance.getMessagesForGroup(gid));
       } catch (_) {}
     }
 

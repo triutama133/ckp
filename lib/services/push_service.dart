@@ -195,7 +195,7 @@ class PushService {
   Future<void> _registerToken(String userId, String token) async {
     try {
       await Supabase.instance.client.from('device_tokens').upsert({
-        'id': '${userId}_${token.substring(0, 8)}',
+        'id': '${userId}_${token.length > 8 ? token.substring(0, 8) : token}',
         'user_id': userId,
         'token': token,
         'platform': 'mobile',

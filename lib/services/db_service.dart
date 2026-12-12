@@ -1117,13 +1117,19 @@ class DBService {
               final user = userList.first;
               // Extract name from email (before @)
               final email = user['email'] as String?;
-              senderName = email?.split('@').first ?? userId.substring(0, 8);
+              senderName =
+                  email?.split('@').first ??
+                  (userId.length > 8 ? userId.substring(0, 8) : userId);
             } else {
-              senderName = userId.substring(0, 8); // Fallback to ID prefix
+              senderName = (userId.length > 8
+                  ? userId.substring(0, 8)
+                  : userId); // Fallback to ID prefix
             }
           } catch (e) {
             AppLogger.info('⚠️ Error fetching user name for $userId: $e');
-            senderName = userId.substring(0, 8); // Fallback to ID prefix
+            senderName = (userId.length > 8
+                ? userId.substring(0, 8)
+                : userId); // Fallback to ID prefix
           }
           userNameCache[userId] = senderName;
         }
