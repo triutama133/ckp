@@ -18,6 +18,7 @@ import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
     show parseAmount;
 import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
+import 'package:catatan_keuangan_pintar/services/amount_suggestions.dart';
 import 'package:catatan_keuangan_pintar/services/chat_logic.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/account_suggestions.dart';
@@ -872,12 +873,53 @@ class ChatScreen extends HookWidget {
       );
     }
 
+    // ---- A shared bill: the whole bill, or only my part ----
+    Future<void> askShare(ParsedTransaction p, String id, DateTime ts) async {
+      final n = p.splitCount ?? 1;
+      final part = (p.amount / n).roundToDouble();
+      await sendSystemReply(
+        tr(
+          'Tagihan ${formatRupiah(p.amount)} dibagi $n orang = ${formatRupiah(part)} per orang.\nYang dicatat sebagai pengeluaranmu?',
+          'The bill is ${formatRupiah(p.amount)} for $n people = ${formatRupiah(part)} each.\nWhich do I record as your expense?',
+        ),
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        quick(
+          tr(
+            'Bagianku ${SmartSuggestionsService.compactAmountLabel(part)}',
+            'My part ${SmartSuggestionsService.compactAmountLabel(part)}',
+          ),
+          () => saveSingle(p.copyWith(amount: part), id, ts),
+          primary: true,
+        ),
+        quick(
+          tr(
+            'Total ${SmartSuggestionsService.compactAmountLabel(p.amount)}',
+            'Whole bill ${SmartSuggestionsService.compactAmountLabel(p.amount)}',
+          ),
+          () => saveSingle(p, id, ts),
+        ),
+        quick(tr('Batal', 'Cancel'), () async {
+          clearReplies();
+          await sendSystemReply(
+            tr('Oke, tidak disimpan.', 'Okay, not saved.'),
+            groupId: selectedGroupId.value,
+          );
+        }, destructive: true),
+      ]);
+    }
+
     Future<void> pickCategory(String name) async {
       final pc = pendingCategory.value;
       if (pc == null) return;
       pendingCategory.value = null;
       final p = (pc['parsed'] as ParsedTransaction).copyWith(category: name);
       await learn(p.description ?? '', name);
+      if ((p.splitCount ?? 1) > 1) {
+        await askShare(p, pc['id'] as String, pc['ts'] as DateTime);
+        return;
+      }
       await saveSingle(p, pc['id'] as String, pc['ts'] as DateTime);
     }
 
@@ -940,11 +982,29 @@ class ChatScreen extends HookWidget {
         ),
         groupId: selectedGroupId.value,
       );
+      // What this person usually pays for these words comes first.
+      var habitual = <double>[];
+      try {
+        habitual = amountsFor(
+          text,
+          await DBService.instance.getRecentTransactions(
+            300,
+            groupId: selectedGroupId.value,
+          ),
+        );
+      } catch (_) {}
+      final habitLabels = [
+        for (final a in habitual) SmartSuggestionsService.compactAmountLabel(a),
+      ];
+      final fixed = LocaleService.instance.isIndonesian
+          ? const ['10rb', '25rb', '50rb', '100rb']
+          : const ['10', '25', '50', '100'];
       setReplies([
+        for (final a in habitLabels) quick(a, () => fillAmount(a)),
         for (final a
-            in LocaleService.instance.isIndonesian
-                ? const ['10rb', '25rb', '50rb', '100rb']
-                : const ['10', '25', '50', '100'])
+            in fixed
+                .where((a) => !habitLabels.contains(a))
+                .take(4 - habitLabels.length.clamp(0, 3)))
           quick(a, () => fillAmount(a)),
         quick(tr('Bukan transaksi', 'Not a transaction'), notTransaction),
       ]);
@@ -2174,6 +2234,10 @@ class ChatScreen extends HookWidget {
             (parsed.category == null || parsed.category!.trim().isEmpty);
         if (missingCategory) {
           await askCategory(parsed, id, timestamp);
+          return;
+        }
+        if ((parsed.splitCount ?? 1) > 1) {
+          await askShare(parsed, id, timestamp);
           return;
         }
         await saveSingle(parsed, id, timestamp);

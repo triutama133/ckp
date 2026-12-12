@@ -459,9 +459,22 @@ class _BatchView extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        d.items[i].isIncome
-                            ? tr('Pemasukan', 'Income')
-                            : tr('Pengeluaran', 'Expense'),
+                        // Type, day and account: a long message can hold
+                        // entries for different days and accounts, and this is
+                        // the last place to see it before saving.
+                        [
+                          d.items[i].isIncome
+                              ? tr('Pemasukan', 'Income')
+                              : tr('Pengeluaran', 'Expense'),
+                          if (d.items[i].date != null)
+                            formatLocalizedDate(d.items[i].date!, 'd MMM yyyy')
+                          else
+                            tr('hari ini', 'today'),
+                          if ((d.items[i].accountName ?? '').trim().isNotEmpty)
+                            d.items[i].accountName!.trim(),
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: tt.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),

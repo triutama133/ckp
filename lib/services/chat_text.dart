@@ -55,8 +55,9 @@ String batchSummary(List<ParsedTransaction> list) {
     final dateLabel = p.date != null
         ? formatLocalizedDate(p.date!, 'dd MMM yyyy')
         : tr('hari ini', 'today');
+    final account = (p.accountName ?? '').trim();
     sb.writeln(
-      '  ${i++}. $label - ${formatCurrency(p.amount, currencyCode: p.currency)} - ${p.category ?? '-'} - $dateLabel',
+      '  ${i++}. $label - ${formatCurrency(p.amount, currencyCode: p.currency)} - ${p.category ?? '-'} - $dateLabel${account.isEmpty ? '' : ' - $account'}',
     );
   }
   sb.writeln(

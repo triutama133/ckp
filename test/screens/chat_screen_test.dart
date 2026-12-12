@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 
 import '../helpers/screen_harness.dart';
 
@@ -372,6 +373,57 @@ void main() {
     expect(txs.single.isIncome, isTrue);
     expect(txs.single.amount, 3000000);
     expect(txs.single.accountId, 'bri');
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('with no amount, it offers what you usually pay for it', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await send(tester, 'token listrik 75rb');
+    await send(tester, 'token listrik 75rb');
+    await send(tester, 'token listrik 200rb');
+    expect(await saved(tester), hasLength(3));
+
+    await send(tester, 'beli token listrik');
+    expect(find.textContaining('belum menangkap nominalnya'), findsOneWidget);
+    // The habitual amounts come first, ahead of the fixed 10/25/50/100rb.
+    expect(find.text('75rb'), findsOneWidget);
+    expect(find.text('200rb'), findsOneWidget);
+
+    await tester.tap(find.text('75rb'));
+    await settle(tester, rounds: 20);
+    final txs = await saved(tester);
+    expect(txs, hasLength(4));
+    expect(txs.first.amount, 75000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('a shared bill asks for the whole bill or just my part', (
+    tester,
+  ) async {
+    await openChat(tester);
+    // The first parse of a session loads the parser's data files, which needs
+    // real time that the test clock does not give.
+    await tester.runAsync(
+      () => ParserService.instance.parseIntent('patungan makan 4 orang 200rb'),
+    );
+    await send(tester, 'patungan makan 4 orang 200rb');
+    expect(find.textContaining('dibagi 4 orang'), findsOneWidget);
+    // Nothing is saved until one is chosen.
+    expect(await saved(tester), isEmpty);
+
+    await tester.tap(find.text('Bagianku 50rb'));
+    await settle(tester, rounds: 20);
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.amount, 50000);
+
+    await send(tester, 'patungan bensin 2 orang 100rb');
+    await settle(tester, rounds: 20);
+    await tester.tap(find.text('Total 100rb'));
+    await settle(tester, rounds: 20);
+    expect((await saved(tester)).first.amount, 100000);
     await finishScreenTest(tester);
   });
 }

@@ -225,4 +225,20 @@ void main() {
       expect((await txs('pulsa hp 50rb')).first.category, 'Phone & Data');
     });
   });
+
+  group('a bill shared between people', () {
+    test('the number of people is noticed, the total is kept', () async {
+      final a = (await txs('patungan makan 4 orang 200rb')).first;
+      expect(a.amount, 200000);
+      expect(a.splitCount, 4);
+      final b = (await txs('bagi tagihan 600rb berempat')).first;
+      expect(b.amount, 600000);
+      expect(b.splitCount, 3 + 1);
+    });
+
+    test('an ordinary entry has no split', () async {
+      expect((await txs('makan siang 25rb')).first.splitCount, isNull);
+      expect((await txs('beli 4 orang tiket 200rb')).first.splitCount, isNull);
+    });
+  });
 }

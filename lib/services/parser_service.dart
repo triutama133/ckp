@@ -28,6 +28,10 @@ class ParsedTransaction {
   final String? goalName; // Goal name mentioned in text
   final String? groupId; // Group ID for group transactions
 
+  /// "patungan 4 orang 200rb": the total was shared between this many people.
+  /// The chat asks whether to record the whole bill or only the person's part.
+  final int? splitCount;
+
   ParsedTransaction({
     required this.amount,
     this.currency,
@@ -42,6 +46,7 @@ class ParsedTransaction {
     this.goalId,
     this.goalName,
     this.groupId,
+    this.splitCount,
   });
 
   ParsedTransaction copyWith({
@@ -68,6 +73,7 @@ class ParsedTransaction {
       goalId: goalId,
       goalName: goalName,
       groupId: groupId,
+      splitCount: splitCount,
     );
   }
 }
@@ -1460,6 +1466,35 @@ class ParserService {
           }
         }
 
+        // "patungan 4 orang 200rb", "bagi tagihan 600rb berempat": the total of
+        // a shared bill. The chat asks which part to record.
+        int? sharedBy;
+        if (!isIncome && finalType == 'expense') {
+          final withNumber = RegExp(
+            r'(?:patungan|urunan|iuran|split|bagi(?:\s+rata)?|dibagi)\D{0,25}?\b(\d{1,2})\s*(?:orang|org|pax|ppl|people|ways)\b',
+          ).firstMatch(lower);
+          final withWord = RegExp(
+            r'\b(?:ber|dibagi\s+)?(bertiga|berempat|berlima|berenam|bertujuh|berdelapan)\b',
+          ).firstMatch(lower);
+          const byWord = {
+            'bertiga': 3,
+            'berempat': 4,
+            'berlima': 5,
+            'berenam': 6,
+            'bertujuh': 7,
+            'berdelapan': 8,
+          };
+          final n = withNumber != null
+              ? int.tryParse(withNumber.group(1)!)
+              : (withWord != null &&
+                        RegExp(
+                          r'\b(?:bagi|patungan|urunan|iuran|split|dibagi)\b',
+                        ).hasMatch(lower)
+                    ? byWord[withWord.group(1)!]
+                    : null);
+          if (n != null && n > 1) sharedBy = n;
+        }
+
         return ParsedTransaction(
           amount: amount,
           currency: detectedCurrency,
@@ -1477,6 +1512,7 @@ class ParserService {
           accountName: accountName,
           goalId: goalId,
           goalName: goalName,
+          splitCount: sharedBy,
         );
       }
     } catch (e) {
