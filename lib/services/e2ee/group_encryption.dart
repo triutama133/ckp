@@ -99,9 +99,20 @@ class GroupEncryption {
     if (s == null) throw StateError('Sign in to encrypt a Group');
     await s.enableEncryption(groupId);
     AppLogger.info('E2EE: encryption on for group $groupId, resending data');
-    await touchRows(groupId, onlyMine: false);
-    await resendMessages(groupId);
-    await SyncService.instance.syncAll();
-    E2ee.changes.value++;
+    // From here on the Group IS encrypted. Sending the old data again is best
+    // effort: a failure (for example another sync running right now) must not
+    // be reported as "could not turn on encryption", and whatever was marked
+    // as changed goes up, sealed, on the next sync anyway.
+    try {
+      await touchRows(groupId, onlyMine: false);
+      await resendMessages(groupId);
+      await SyncService.instance.syncAll();
+    } catch (e) {
+      AppLogger.warn(
+        'E2EE: resending old data for $groupId did not finish: $e',
+      );
+    } finally {
+      E2ee.changes.value++;
+    }
   }
 }
