@@ -647,6 +647,7 @@ class CategoryCatalog {
       icon: Icons.volunteer_activism_rounded,
       color: _pink,
       keywords: [
+        'traktir',
         'zakat',
         'infaq',
         'infak',

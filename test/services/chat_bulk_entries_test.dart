@@ -239,4 +239,36 @@ void main() {
       },
     );
   });
+
+  group('notes read like what you meant', () {
+    test('joining words, filler and "@" do not stay in the note', () async {
+      final two = await txs('nasi goreng 20rb sama es teh 5rb');
+      expect(two.map((t) => t.description), ['nasi goreng', 'es teh']);
+      expect((await txs('habis 50rb buat makan')).first.description, 'makan');
+      expect((await txs('beli kopi @20rb x3')).first.description, 'beli kopi');
+      expect((await txs('3 kopi 15rb per gelas')).first.description, '3 kopi');
+    });
+
+    test('an English day name is not left in the note', () async {
+      final t = (await txs('last friday dinner 45')).first;
+      expect(t.description, 'dinner');
+      expect(t.date?.weekday, DateTime.friday);
+    });
+
+    test('"traktir" is a treat, so Gifts & Giving', () async {
+      expect(
+        (await txs('traktir temen 150rb')).first.category,
+        'Gifts & Giving',
+      );
+    });
+
+    test(
+      'a recurring bill is named after the bill, not the words around it',
+      () async {
+        final r = await parse('bayar spotify tiap tanggal 5 sebesar 55rb');
+        expect(r['intent'], 'recurring');
+        expect(r['title'], 'Spotify');
+      },
+    );
+  });
 }

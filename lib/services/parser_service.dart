@@ -296,6 +296,9 @@ class ParserService {
     );
     strip(r'\b(?:tgl|tanggal|on\s+the)\s+\d{1,2}(?:st|nd|rd|th)?\b');
     strip(r'\bsemalam\b');
+    strip(
+      r'\b(?:last|next|this)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b',
+    );
     strip(dateExpressionRegex.pattern);
     // Amounts written in words or slang: "sepuluh ribu", "setengah juta",
     // "goceng", and million + thousand together ("1jt500", "1jt 500rb").
@@ -341,6 +344,16 @@ class ParserService {
         },
       );
     }
+    // "@20rb" leaves its "@", "per gelas" says nothing about the item, and
+    // "habis"/"abis" only says it is spent.
+    strip(r'(?<=\s)@(?=\s)');
+    strip(
+      r'\bper\s+(?:gelas|porsi|buah|biji|pcs|item|botol|bungkus|orang|piring|potong|cup|each|piece)\b',
+    );
+    s = s.replaceFirst(
+      RegExp(r'^\s*(?:habis|abis|udah|sudah|barusan)\s+', caseSensitive: false),
+      ' ',
+    );
     // Leftover separators from a list: "beli kopi .", "- baju".
     s = s.replaceAll(RegExp(r'\s+[.,;:!?]+(?=\s|$)'), ' ');
     s = s.replaceAll(RegExp(r'^[\s.,;:!?\-–•*]+|[\s.,;:!?\-–]+$'), '');
@@ -2221,6 +2234,18 @@ class ParserService {
         )
         // List bullets ("- jajan 10rb") are not part of the note.
         .map((s) => s.replaceFirst(RegExp(r'^[\s\-–•*·]+'), '').trim())
+        // "nasi goreng 20rb sama es teh 5rb": "sama" joins, it is not the item.
+        .map(
+          (s) => s
+              .replaceFirst(
+                RegExp(
+                  r'^(?:sama|dengan|plus|serta|with|plus)\s+',
+                  caseSensitive: false,
+                ),
+                '',
+              )
+              .trim(),
+        )
         .where((s) => s.isNotEmpty)
         .toList();
     var parsedList = <ParsedTransaction>[];
@@ -2867,7 +2892,7 @@ class ParserService {
     var title = cleanedForAmount
         .replaceAll(
           RegExp(
-            r'\b(tiap|setiap|every|bulan|minggu|tahun|bulanan|mingguan|tahunan|monthly|weekly|yearly|bayar|tagihan|langganan|pay)\b',
+            r'\b(tiap|setiap|every|bulan|minggu|tahun|bulanan|mingguan|tahunan|monthly|weekly|yearly|bayar|tagihan|langganan|pay|tanggal|tgl|sebesar|senilai|seharga|sebanyak|of|on)\b',
             caseSensitive: false,
           ),
           ' ',
