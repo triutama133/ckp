@@ -7,6 +7,7 @@
 - **New phone? Another member re-shares the key** the next time they open the app. Until then the new phone shows "Waiting for the key" and holds back uploads rather than sending anything readable.
 - **Removing a member makes a new key** for everyone who stays. A "security key changed" notice and a safety number let members check each other.
 - **Push text for encrypted Groups is generic.** The server still sees the Group name, members and timestamps (see docs/10-e2ee.md).
+- **Found by testing on two emulators and fixed:** inviting someone right after creating a Group failed until the next sync (it now syncs first); a member's own chat messages from before encryption were still readable on the server (they are now sent again, sealed, when the key arrives); a phone removed from a Group forgot it was encrypted and one refused upload stopped its whole sync (it no longer does); "Turn on encryption" could say it failed and keep showing "Not encrypted" even though it had worked.
 - Needs the SQL migrations `supabase/migrations/20261212000000_e2ee.sql` and `20261212010000_e2ee_guards.sql` applied first. The second one stops any Group admin from switching encryption off.
 
 ### ✨ Smarter, calmer (1.0.38)
