@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/account_picker.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/category_ranking.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
@@ -78,14 +79,6 @@ class ManualTransactionScreen extends HookWidget {
     final accountShowcaseKey = useMemoized(() => GlobalKey(), const []);
     final batchShowcaseKey = useMemoized(() => GlobalKey(), const []);
     final saveButtonShowcaseKey = useMemoized(() => GlobalKey(), const []);
-
-    List<Account> normalizeAccounts(List<Account> input) {
-      final unique = <String, Account>{};
-      for (final acc in input) {
-        unique.putIfAbsent(acc.id, () => acc);
-      }
-      return unique.values.toList();
-    }
 
     Future<void> loadGroupsAndSyncSelection() async {
       final gs = await DBService.instance.getGroups();
@@ -350,20 +343,6 @@ class ManualTransactionScreen extends HookWidget {
 
       double parseAmountText(String rawInput) =>
           parseFlexibleAmount(rawInput) ?? 0.0;
-
-      (String? accountId, String? goalId) resolveAccountTarget(
-        String? pickedId,
-        String? fallbackGoalId,
-      ) {
-        if (pickedId == null || pickedId.isEmpty) return (null, fallbackGoalId);
-        if (DBService.instance.isVirtualUnassignedAccountId(pickedId)) {
-          return (null, fallbackGoalId);
-        }
-        if (pickedId.startsWith('saving_')) {
-          return (null, pickedId.replaceFirst('saving_', ''));
-        }
-        return (pickedId, fallbackGoalId);
-      }
 
       if (isExpenseBatch) {
         final validItems = batchItems.value
