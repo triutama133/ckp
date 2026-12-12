@@ -184,4 +184,20 @@ void main() {
       expect(t.accountId, 'acc_bri');
     });
   });
+
+  group('typed too fast', () {
+    test('dropped vowels are still understood', () async {
+      final a = (await txs('mkan siang 25rb')).first;
+      expect(a.category, 'Food & Drinks');
+      expect(a.description, 'makan siang');
+      expect((await txs('bnsin 50rb')).first.category, 'Fuel');
+      final g = (await txs('gjian 5jt')).first;
+      expect(g.isIncome, isTrue);
+      expect(g.category, 'Salary');
+    });
+
+    test('a sentence that already parses is not rewritten', () async {
+      expect((await txs('beli bayam 10rb')).first.description, 'beli bayam');
+    });
+  });
 }

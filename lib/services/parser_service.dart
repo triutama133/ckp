@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:catatan_keuangan_pintar/services/fasttext_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart';
+import 'package:catatan_keuangan_pintar/services/typo_fix.dart';
 
 class ParsedTransaction {
   final double amount;
@@ -367,6 +368,71 @@ class ParserService {
     /// With one real account, an entry that names none goes to it. A list
     /// that names one account for all its entries turns this off, so that
     /// account wins over the default.
+    bool useDefaultAccount = true,
+  }) async {
+    final first = await _parseTextCore(
+      text,
+      groupId: groupId,
+      useDefaultAccount: useDefaultAccount,
+    );
+    // Nothing recognised: maybe the words were typed too fast ("mkan siang",
+    // "gjian 5jt"). Read the repaired text, and keep it only if it explains
+    // more than the original did.
+    if (first != null && first.category != null) return first;
+    final fixed = fixTypos(text, _typoVocabulary());
+    if (fixed == null) return first;
+    final second = await _parseTextCore(
+      fixed,
+      groupId: groupId,
+      useDefaultAccount: useDefaultAccount,
+    );
+    if (second != null &&
+        second.category != null &&
+        (first == null ||
+            second.amount == first.amount ||
+            second.isIncome != first.isIncome)) {
+      return second;
+    }
+    return first;
+  }
+
+  Set<String>? _typoVocabularyCache;
+
+  /// The words the parser understands, for repairing typos of them.
+  Set<String> _typoVocabulary() {
+    final cached = _typoVocabularyCache;
+    if (cached != null) return cached;
+    final words = <String>{
+      for (final entry in BUILTIN_CATEGORIES)
+        for (final phrase in (entry['keywords'] as List).cast<String>())
+          for (final w in phrase.toLowerCase().split(RegExp(r'[^a-z]+')))
+            if (w.length >= 4) w,
+      'makan',
+      'minum',
+      'bensin',
+      'belanja',
+      'gajian',
+      'jajan',
+      'parkir',
+      'sarapan',
+      'tagihan',
+      'cicilan',
+      'transfer',
+      'nabung',
+      'tabung',
+      'bonus',
+      'listrik',
+      'pulsa',
+      'langganan',
+      'ongkos',
+      'sewa',
+    };
+    return _typoVocabularyCache = words;
+  }
+
+  Future<ParsedTransaction?> _parseTextCore(
+    String text, {
+    String? groupId,
     bool useDefaultAccount = true,
   }) async {
     // Enhanced rule-based parsing with merchant detection and Indonesian number format
