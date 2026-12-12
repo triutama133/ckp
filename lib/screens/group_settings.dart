@@ -48,6 +48,21 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     _realtimeSub = RealtimeSyncService.instance.onChange.listen((event) {
       if (event.table == 'group_members') _loadMembers();
     });
+    unawaited(_refreshFromCloud());
+  }
+
+  /// Realtime does not always deliver a join, so open with what the cloud
+  /// knows now: a member who joined while this phone was not looking appears.
+  Future<void> _refreshFromCloud() async {
+    if (!AuthService.instance.isLoggedIn) return;
+    try {
+      await SyncService.instance.syncAll();
+      if (!mounted) return;
+      await _loadGroup();
+      await _loadMembers();
+    } catch (_) {
+      // Offline: the list shows what this phone already has.
+    }
   }
 
   @override

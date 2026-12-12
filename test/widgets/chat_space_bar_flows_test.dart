@@ -183,6 +183,9 @@ void main() {
       await tester.tap(find.text('Kelola anggota'));
       await settle(tester, rounds: 14);
       expect(find.text('Pengaturan Grup'), findsOneWidget);
+      // Opening the settings refreshes from the cloud, which subscribes.
+      await settle(tester, rounds: 30);
+      await tester.runAsync(RealtimeSyncService.instance.unsubscribeAll);
       await finishScreenTest(tester);
     });
   });
