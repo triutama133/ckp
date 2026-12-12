@@ -2887,6 +2887,37 @@ class DBService {
     AppLogger.info('✅ All local data cleared');
   }
 
+  /// Removes a Group and everything in it from this phone only. Used when the
+  /// server says this user is no longer a member. The rows are deleted, not
+  /// marked deleted, so nothing is uploaded: the person was removed and has no
+  /// right to change that Group any more.
+  Future<void> forgetGroupLocally(String groupId) async {
+    if (groupId.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in const [
+        'messages',
+        'transactions',
+        'accounts',
+        'categories',
+        'goals',
+        'budgets',
+        'recurring_rules',
+        'gold_types',
+        'gold_holdings',
+        'gold_transactions',
+        'group_invites',
+        'group_members',
+      ]) {
+        final cols = await txn.rawQuery('PRAGMA table_info($table)');
+        if (!cols.any((c) => c['name'] == 'groupId')) continue;
+        await txn.delete(table, where: 'groupId = ?', whereArgs: [groupId]);
+      }
+      await txn.delete('groups', where: 'id = ?', whereArgs: [groupId]);
+    });
+    AppLogger.info('🧹 Forgot Group $groupId on this phone');
+  }
+
   /// Clear data for a specific group only (SAFE: keeps structure, resets values)
   Future<void> clearGroupData(String groupId) async {
     final db = await database;

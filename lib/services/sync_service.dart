@@ -1,3 +1,4 @@
+import 'package:catatan_keuangan_pintar/services/active_space.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
@@ -124,6 +125,10 @@ class SyncService {
     // Auto-fix: Check if any local members are 'invited' but remote is 'accepted'
     // This fixes stuck invited members from previous buggy accept-invite flow
     await _fixStuckInvitedMembers(userId);
+
+    // A member who is removed is deleted on the server; nothing tells their
+    // phone. Compare with the server and forget Groups they no longer belong to.
+    await _forgetGroupsIWasRemovedFrom(userId, lastSync);
 
     // Refresh groupIds from accepted memberships after syncing group_members
     final db = await DBService.instance.database;
@@ -287,6 +292,66 @@ class SyncService {
     } catch (_) {}
 
     AppLogger.info('✅ === SYNC COMPLETE ===\n');
+  }
+
+  /// Drops, on this phone, the Groups the server no longer lists a membership
+  /// of mine for. Only memberships that were already uploaded (not changed
+  /// since the last completed sync) are considered, and only when the server
+  /// answers as me: without that check a signed-out or failed request that
+  /// returns nothing would wipe every Group.
+  Future<void> _forgetGroupsIWasRemovedFrom(
+    String? userId,
+    int lastSync,
+  ) async {
+    if (userId == null || userId.isEmpty || lastSync <= 0) return;
+    if (!AuthService.instance.isLoggedIn) return;
+    try {
+      // Canary: my own profile must be visible, or the empty answer below
+      // could just mean the server does not know who I am.
+      final me = await _supabase
+          .from('users')
+          .select('id')
+          .eq('id', userId)
+          .maybeSingle();
+      if (me == null) return;
+      final remote = await _supabase
+          .from('group_members')
+          .select('group_id')
+          .eq('user_id', userId);
+      final remoteGroups = {for (final r in remote) r['group_id']?.toString()};
+
+      final db = await DBService.instance.database;
+      final mine = await db.query(
+        'group_members',
+        columns: ['id', 'groupId'],
+        where:
+            'userId = ? AND status = ? AND deletedAt IS NULL '
+            'AND updatedAt IS NOT NULL AND updatedAt <= ?',
+        whereArgs: [userId, 'accepted', lastSync],
+      );
+      for (final row in mine) {
+        final id = row['id'] as String?;
+        final gid = row['groupId'] as String?;
+        if (id == null || gid == null || gid.isEmpty) continue;
+        if (remoteGroups.contains(gid)) continue;
+        AppLogger.info('🚪 Removed from Group $gid on the server');
+        await DBService.instance.forgetGroupLocally(gid);
+        if (ActiveSpace.instance.groupId.value == gid) {
+          await ActiveSpace.instance.select(null);
+        }
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'group_members',
+          id: id,
+        );
+        RealtimeSyncService.instance.notifyLocalChange(
+          table: 'groups',
+          id: gid,
+        );
+      }
+    } catch (e) {
+      // Offline or refused: keep everything and try again at the next sync.
+      AppLogger.info('⚠️ Could not check Group memberships: $e');
+    }
   }
 
   /// Ensure user profile exists in public.users table
