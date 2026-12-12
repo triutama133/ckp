@@ -51,4 +51,47 @@ void main() {
     expect(find.byType(Scaffold), findsWidgets);
     await finishScreenTest(tester);
   });
+
+  testWidgets('the bottom tabs open Chat, History and Menu', (tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await settle(tester, rounds: 10);
+
+    // Starts on Home, with its empty-state call to action.
+    expect(find.text('Belum ada transaksi di periode ini'), findsOneWidget);
+
+    await tester.tap(find.text('Chat').last);
+    await settle(tester, rounds: 10);
+    expect(find.text('Catat dengan mengetik'), findsOneWidget);
+
+    await tester.tap(find.text('Riwayat').last);
+    await settle(tester, rounds: 10);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Menu').last);
+    await settle(tester, rounds: 10);
+    expect(find.text('Tabungan Emas'), findsOneWidget);
+    expect(find.text('Sinkronisasi'), findsOneWidget);
+
+    await tester.tap(find.text('Beranda').last);
+    await settle(tester, rounds: 10);
+    expect(find.text('Total aset kamu sekarang'), findsOneWidget);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('Menu search narrows the list of menu items', (tester) async {
+    await prepareScreenTest(tester);
+    tallScreen(tester);
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await settle(tester, rounds: 10);
+    await tester.tap(find.text('Menu').last);
+    await settle(tester, rounds: 10);
+
+    await tester.enterText(find.byType(TextField).last, 'emas');
+    await settle(tester, rounds: 8);
+    expect(find.text('Tabungan Emas'), findsOneWidget);
+    expect(find.text('Sinkronisasi'), findsNothing);
+    await finishScreenTest(tester);
+  });
 }
