@@ -28,8 +28,8 @@ Future<void> holdGoal(WidgetTester tester) async {
   await settle(tester, rounds: 6);
 }
 
-Future<Goal?> goal(WidgetTester tester) =>
-    tester.runAsync(() => DBService.instance.getGoal('haji')) as Future<Goal?>;
+Future<Goal?> goal(WidgetTester tester) async =>
+    await tester.runAsync(() => DBService.instance.getGoal('haji'));
 
 void main() {
   testWidgets('holding a goal offers edit and delete', (tester) async {
