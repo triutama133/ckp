@@ -261,11 +261,24 @@ class ParserService {
 
     // Account clause: "pakai bca", "using visa", "via gopay".
     if (accountName != null && accountName.trim().isNotEmpty) {
-      strip(
-        r'\b(?:pakai|pake|via|using|with|dari|from|lewat|di|at)\s+' +
-            RegExp.escape(accountName.trim()) +
-            r'\b',
-      );
+      // The account is stored as "Bank Jago" but was typed "jago" (or "bank
+      // jago"): drop the clause whichever way it was written.
+      final words = accountName
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((w) => w.length >= 2)
+          .toList();
+      final names = <String>{
+        accountName.trim(),
+        if (words.length > 1) ...words.where((w) => w.toLowerCase() != 'bank'),
+      };
+      for (final name in names) {
+        strip(
+          r'\b(?:pakai|pake|via|using|with|dari|from|lewat|di|at)\s+(?:bank\s+)?' +
+              RegExp.escape(name) +
+              r'\b',
+        );
+      }
     }
     // Dates.
     strip(
@@ -275,12 +288,32 @@ class ParserService {
       r'(?<![a-z0-9])(?:\d{1,3}\s*|an?\s+|se)(?:hari|minggu|bulan|days?|weeks?|months?)\s+(?:yang\s+)?(?:lalu|ago)\b',
     );
     strip(r'\b(?:tgl|tanggal|on\s+the)\s+\d{1,2}(?:st|nd|rd|th)?\b');
+    strip(r'\bsemalam\b');
+    strip(dateExpressionRegex.pattern);
+    // Amounts written in words or slang: "sepuluh ribu", "setengah juta",
+    // "goceng", and million + thousand together ("1jt500", "1jt 500rb").
+    strip(
+      r'\b\d+(?:[.,]\d+)?\s*(?:jt|juta)\s*\d{1,3}(?:\s*(?:rb|ribu|k))?(?![a-z\d])',
+    );
+    strip(
+      r'\b(?:(?:\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+)?setengah\s+(?:juta|jt|ribu|rb)\b',
+    );
+    for (var i = 0; i < 3; i++) {
+      strip(
+        // Not after a digit: "10 juta" is the amount's own suffix, handled
+        // with the digits below.
+        r'(?<![\d.,]\s*)\b(?:(?:satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|belas|puluh|ratus|seratus)\s+)*(?:ribu|juta|miliar|milyar)\b',
+      );
+    }
+    strip(
+      r'\b(?:seribu|sejuta|semiliar|seceng|goceng|ceban|gocap|goban|cepek)\b',
+    );
     // Amounts: currency-marked, suffixed (25rb, 1,5jt, 3k), multipliers (2x).
     strip(
       r'(?:rp\.?|idr|usd|us\$|\$|€|£)\s*\d[\d.,]*\s*(?:rb|ribu|k|jt|juta|m)?(?![a-z])',
     );
     strip(
-      r'\b\d[\d.,]*\s*(?:rb|ribu|thousand|k|jt|juta|million|billion|rupiah|perak|dollars?|bucks)\b',
+      r'\b\d[\d.,]*\s*(?:(?:rb|ribu|jt|juta)an|(?:rb|ribu|thousand|k|jt|juta|million|billion|rupiah|perak|dollars?|bucks)\b)(?:\s*-?an\b)?',
     );
     final hasMultiplier = RegExp(
       r'\b\d+\s*x\b|\bx\s*\d+\b',
@@ -291,11 +324,19 @@ class ParserService {
     if (hasMultiplier) {
       s = s.replaceAll(RegExp(r'(?<![\w.,])\d[\d.,]*(?![\w])'), ' ');
     } else if (amount != null) {
-      s = s.replaceAllMapped(RegExp(r'(?<![\w.,])\d[\d.,]*(?![\w])'), (m) {
-        final v = parseAmount(m.group(0)!);
-        return (v != null && (v - amount).abs() < 0.005) ? ' ' : m.group(0)!;
-      });
+      s = s.replaceAllMapped(
+        RegExp(r'(?<![\w.,])\d[\d.,]*(?![\w])(?:\s*-an\b|\s+an\b)?'),
+        (m) {
+          final v = parseAmount(
+            m.group(0)!.replaceFirst(RegExp(r'\s*-?an$'), ''),
+          );
+          return (v != null && (v - amount).abs() < 0.005) ? ' ' : m.group(0)!;
+        },
+      );
     }
+    // Leftover separators from a list: "beli kopi .", "- baju".
+    s = s.replaceAll(RegExp(r'\s+[.,;:!?]+(?=\s|$)'), ' ');
+    s = s.replaceAll(RegExp(r'^[\s.,;:!?\-–•*]+|[\s.,;:!?\-–]+$'), '');
     s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
     // Dangling connectors left behind: "kopi di", "lunch at".
     s = s
@@ -319,7 +360,15 @@ class ParserService {
     return DateTime(d.year, d.month, d.day, now.hour, now.minute);
   }
 
-  Future<ParsedTransaction?> parseText(String text, {String? groupId}) async {
+  Future<ParsedTransaction?> parseText(
+    String text, {
+    String? groupId,
+
+    /// With one real account, an entry that names none goes to it. A list
+    /// that names one account for all its entries turns this off, so that
+    /// account wins over the default.
+    bool useDefaultAccount = true,
+  }) async {
     // Enhanced rule-based parsing with merchant detection and Indonesian number format
     try {
       final lower = text.toLowerCase();
@@ -1279,7 +1328,8 @@ class ParserService {
         }
 
         // With a single real account there is nothing to ask: use it.
-        if (accountId == null &&
+        if (useDefaultAccount &&
+            accountId == null &&
             accountName == null &&
             goalId == null &&
             goalName == null &&
@@ -1956,35 +2006,56 @@ class ParserService {
     // "Pendapatan ke BRI: gaji 10jt, bonus 5jt" or "gaji 10jt, bonus 5jt.
     // Semua masuk BRI": one account / direction shared by every item.
     final originalText = text;
-    final shared = _extractSharedBatchContext(text);
-    if (shared != null) text = shared.items;
-    final parts = _splitImplicitItems(text)
-        .expand(
-          (chunk) => chunk.split(
-            RegExp(
-              // A comma inside a number ("1,5jt") is not a separator, and "lalu"
-              // after a time word ("2 hari lalu", "senin lalu") means "ago",
-              // not "then".
-              r'(?<!\d),|,(?!\d)|[;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|(?<!\b(?:hari|minggu|bulan|tahun|jam|menit|senin|selasa|rabu|kamis|jumat|sabtu|ahad)\s)\blalu\b|\bterus\b|\bserta\b',
-              caseSensitive: false,
-            ),
-          ),
-        )
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
     var parsedList = <ParsedTransaction>[];
-    for (final p in parts) {
-      final pParsed = await parseText(p, groupId: groupId);
-      if (pParsed != null) parsedList.add(pParsed);
-    }
-    if (shared != null && parsedList.isNotEmpty) {
-      parsedList = await _applySharedBatchContext(
-        shared,
-        parts,
-        parsedList,
-        groupId,
-      );
+    // A long message can hold several dated lists, each with its own account:
+    // "Tanggal 11 Desember jajan 10rb, baju 150rb. Semua dari BRI. Tanggal 12
+    // Desember sepatu 150rb. Semua dari Jago". Every block is read on its own,
+    // and the date at its head goes to each entry that names no date.
+    final blocks =
+        splitBulkBlocks(text) ??
+        (RegExp(r'\bsemua', caseSensitive: false).hasMatch(text)
+            ? [BulkBlock(text, null)]
+            : null);
+    if (blocks != null) {
+      for (final block in blocks) {
+        var blockText = block.text;
+        var blockDate = block.date;
+        // "Semua dari BRI tanggal 11 desember": the date can sit in the
+        // closing clause instead of at the head.
+        if (blockDate == null) {
+          final lines = blockText.split('\n');
+          final all = RegExp(
+            r'\bsemua(?:nya)?\b',
+            caseSensitive: false,
+          ).firstMatch(lines.last);
+          if (all != null) {
+            final tail = splitTrailingDate(lines.last.substring(all.start));
+            if (tail != null) {
+              blockDate = tail.date;
+              lines[lines.length - 1] =
+                  lines.last.substring(0, all.start) + tail.rest;
+              blockText = lines.join('\n');
+            }
+          }
+        }
+        var list = await _parseItemList(blockText, groupId: groupId);
+        if (blockDate != null) {
+          final now = DateTime.now();
+          final stamp = DateTime(
+            blockDate.year,
+            blockDate.month,
+            blockDate.day,
+            now.hour,
+            now.minute,
+          );
+          list = [
+            for (final t in list) t.date == null ? t.copyWith(date: stamp) : t,
+          ];
+        }
+        parsedList.addAll(list);
+      }
+    } else {
+      parsedList = await _parseItemList(text, groupId: groupId);
     }
 
     if (parsedList.isNotEmpty) {
@@ -2009,6 +2080,52 @@ class ParserService {
 
     // 6) fallback: return unknown with low confidence
     return {'intent': 'unknown', 'confidence': 0.3, 'raw': originalText};
+  }
+
+  /// The entries in one list of items: a whole message, or one block of a long
+  /// one. Reads a shared account / direction ("... Semua dari BRI") and gives
+  /// it to every entry that names none.
+  Future<List<ParsedTransaction>> _parseItemList(
+    String text, {
+    String? groupId,
+  }) async {
+    final shared = _extractSharedBatchContext(text);
+    final body = shared != null ? shared.items : text;
+    final parts = _splitImplicitItems(body)
+        .expand(
+          (chunk) => chunk.split(
+            RegExp(
+              // A comma inside a number ("1,5jt") is not a separator, and "lalu"
+              // after a time word ("2 hari lalu", "senin lalu") means "ago",
+              // not "then".
+              r'(?<!\d),|,(?!\d)|[;\n\\/\|]|\bdan\b|\band\b|\bkemudian\b|(?<!\b(?:hari|minggu|bulan|tahun|jam|menit|senin|selasa|rabu|kamis|jumat|sabtu|ahad)\s)\blalu\b|\bterus\b|\bserta\b',
+              caseSensitive: false,
+            ),
+          ),
+        )
+        // List bullets ("- jajan 10rb") are not part of the note.
+        .map((s) => s.replaceFirst(RegExp(r'^[\s\-–•*·]+'), '').trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    var parsedList = <ParsedTransaction>[];
+    for (final p in parts) {
+      final pParsed = await parseText(
+        p,
+        groupId: groupId,
+        // One account for the whole list wins over the single-account default.
+        useDefaultAccount: shared?.account == null,
+      );
+      if (pParsed != null) parsedList.add(pParsed);
+    }
+    if (shared != null && parsedList.isNotEmpty) {
+      parsedList = await _applySharedBatchContext(
+        shared,
+        parts,
+        parsedList,
+        groupId,
+      );
+    }
+    return parsedList;
   }
 
   /// Finds an account and/or direction that applies to every item of a list:

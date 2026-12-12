@@ -122,9 +122,127 @@ DiscountSplit splitDiscount(String text) {
   return DiscountSplit(without, price, paid);
 }
 
+/// Spoken money slang, worth a fixed number of rupiah each.
+const _slangAmounts = {
+  'seceng': 1000.0,
+  'goceng': 5000.0,
+  'ceban': 10000.0,
+  'gocap': 50000.0,
+  'goban': 50000.0,
+  'cepek': 100000.0,
+};
+
+const _smallCounts = {
+  'satu': 1,
+  'dua': 2,
+  'tiga': 3,
+  'empat': 4,
+  'lima': 5,
+  'enam': 6,
+  'tujuh': 7,
+  'delapan': 8,
+  'sembilan': 9,
+  'sepuluh': 10,
+};
+
+/// Amounts written the way people talk, which the suffix rules do not reach:
+/// "1jt500" (1.500.000), "1jt 500rb", "setengah juta", "dua setengah juta",
+/// "goceng", "2 ceban". Null when [lower] has none of them.
+double? _spokenAmount(String lower) {
+  // 1jt500 / 2jt300 (bare digits stuck to the unit), 1jt 500rb / 2jt 300k.
+  final stuck = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(?:jt|juta)(\d{1,3})(?![\d.,a-z])',
+  ).firstMatch(lower);
+  if (stuck != null) {
+    return _parseBase(stuck.group(1)!) * 1e6 +
+        (double.tryParse(stuck.group(2)!) ?? 0) * 1000;
+  }
+  final spaced = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(?:jt|juta)\s*(\d{1,3}(?:[.,]\d+)?)\s*(?:rb|ribu|k)(?![a-z])',
+  ).firstMatch(lower);
+  if (spaced != null) {
+    return _parseBase(spaced.group(1)!) * 1e6 +
+        _parseBase(spaced.group(2)!) * 1000;
+  }
+
+  // "setengah juta", "dua setengah juta", "2 setengah jt".
+  final half = RegExp(
+    r'(?:\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+)?'
+    r'\bsetengah\s+(juta|jt|ribu|rb)(?![a-z])',
+  ).firstMatch(lower);
+  if (half != null) {
+    final whole = half.group(1);
+    final n = whole == null
+        ? 0
+        : (int.tryParse(whole) ?? _smallCounts[whole] ?? 0);
+    return (n + 0.5) * _multiplierFor(half.group(2)!);
+  }
+
+  // "goceng", "2 ceban", "dua goceng".
+  final slang = RegExp(
+    r'(?:\b(\d+|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s*)?'
+    r'\b(seceng|goceng|ceban|gocap|goban|cepek)\b',
+  ).firstMatch(lower);
+  if (slang != null) {
+    final c = slang.group(1);
+    final n = c == null ? 1 : (int.tryParse(c) ?? _smallCounts[c] ?? 1);
+    return n * _slangAmounts[slang.group(2)!]!;
+  }
+  return null;
+}
+
+/// "20rb x3", "@20rb x3", "3 kopi 15rb per gelas", "2 kopi @25k": the price is
+/// per piece, so the total is price × pieces. Null when the text does not say
+/// the price is per piece.
+double? _perPieceTotal(String lower) {
+  final price = RegExp(
+    r'(\d+(?:[,.]\d+)?)\s*(?:rb|ribu|k|jt|juta)(?:an)?(?![a-z])',
+  ).firstMatch(lower);
+  if (price == null) return null;
+  final unit =
+      _parseBase(price.group(1)!) *
+      _multiplierFor(
+        RegExp(r'[a-z]+$')
+            .firstMatch(price.group(0)!)!
+            .group(0)!
+            .replaceFirst(RegExp(r'an$'), ''),
+      );
+  if (unit <= 0) return null;
+
+  // "...20rb x3" / "...20rb ×3"
+  final after = RegExp(
+    r'^\s*[x×]\s*(\d{1,3})(?![\d.,a-z])',
+  ).firstMatch(lower.substring(price.end));
+  if (after != null) {
+    final n = int.parse(after.group(1)!);
+    if (n > 0) return unit * n;
+  }
+
+  // "@20rb", "15rb per gelas", "15rb each", "15rb/pcs" with a count before it.
+  final perMarker = RegExp(
+    r'@\s*$|^\s*(?:per\s+[a-z]+|each|ea|apiece|satuan|/\s*[a-z]+)\b',
+  );
+  final before = lower.substring(0, price.start);
+  final hasMarker =
+      before.trimRight().endsWith('@') ||
+      perMarker.hasMatch(lower.substring(price.end));
+  if (!hasMarker) return null;
+  final count = RegExp(
+    r'(?<![\d.,/-])(\d{1,2})(?![\d.,/-])(?!\s*(?:(?:rb|ribu|k|jt|juta)(?![a-z])|%|x\b))',
+  ).allMatches(before).toList();
+  if (count.isEmpty) return null;
+  final n = int.parse(count.first.group(1)!);
+  return n > 1 ? unit * n : null;
+}
+
 double? parseAmount(String text) {
   final lower = text.toLowerCase();
   final anySuffix = '(?:$_billionSuffix|$_thousandSuffix|$_millionSuffix)';
+
+  final spoken = _spokenAmount(lower);
+  if (spoken != null) return spoken;
+  final perPiece = _perPieceTotal(lower);
+  if (perPiece != null) return perPiece;
 
   final qtyMatch = RegExp(
     r'(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)(\s*' + anySuffix + r'\b)?',
@@ -139,11 +257,13 @@ double? parseAmount(String text) {
     if (total > 0) return total;
   }
 
+  // "20ribuan" / "5jutaan" mean about that much, so they read as 20rb / 5jt.
   final suffixed = RegExp(
-    r'(\d+(?:[,.]\d+)?)\s*(' + anySuffix + r')\b',
+    r'(\d+(?:[,.]\d+)?)\s*(' + anySuffix + r'|ribuan|jutaan)\b',
   ).firstMatch(lower);
   if (suffixed != null) {
-    return _parseBase(suffixed.group(1)!) * _multiplierFor(suffixed.group(2)!);
+    return _parseBase(suffixed.group(1)!) *
+        _multiplierFor(suffixed.group(2)!.replaceFirst(RegExp(r'an$'), ''));
   }
 
   double? best;
@@ -318,6 +438,7 @@ const _months = {
   'november': 11,
   'des': 12,
   'desember': 12,
+  'dec': 12,
   'december': 12,
 };
 
@@ -335,7 +456,44 @@ DateTime? parseDate(String text, {DateTime? now}) {
   final lower = text.toLowerCase();
   final today = _day(now ?? DateTime.now());
 
+  // 2026-12-11 (ISO) must not be read as day-month "12-11".
+  final iso = RegExp(
+    r'(?<![\d.,/-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])',
+  ).firstMatch(lower);
+  if (iso != null) {
+    final y = int.parse(iso.group(1)!);
+    final mo = int.parse(iso.group(2)!);
+    final d = int.parse(iso.group(3)!);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return DateTime(y, mo, d);
+  }
+
   if (lower.contains('hari ini') || _hasWord(lower, 'today')) return today;
+  // "kemarin lusa" is two days back, not yesterday.
+  if (RegExp(
+    r'kemarin\s+(?:lusa|dulu)|day\s+before\s+yesterday',
+  ).hasMatch(lower)) {
+    return today.subtract(const Duration(days: 2));
+  }
+  // "senin kemarin", "jumat lalu": that weekday, always before today.
+  for (final entry in _weekdays.entries) {
+    if (entry.key == 'minggu' || entry.key == 'sunday') continue;
+    if (RegExp(
+      '(?<![a-z])${RegExp.escape(entry.key)}\\s+(?:yang\\s+)?(?:kemarin|lalu)(?![a-z])',
+    ).hasMatch(lower)) {
+      var back = today.weekday - entry.value;
+      if (back <= 0) back += 7;
+      return today.subtract(Duration(days: back));
+    }
+  }
+  // Last night: counts as yesterday while it is still morning.
+  if (_hasWord(lower, 'semalam')) {
+    return today.subtract(const Duration(days: 1));
+  }
+  if (lower.contains('tadi malam') || lower.contains('last night')) {
+    return (now ?? DateTime.now()).hour < 12
+        ? today.subtract(const Duration(days: 1))
+        : today;
+  }
   if (_hasWord(lower, 'kemarin') ||
       _hasWord(lower, 'kmrn') ||
       _hasWord(lower, 'yesterday')) {
@@ -355,6 +513,15 @@ DateTime? parseDate(String text, {DateTime? now}) {
       return today.subtract(Duration(days: 7 * n));
     }
     return DateTime(today.year, today.month - n, today.day);
+  }
+  // "minggu lalu" / "pekan lalu": a week back. "bulan lalu": a month back.
+  if (RegExp(
+    r'(?<![a-z])(?:minggu|pekan)\s+(?:yang\s+)?lalu(?![a-z])',
+  ).hasMatch(lower)) {
+    return today.subtract(const Duration(days: 7));
+  }
+  if (RegExp(r'(?<![a-z])bulan\s+(?:yang\s+)?lalu(?![a-z])').hasMatch(lower)) {
+    return DateTime(today.year, today.month - 1, today.day);
   }
   if (_hasWord(lower, 'lusa')) return today.add(const Duration(days: 2));
   if (_hasWord(lower, 'besok') || _hasWord(lower, 'tomorrow')) {
@@ -404,9 +571,9 @@ DateTime? parseDate(String text, {DateTime? now}) {
     return DateTime(y, mo, d);
   }
 
-  // "oktober 15", "okt 15 2024"
+  // "oktober 15", "okt 15 2024", "desember 11, 2026"
   for (final m in RegExp(
-    r'(?<![a-z])([a-z]+)\s+(\d{1,2})(?![\d.,])(?:\s+(\d{4}))?',
+    r'(?<![a-z])([a-z]+)\s+(\d{1,2})(?!\d)(?![.,]\d)(?:,?\s+(\d{4}))?',
   ).allMatches(lower)) {
     final mo = _months[m.group(1)];
     final d = int.parse(m.group(2)!);
@@ -415,7 +582,176 @@ DateTime? parseDate(String text, {DateTime? now}) {
     return DateTime(y, mo, d);
   }
 
+  // "tgl 5", "tanggal 5": that day of this month, or of last month when the
+  // day has not come yet (people log what already happened).
+  final dayOnly = RegExp(
+    r'(?<![a-z])(?:tgl|tanggal)\.?\s*(\d{1,2})(?![\d/\-.,])',
+  ).firstMatch(lower);
+  if (dayOnly != null) {
+    final d = int.parse(dayOnly.group(1)!);
+    if (d >= 1 && d <= 31) {
+      var month = today.month;
+      var year = today.year;
+      if (d > today.day) {
+        month -= 1;
+        if (month < 1) {
+          month = 12;
+          year -= 1;
+        }
+      }
+      if (d <= DateTime(year, month + 1, 0).day)
+        return DateTime(year, month, d);
+    }
+  }
+
   return null;
+}
+
+/// Every month word [parseDate] understands, longest first, for building
+/// patterns ("des|desember|december|...").
+final String _monthAlternatives =
+    (_months.keys.toList()..sort((a, b) => b.length.compareTo(a.length))).join(
+      '|',
+    );
+
+final String _weekdayAlternatives =
+    (_weekdays.keys.where((k) => k != 'minggu' && k != 'sunday').toList()
+          ..sort((a, b) => b.length.compareTo(a.length)))
+        .map(RegExp.escape)
+        .join('|');
+
+/// The ways a date is written, as a regex fragment (no anchors, no groups
+/// that callers rely on): "11 Desember 2026", "Jumat, 12 Des", "Desember 11,
+/// 2026", "2026-12-11", "11/12", "kemarin", "senin kemarin", "2 hari lalu".
+final String _dateCore =
+    '(?:'
+    // "Jumat, 11 Desember 2026", "11 des", "11 Desember"
+    '(?:(?:$_weekdayAlternatives|minggu)\\s*,?\\s+)?\\d{1,2}\\s+(?:$_monthAlternatives)\\b(?:\\s*,?\\s*\\d{4}\\b)?'
+    // "Desember 11, 2026"
+    '|(?:$_monthAlternatives)\\s+\\d{1,2}\\s*,\\s*\\d{4}'
+    // 2026-12-11, 11-12-2026, 11/12/2026, 11/12
+    r'|\d{4}-\d{1,2}-\d{1,2}(?!\d)'
+    r'|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?!\d)'
+    r'|\d{1,2}/\d{1,2}(?![\d/])'
+    // relative words
+    '|hari\\s+ini|kemarin\\s+(?:lusa|dulu)|kemarin|semalam|tadi\\s+malam|today|yesterday'
+    '|(?:$_weekdayAlternatives)(?:\\s+(?:yang\\s+)?(?:kemarin|lalu))?'
+    '|(?:\\d{1,2}|se)\\s*(?:hari|minggu|bulan)\\s+(?:yang\\s+)?lalu'
+    '|(?:minggu|pekan)\\s+(?:yang\\s+)?lalu|bulan\\s+(?:yang\\s+)?lalu'
+    ')';
+
+const _dateWord = r'(?:(?:pada\s+)?(?:tanggal|tgl)\.?\s*|date\s*:?\s*|on\s+)';
+
+/// Matches a date written anywhere in a text, so a note can drop it
+/// ("5 desember beli buku" -> "beli buku").
+final RegExp dateExpressionRegex = RegExp(
+  '(?<![a-z0-9])(?:$_dateWord)?(?:$_dateCore)(?![a-z0-9])',
+  caseSensitive: false,
+);
+
+/// A date written at the very start of [text], as a heading for what follows:
+/// "Tanggal 11 Desember 2026 jajan 10rb", "Jumat, 12 Des: kopi 20rb",
+/// "kemarin jajan 5rb", "2026-12-11 baju 150rb". Returns the date and the text
+/// after it, or null when [text] does not begin with a date.
+({DateTime date, String rest})? splitLeadingDate(String text, {DateTime? now}) {
+  final trimmed = text.replaceFirst(RegExp(r'^[\s\-–•*·]+'), '');
+  if (trimmed.isEmpty) return null;
+  final lead = RegExp(
+    '^(?:$_dateWord)?(?:$_dateCore'
+    // "tgl 5": a bare day is a date only after "tgl"/"tanggal" ("5 kopi 20rb"
+    // is not one).
+    r'|(?<=(?:tgl|tanggal)\.?\s*)\d{1,2}(?![\d/.,\-]|\s*(?:rb|ribu|k|jt|juta)\b))'
+    r'(?![a-z0-9])\s*[:,\-–]?\s*',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (lead == null) return null;
+  final date = parseDate(lead.group(0)!, now: now);
+  if (date == null) return null;
+  return (date: date, rest: trimmed.substring(lead.end).trim());
+}
+
+/// A date written at the very end of [text] ("... semua dari BRI tanggal 11
+/// desember"): the date and the text before it, or null.
+({DateTime date, String rest})? splitTrailingDate(
+  String text, {
+  DateTime? now,
+}) {
+  final m = RegExp(
+    '[\\s,]*(?:$_dateWord)?(?:$_dateCore'
+    r'|(?<=(?:tgl|tanggal)\.?\s*)\d{1,2})[\s.!]*$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (m == null) return null;
+  final date = parseDate(m.group(0)!, now: now);
+  if (date == null) return null;
+  return (date: date, rest: text.substring(0, m.start).trim());
+}
+
+/// One part of a longer message: the entries written under one date heading,
+/// or between blank lines. [date] is the heading's date (null when the block
+/// has none) and applies to every entry in [text] that names no date itself.
+class BulkBlock {
+  const BulkBlock(this.text, this.date);
+  final String text;
+  final DateTime? date;
+}
+
+/// Cuts a long message into blocks at blank lines and at every sentence or
+/// line that starts with a date ("Tanggal 12 Desember 2026 jajan 50rb, ...").
+/// Returns null for an ordinary message: one block with no date heading.
+///
+///   Tanggal 11 Desember 2026 jajan 10rb, beli baju 150rb. Semua dari BRI.
+///
+///   Tanggal 12 Desember 2026 jajan 50rb. Semua dari Bank Jago
+///
+/// gives two blocks, the first dated 11 Desember with the "Semua dari BRI"
+/// clause still in its text so the caller can read the account from it.
+List<BulkBlock>? splitBulkBlocks(String text, {DateTime? now}) {
+  final blocks = <BulkBlock>[];
+  DateTime? curDate;
+  var curParts = <String>[];
+  var open = false;
+  DateTime? carry; // a heading on its own, waiting for the entries under it
+
+  void flush() {
+    if (!open) return;
+    final body = curParts.join('\n').trim();
+    if (body.isEmpty && curDate != null) {
+      carry = curDate; // heading only: the next block gets it
+    } else if (body.isNotEmpty) {
+      blocks.add(BulkBlock(body, curDate ?? carry));
+      carry = null;
+    }
+    curDate = null;
+    curParts = <String>[];
+    open = false;
+  }
+
+  for (final line in text.replaceAll('\r', '').split('\n')) {
+    if (line.trim().isEmpty) {
+      flush();
+      continue;
+    }
+    for (final sentence in line.split(RegExp(r'(?<=[.!?])\s+'))) {
+      final t = sentence.trim();
+      if (t.isEmpty) continue;
+      final lead = splitLeadingDate(t, now: now);
+      if (lead != null) {
+        flush();
+        open = true;
+        curDate = lead.date;
+        if (lead.rest.isNotEmpty) curParts.add(lead.rest);
+      } else {
+        open = true;
+        curParts.add(t);
+      }
+    }
+  }
+  flush();
+
+  if (blocks.isEmpty) return null;
+  if (blocks.length == 1 && blocks.first.date == null) return null;
+  return blocks;
 }
 
 int levenshtein(String s, String t) {
