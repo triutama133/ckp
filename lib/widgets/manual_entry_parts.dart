@@ -1,6 +1,10 @@
 import 'package:catatan_keuangan_pintar/widgets/category_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import 'package:flutter/services.dart';
+import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/batch_shortcut.dart';
+import 'package:catatan_keuangan_pintar/widgets/searchable_dropdown.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/widgets/coinvlo_icons.dart';
@@ -271,6 +275,338 @@ class CategorySearchDelegate extends SearchDelegate<Category?> {
           onTap: () => close(context, cat),
         );
       },
+    );
+  }
+}
+
+/// The look shared by every text field and dropdown in Manual Entry.
+InputDecoration manualFieldDecoration(
+  BuildContext context, {
+  String? label,
+  String? hint,
+  Widget? prefix,
+}) {
+  final cs = Theme.of(context).colorScheme;
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    prefixIcon: prefix,
+    filled: true,
+    fillColor: cs.surfaceContainerLow,
+    isDense: true,
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: cs.outlineVariant),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: cs.outlineVariant),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: cs.primary),
+    ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+  );
+}
+
+/// The "many items at once" editor in Manual Entry: a paste box that turns
+/// "telor 5rb, jajan 10rb" into rows, and one editable card per item.
+class ExpenseBatchEditor extends StatelessWidget {
+  final List<BatchItemDraft> items;
+  final ValueChanged<List<BatchItemDraft>> onChanged;
+  final TextEditingController quickInputController;
+  final List<Category> categories;
+  final List<Account> accounts;
+  final int decimalDigits;
+  final VoidCallback onSingleItem;
+
+  const ExpenseBatchEditor({
+    super.key,
+    required this.items,
+    required this.onChanged,
+    required this.quickInputController,
+    required this.categories,
+    required this.accounts,
+    required this.decimalDigits,
+    required this.onSingleItem,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr('Item Pengeluaran', 'Expense item'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => onSingleItem(),
+              child: const Text('Satu item saja'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: quickInputController,
+          decoration: manualFieldDecoration(
+            context,
+            label: 'Paste cepat',
+            hint: 'Contoh: telor 5rb, jajan 10rb, mie ayam 10rb',
+            prefix: const Icon(Icons.paste_outlined, size: 18),
+          ),
+          minLines: 1,
+          maxLines: 2,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () {
+                final parsed = parseBatchShortcut(
+                  quickInputController.text,
+                  categories,
+                );
+                if (parsed.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        tr(
+                          'Format belum terbaca. Contoh: telor 5rb, jajan 10rb',
+                          'Could not read that. Example: eggs 5, snacks 10',
+                        ),
+                      ),
+                      backgroundColor: Colors.orange,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                  return;
+                }
+                onChanged(parsed);
+                quickInputController.clear();
+              },
+              icon: CoinVloIcon(
+                CoinVloIconKind.sparkles,
+                size: 18,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
+              label: const Text('Parse cepat'),
+            ),
+            Text(
+              'Tip: pisahkan item pakai koma.',
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...items.asMap().entries.map((entry) {
+          final index = entry.key;
+          final item = entry.value;
+          final itemAmount = parseFlexibleAmount(item.amountText) ?? 0.0;
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: index == items.length - 1 ? 0 : 10,
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLow,
+                border: Border.all(color: cs.outlineVariant),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Item ${index + 1}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (items.length > 1)
+                        IconButton(
+                          tooltip: tr('Hapus item', 'Remove item'),
+                          onPressed: () {
+                            final next = List<BatchItemDraft>.from(items);
+                            next.removeAt(index);
+                            onChanged(next);
+                          },
+                          icon: const CoinVloIcon(
+                            CoinVloIconKind.trash,
+                            size: 18,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SearchableDropdown<String?>(
+                    initialValue: categories.any((c) => c.id == item.categoryId)
+                        ? item.categoryId
+                        : null,
+                    decoration: manualFieldDecoration(
+                      context,
+                      label: tr('Kategori', 'Category'),
+                      prefix: const Padding(
+                        padding: EdgeInsets.all(11),
+                        child: CoinVloIcon(CoinVloIconKind.category, size: 18),
+                      ),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: null,
+                        child: Text(tr('Pilih kategori', 'Select category')),
+                      ),
+                      ...categories.map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Text(categoryLabel(c.name, type: c.type)),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      final next = List<BatchItemDraft>.from(items);
+                      next[index] = next[index].copyWith(categoryId: v);
+                      onChanged(next);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: ValueKey('batch_desc_${item.localId}'),
+                    initialValue: item.description,
+                    decoration: manualFieldDecoration(
+                      context,
+                      label: tr(
+                        'Catatan item (opsional)',
+                        'Item note (optional)',
+                      ),
+                      prefix: const Padding(
+                        padding: EdgeInsets.all(11),
+                        child: CoinVloIcon(
+                          CoinVloIconKind.manualEdit,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                    onChanged: (v) {
+                      final next = List<BatchItemDraft>.from(items);
+                      next[index] = next[index].copyWith(description: v);
+                      onChanged(next);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: ValueKey('batch_amount_${item.localId}'),
+                    initialValue: item.amountText,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    decoration: manualFieldDecoration(
+                      context,
+                      label: tr('Nominal', 'Amount'),
+                      hint: decimalDigits > 0 ? '12.50' : '5000',
+                      prefix: const Icon(Icons.payments_outlined, size: 18),
+                    ),
+                    onChanged: (v) {
+                      final next = List<BatchItemDraft>.from(items);
+                      next[index] = next[index].copyWith(amountText: v);
+                      onChanged(next);
+                    },
+                    onFieldSubmitted: (v) {
+                      final isLast = index == items.length - 1;
+                      final hasAmount = (parseFlexibleAmount(v) ?? 0) > 0;
+                      if (isLast && hasAmount) {
+                        onChanged([...items, BatchItemDraft.empty()]);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${tr('Subtotal item', 'Item subtotal')}: ${formatCurrency(itemAmount)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SearchableDropdown<String?>(
+                    initialValue: accounts.any((a) => a.id == item.accountId)
+                        ? item.accountId
+                        : null,
+                    decoration: manualFieldDecoration(
+                      context,
+                      label: tr(
+                        'Akun item (opsional)',
+                        'Item account (optional)',
+                      ),
+                      prefix: const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        size: 18,
+                      ),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: null,
+                        child: Text(
+                          tr(
+                            'Pakai sumber dana default',
+                            'Use default account',
+                          ),
+                        ),
+                      ),
+                      ...accounts.map(
+                        (a) => DropdownMenuItem(
+                          value: a.id,
+                          child: Text(
+                            a.scope == 'personal'
+                                ? '👤 ${a.name}'
+                                : '👥 ${a.name}',
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      final next = List<BatchItemDraft>.from(items);
+                      next[index] = next[index].copyWith(accountId: v);
+                      onChanged(next);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () {
+            onChanged([...items, BatchItemDraft.empty()]);
+          },
+          icon: const Icon(Icons.add),
+          label: Text(tr('Tambah Item', 'Add item')),
+        ),
+      ],
     );
   }
 }

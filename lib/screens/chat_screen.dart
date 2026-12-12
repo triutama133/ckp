@@ -10,6 +10,8 @@ import 'package:catatan_keuangan_pintar/widgets/chat_message_item.dart';
 import 'package:catatan_keuangan_pintar/services/e2ee/e2ee.dart';
 import 'package:catatan_keuangan_pintar/widgets/group_encryption_card.dart';
 import 'package:catatan_keuangan_pintar/widgets/chat_bars.dart';
+import 'package:catatan_keuangan_pintar/widgets/chat_input_bar.dart';
+import 'package:catatan_keuangan_pintar/widgets/chat_space_bar.dart';
 import 'package:catatan_keuangan_pintar/widgets/quick_replies.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart'
@@ -22,7 +24,6 @@ import 'package:catatan_keuangan_pintar/services/chat_qa_service.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,9 +44,7 @@ import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
-import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
-import 'package:catatan_keuangan_pintar/screens/accept_invite.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -2741,410 +2740,18 @@ class ChatScreen extends HookWidget {
       body: Column(
         children: [
           // Chat selector (Personal + Groups)
-          Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                const SizedBox(width: 12),
-                ChoiceChip(
-                  avatar: const CoinVloIcon(CoinVloIconKind.person, size: 16),
-                  label: Text(tr('Pribadi', 'Personal')),
-                  showCheckmark: false,
-                  selected: selectedGroupId.value == null,
-                  onSelected: (_) async {
-                    selectedGroupId.value = null;
-                    await ActiveSpace.instance.select(null);
-
-                    final list = await DBService.instance.getMessagesForGroup(
-                      null,
-                    );
-                    setMessages(list);
-
-                    await subscribeRealtime(null);
-                  },
-                ),
-                const SizedBox(width: 8),
-                ...groupsState.value.map(
-                  (g) => Padding(
-                    padding: const EdgeInsets.only(right: 8.0),
-                    child: GestureDetector(
-                      onLongPress: () async {
-                        final choice = await showModalBottomSheet<String?>(
-                          context: context,
-                          builder: (ctx) => SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ListTile(
-                                  leading: const CoinVloIcon(
-                                    CoinVloIconKind.manualEdit,
-                                    size: 22,
-                                  ),
-                                  title: Text(
-                                    tr('Ubah nama grup', 'Rename group'),
-                                  ),
-                                  onTap: () => Navigator.of(ctx).pop('edit'),
-                                ),
-                                ListTile(
-                                  leading: const CoinVloIcon(
-                                    CoinVloIconKind.group,
-                                    size: 22,
-                                  ),
-                                  title: Text(
-                                    tr('Kelola anggota', 'Manage members'),
-                                  ),
-                                  onTap: () =>
-                                      Navigator.of(ctx).pop('settings'),
-                                ),
-                                ListTile(
-                                  leading: CoinVloIcon(
-                                    CoinVloIconKind.trash,
-                                    size: 22,
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
-                                  title: Text(tr('Hapus grup', 'Delete group')),
-                                  onTap: () => Navigator.of(ctx).pop('delete'),
-                                ),
-                                ListTile(
-                                  leading: const Icon(Icons.close),
-                                  title: Text(tr('Tutup', 'Close')),
-                                  onTap: () => Navigator.of(ctx).pop(null),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-
-                        if (!context.mounted) return;
-
-                        if (choice == 'edit') {
-                          final editNameCtrl = TextEditingController(
-                            text: g.name,
-                          );
-                          ModalRoute<dynamic>? editRoute;
-                          try {
-                            await showDialog(
-                              context: context,
-                              builder: (ctx) {
-                                editRoute ??= ModalRoute.of(ctx);
-                                return AlertDialog(
-                                  title: Text(
-                                    tr('Ubah Nama Grup', 'Rename Group'),
-                                  ),
-                                  content: TextField(
-                                    controller: editNameCtrl,
-                                    decoration: InputDecoration(
-                                      labelText: tr('Nama baru', 'New name'),
-                                    ),
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.of(ctx).pop(),
-                                      child: Text(tr('Batal', 'Cancel')),
-                                    ),
-                                    ElevatedButton(
-                                      onPressed: () async {
-                                        final newName = editNameCtrl.text
-                                            .trim();
-                                        if (newName.isNotEmpty) {
-                                          final updated = Group(
-                                            id: g.id,
-                                            name: newName,
-                                            description: g.description,
-                                            icon: g.icon,
-                                            createdAt: g.createdAt,
-                                            createdBy: g.createdBy,
-                                          );
-                                          await DBService.instance.updateGroup(
-                                            updated,
-                                          );
-                                          final gs2 = await DBService.instance
-                                              .getGroups();
-                                          groupsState.value = gs2;
-                                        }
-                                        if (ctx.mounted)
-                                          Navigator.of(ctx).pop();
-                                      },
-                                      child: Text(tr('Simpan', 'Save')),
-                                    ),
-                                  ],
-                                );
-                              },
-                            );
-                          } finally {
-                            disposeAfterRoute(editRoute, [editNameCtrl]);
-                          }
-                        } else if (choice == 'settings') {
-                          final deleted = await Navigator.of(context)
-                              .push<bool>(
-                                MaterialPageRoute(
-                                  builder: (_) => GroupSettingsScreen(
-                                    groupId: g.id,
-                                    currentUserId: AuthService.instance.userId,
-                                  ),
-                                ),
-                              );
-                          if (deleted == true) {
-                            final gs2 = await DBService.instance.getGroups();
-                            groupsState.value = gs2;
-                            if (selectedGroupId.value == g.id) {
-                              selectedGroupId.value = null;
-                              await ActiveSpace.instance.select(null);
-                              final list = await DBService.instance
-                                  .getMessagesForGroup(null);
-                              setMessages(list);
-                              await subscribeRealtime(null);
-                            }
-                          }
-                        } else if (choice == 'delete') {
-                          final confirm = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: Text(tr('Hapus Grup', 'Delete Group')),
-                              content: Text(
-                                tr(
-                                  'Yakin ingin menghapus grup ini?',
-                                  'Are you sure you want to delete this group?',
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(ctx).pop(false),
-                                  child: Text(tr('Batal', 'Cancel')),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () => Navigator.of(ctx).pop(true),
-                                  child: Text(tr('Hapus', 'Delete')),
-                                ),
-                              ],
-                            ),
-                          );
-
-                          if (confirm == true) {
-                            await DBService.instance.deleteGroup(g.id);
-                            final gs2 = await DBService.instance.getGroups();
-                            groupsState.value = gs2;
-
-                            if (selectedGroupId.value == g.id) {
-                              selectedGroupId.value = null;
-                              await ActiveSpace.instance.select(null);
-                              final list = await DBService.instance
-                                  .getMessagesForGroup(null);
-                              setMessages(list);
-                              await subscribeRealtime(null);
-                            }
-                          }
-                        }
-                      },
-                      child: ChoiceChip(
-                        label: Text(g.name),
-                        selected: selectedGroupId.value == g.id,
-                        onSelected: (_) async {
-                          selectedGroupId.value = g.id;
-                          await ActiveSpace.instance.select(g.id);
-
-                          final list = await DBService.instance
-                              .getMessagesForGroup(g.id);
-                          setMessages(list);
-
-                          await subscribeRealtime(g.id);
-                          await catchUpMessages();
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                ActionChip(
-                  avatar: const CoinVloIcon(CoinVloIconKind.group, size: 18),
-                  label: Text(tr('Grup', 'Group')),
-                  tooltip: tr(
-                    'Buat grup baru atau gabung dengan undangan',
-                    'Create a new group or join via invite',
-                  ),
-                  onPressed: () async {
-                    // Groups are the one thing that syncs, so they need an
-                    // account. A guest would create a group that can never
-                    // sync and has no owner.
-                    if (!AuthService.instance.isLoggedIn) {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              tr(
-                                'Masuk dulu untuk membuat atau bergabung ke grup. Catatan pribadimu tetap di HP ini.',
-                                'Sign in to create or join a group. Your personal records stay on this phone.',
-                              ),
-                            ),
-                            action: SnackBarAction(
-                              label: tr('Masuk', 'Sign in'),
-                              onPressed: () => context.go('/login'),
-                            ),
-                          ),
-                        );
-                      return;
-                    }
-                    final choice = await showModalBottomSheet<String>(
-                      context: context,
-                      showDragHandle: true,
-                      builder: (sheetContext) => SafeArea(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ListTile(
-                              leading: const Icon(Icons.add_circle_outline),
-                              title: Text(tr('Buat grup baru', 'Create group')),
-                              subtitle: Text(
-                                tr(
-                                  'Catat bareng keluarga atau pasangan',
-                                  'Track finances together with family or partner',
-                                ),
-                              ),
-                              onTap: () =>
-                                  Navigator.pop(sheetContext, 'create'),
-                            ),
-                            ListTile(
-                              leading: const Icon(Icons.input),
-                              title: Text(
-                                tr(
-                                  'Gabung dengan undangan',
-                                  'Join with invite',
-                                ),
-                              ),
-                              subtitle: Text(
-                                tr(
-                                  'Punya kode dari anggota grup',
-                                  'Have a code from a group member',
-                                ),
-                              ),
-                              onTap: () => Navigator.pop(sheetContext, 'join'),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                        ),
-                      ),
-                    );
-                    if (!context.mounted) return;
-                    if (choice == 'join') {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const AcceptInviteScreen(),
-                        ),
-                      );
-                      final gs2 = await DBService.instance.getGroups();
-                      groupsState.value = gs2;
-                    } else if (choice == 'create') {
-                      final nameCtrl = TextEditingController();
-                      final descCtrl = TextEditingController();
-                      ModalRoute<dynamic>? createRoute;
-
-                      try {
-                        await showDialog<bool?>(
-                          context: context,
-                          builder: (ctx) {
-                            createRoute ??= ModalRoute.of(ctx);
-                            return AlertDialog(
-                              title: Text(
-                                tr('Buat Grup Baru', 'Create New Group'),
-                              ),
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  TextField(
-                                    controller: nameCtrl,
-                                    decoration: InputDecoration(
-                                      labelText: tr('Nama grup', 'Group name'),
-                                    ),
-                                  ),
-                                  TextField(
-                                    controller: descCtrl,
-                                    decoration: InputDecoration(
-                                      labelText: tr(
-                                        'Deskripsi (opsional)',
-                                        'Description (optional)',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(ctx).pop(false),
-                                  child: Text(tr('Batal', 'Cancel')),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () async {
-                                    final name = nameCtrl.text.trim();
-                                    if (name.isEmpty) return;
-
-                                    final id = uuid.v4();
-                                    final g = Group(
-                                      id: id,
-                                      name: name,
-                                      description: descCtrl.text.trim().isEmpty
-                                          ? null
-                                          : descCtrl.text.trim(),
-                                      icon: null,
-                                      createdAt: DateTime.now(),
-                                      createdBy: AuthService.instance.userId,
-                                    );
-
-                                    await DBService.instance.insertGroup(g);
-                                    RealtimeSyncService.instance
-                                        .notifyLocalChange(
-                                          table: 'groups',
-                                          id: g.id,
-                                        );
-                                    final member = GroupMember(
-                                      id: 'gm_${id}_${AuthService.instance.userId}',
-                                      groupId: id,
-                                      userId: AuthService.instance.userId,
-                                      role: 'owner',
-                                      status: 'accepted',
-                                      joinedAt: DateTime.now(),
-                                    );
-                                    await DBService.instance.insertGroupMember(
-                                      member,
-                                    );
-                                    RealtimeSyncService.instance
-                                        .notifyLocalChange(
-                                          table: 'group_members',
-                                          id: member.id,
-                                        );
-                                    final gs2 = await DBService.instance
-                                        .getGroups();
-                                    groupsState.value = gs2;
-                                    selectedGroupId.value = id;
-
-                                    await ActiveSpace.instance.select(id);
-
-                                    final list2 = await DBService.instance
-                                        .getMessagesForGroup(id);
-                                    setMessages(list2);
-
-                                    await subscribeRealtime(id);
-
-                                    if (ctx.mounted) {
-                                      Navigator.of(ctx).pop(true);
-                                    }
-                                  },
-                                  child: Text(tr('Buat', 'Create')),
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      } finally {
-                        disposeAfterRoute(createRoute, [nameCtrl, descCtrl]);
-                      }
-                    }
-                  },
-                ),
-                const SizedBox(width: 12),
-              ],
-            ),
+          ChatSpaceBar(
+            groups: groupsState.value,
+            selectedGroupId: selectedGroupId.value,
+            onGroupsChanged: (gs) => groupsState.value = gs,
+            onSelect: (id, {bool catchUp = false}) async {
+              selectedGroupId.value = id;
+              await ActiveSpace.instance.select(id);
+              final list = await DBService.instance.getMessagesForGroup(id);
+              setMessages(list);
+              await subscribeRealtime(id);
+              if (catchUp) await catchUpMessages();
+            },
           ),
 
           const PendingSuggestionsBanner(),
@@ -3369,197 +2976,60 @@ class ChatScreen extends HookWidget {
           ),
 
           // Input bar
-          Container(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainer,
-            ),
-            child: SafeArea(
-              top: false,
-              minimum: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  // Voice button
-                  IconButton(
-                    icon: CoinVloIcon(
-                      CoinVloIconKind.mic,
-                      size: 22,
-                      color: isListening.value
-                          ? Theme.of(context).colorScheme.error
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    tooltip: isListening.value
-                        ? tr('Selesai bicara', 'Finish speaking')
-                        : tr('Input suara', 'Voice input'),
-                    onPressed: () =>
-                        isListening.value ? finishVoice() : startVoice(),
-                  ),
+          ChatInputBar(
+            controller: controller,
+            scrollController: inputScrollController,
+            isListening: isListening.value,
+            inGroup: selectedGroupId.value != null,
+            groupName: groupsState.value
+                .where((g) => g.id == selectedGroupId.value)
+                .map((g) => g.name)
+                .firstOrNull,
+            onVoice: () => isListening.value ? finishVoice() : startVoice(),
+            onScanChoice: (choice) async {
+              if (!context.mounted) return;
 
-                  // OCR / Receipt scan button
-                  IconButton(
-                    icon: CoinVloIcon(
-                      CoinVloIconKind.scan,
-                      size: 22,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+              if (choice == 'csv') {
+                final count = await pickAndImportStatementCsv(
+                  context,
+                  groupId: selectedGroupId.value,
+                );
+                if (count > 0 && context.mounted) {
+                  await sendSystemReply(
+                    tr(
+                      '✅ Berhasil mengimpor $count transaksi dari file mutasi CSV.',
+                      '✅ Imported $count transactions from CSV statement.',
                     ),
-                    tooltip: tr('Scan struk', 'Scan receipt'),
-                    onPressed: () async {
-                      final choice = await showModalBottomSheet<String>(
-                        context: context,
-                        builder: (ctx) => SafeArea(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ListTile(
-                                leading: const CoinVloIcon(
-                                  CoinVloIconKind.scan,
-                                  size: 22,
-                                ),
-                                title: Text(
-                                  tr('Scan dari Kamera', 'Scan from Camera'),
-                                ),
-                                onTap: () => Navigator.pop(ctx, 'camera'),
-                              ),
-                              ListTile(
-                                leading: const CoinVloIcon(
-                                  CoinVloIconKind.scan,
-                                  size: 22,
-                                ),
-                                title: Text(
-                                  tr('Ambil dari Galeri', 'Pick from Gallery'),
-                                ),
-                                onTap: () => Navigator.pop(ctx, 'gallery'),
-                              ),
-                              ListTile(
-                                leading: const CoinVloIcon(
-                                  CoinVloIconKind.csv,
-                                  size: 22,
-                                ),
-                                title: Text(
-                                  tr(
-                                    'Impor Mutasi Bank (CSV)',
-                                    'Import Statement (CSV)',
-                                  ),
-                                ),
-                                onTap: () => Navigator.pop(ctx, 'csv'),
-                              ),
-                            ],
-                          ),
+                    groupId: selectedGroupId.value,
+                  );
+                  unawaited(refreshSmartHints());
+                }
+                return;
+              }
+
+              try {
+                final receipt = choice == 'camera'
+                    ? await OCRService.instance.scanFromCamera()
+                    : await OCRService.instance.scanFromGallery();
+
+                if (receipt == null || !context.mounted) return;
+                await handleReceiptData(receipt);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        tr(
+                          'Gagal membaca struk: $e',
+                          'Failed to read receipt: $e',
                         ),
-                      );
-
-                      if (choice == null || !context.mounted) return;
-
-                      if (choice == 'csv') {
-                        final count = await pickAndImportStatementCsv(
-                          context,
-                          groupId: selectedGroupId.value,
-                        );
-                        if (count > 0 && context.mounted) {
-                          await sendSystemReply(
-                            tr(
-                              '✅ Berhasil mengimpor $count transaksi dari file mutasi CSV.',
-                              '✅ Imported $count transactions from CSV statement.',
-                            ),
-                            groupId: selectedGroupId.value,
-                          );
-                          unawaited(refreshSmartHints());
-                        }
-                        return;
-                      }
-
-                      try {
-                        final receipt = choice == 'camera'
-                            ? await OCRService.instance.scanFromCamera()
-                            : await OCRService.instance.scanFromGallery();
-
-                        if (receipt == null || !context.mounted) return;
-                        await handleReceiptData(receipt);
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                tr(
-                                  'Gagal membaca struk: $e',
-                                  'Failed to read receipt: $e',
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
-
-                  // Text input
-                  Expanded(
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: TextField(
-                        controller: controller,
-                        scrollController: inputScrollController,
-                        decoration: InputDecoration(
-                          hintText: isListening.value
-                              ? tr('Mendengarkan…', 'Listening…')
-                              : selectedGroupId.value == null
-                              ? tr(
-                                  'Contoh: makan siang 35rb',
-                                  'Example: lunch 15',
-                                )
-                              : tr(
-                                  'Catat ke ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'grup'}: makan siang 35rb',
-                                  'Record to ${groupsState.value.where((g) => g.id == selectedGroupId.value).map((g) => g.name).firstOrNull ?? 'group'}: lunch 15',
-                                ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                          ),
-                        ),
-                        maxLines: null,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (text) async {
-                          final trimmed = text.trim();
-                          controller.clear();
-                          await sendMessage(trimmed);
-                        },
                       ),
                     ),
-                  ),
-
-                  // Send button
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: CoinVloIcon(
-                        CoinVloIconKind.send,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.onPrimary,
-                      ),
-                      tooltip: tr('Kirim', 'Send'),
-                      onPressed: () async {
-                        final text = controller.text.trim();
-                        if (text.isEmpty) return;
-                        controller.clear();
-                        await sendMessage(text);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
+                  );
+                }
+              }
+            },
+            onSend: sendMessage,
           ),
         ],
       ),
