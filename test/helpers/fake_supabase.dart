@@ -57,14 +57,15 @@ class FakeSupabaseHttp extends http.BaseClient {
     final headers = {
       for (final e in request.headers.entries) e.key.toLowerCase(): e.value,
     };
-    final fake = FakeRequest(request.method, request.url, headers, body);
+    final method = request.method.toUpperCase();
+    final fake = FakeRequest(method, request.url, headers, body);
     requests.add(fake);
 
-    final handler = _routes['${request.method} ${request.url.path}'];
+    final handler = _routes['$method ${request.url.path}'];
     FakeReply reply;
     if (handler != null) {
       reply = handler(fake);
-    } else if (request.method == 'GET') {
+    } else if (method == 'GET') {
       reply = fake.wantsObject
           ? FakeReply.error(406, 'PGRST116', 'The result contains 0 rows')
           : const FakeReply.ok([]);
