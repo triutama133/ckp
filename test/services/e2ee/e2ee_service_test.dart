@@ -69,6 +69,26 @@ void main() {
     },
   );
 
+  test(
+    'a phone that can no longer see the Group still knows it is encrypted',
+    () async {
+      final owner = phone('owner', cloud);
+      final sari = phone('sari', cloud);
+      await owner.ensureIdentity();
+      await sari.ensureIdentity();
+      await owner.enableEncryption('g1');
+      await sari.refreshGroup('g1');
+      expect(await sari.isEncrypted('g1'), isTrue);
+
+      // Sari is removed: the server now shows her no row for the Group, which
+      // reads as "not encrypted".
+      cloud.info.remove('g1');
+      await sari.refreshGroup('g1');
+
+      expect(await sari.isEncrypted('g1'), isTrue);
+    },
+  );
+
   test('a phone without the key refuses to upload readable data', () async {
     final owner = phone('owner', cloud);
     final sari = phone('sari', cloud);

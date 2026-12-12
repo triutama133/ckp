@@ -608,6 +608,14 @@ class SyncService {
                 '  ⏭️  Cloud $table table not migrated yet, skipping upload',
               );
               skipDownload = true;
+            } else if (e.toString().contains('is end-to-end encrypted')) {
+              // The server refused readable rows of an encrypted Group (for
+              // example a phone that was removed from it and still holds old
+              // rows). That must not stop every other Group from syncing.
+              AppLogger.warn(
+                '  ⚠️  Server refused readable rows of an encrypted Group for $table; skipping this table',
+              );
+              skipDownload = true;
             } else if (e.toString().contains(
               'violates row-level security policy',
             )) {

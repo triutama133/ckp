@@ -111,12 +111,13 @@ class E2eeService {
   /// Asks the cloud whether [groupId] is encrypted and remembers the answer.
   Future<void> refreshGroup(String groupId) async {
     final info = await cloud.groupInfo(groupId);
+    // Encryption is one-way on the server, so a phone never goes back to
+    // "not encrypted". A Group whose row is no longer visible (the person was
+    // removed) also reads as "not encrypted"; believing that would make this
+    // phone try to send readable rows for it.
+    if (!info.encrypted) return;
     final m = await _knownGroups();
-    if (info.encrypted) {
-      m[groupId] = info.keyVersion;
-    } else {
-      m.remove(groupId);
-    }
+    m[groupId] = info.keyVersion;
     await store.write(_groupsKey, jsonEncode(m));
   }
 
