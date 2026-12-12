@@ -384,9 +384,11 @@ class GroupService {
           try {
             await client.from('group_invites').insert(row);
           } on PostgrestException catch (e) {
-            // The group may not be in the cloud yet (foreign key): sync once
-            // and try again.
-            if (e.code != '23503') rethrow;
+            // The group may not be in the cloud yet: 23503 is the foreign key,
+            // 42501 is the row-level rule ("only a Group admin may invite"),
+            // which cannot see a Group that is not uploaded. Sync once and try
+            // again.
+            if (e.code != '23503' && e.code != '42501') rethrow;
             await SyncService.instance.syncAll();
             await client.from('group_invites').insert(row);
           }
