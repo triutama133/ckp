@@ -1,0 +1,187 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
+import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
+import 'package:catatan_keuangan_pintar/services/parser_service.dart';
+
+class _Paths extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  final String d;
+  _Paths(this.d);
+  @override
+  Future<String?> getApplicationDocumentsPath() async => d;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+  sqfliteFfiInit();
+
+  late Directory tmp;
+  late Database db;
+
+  setUpAll(() async {
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      anonKey: 'k',
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+    );
+    tmp = await Directory.systemTemp.createTemp('ckp_cmds_');
+    PathProviderPlatform.instance = _Paths(tmp.path);
+    databaseFactory = databaseFactoryFfi;
+    db = await DBService.instance.database;
+    await ParserService.instance.reloadCustomCategories();
+    // Three real accounts, so nothing is picked by default.
+    await db.delete('accounts');
+    for (final n in ['Kas', 'BRI', 'Bank Jago']) {
+      await DBService.instance.insertAccount(
+        Account(
+          id: 'acc_${n.toLowerCase().replaceAll(' ', '_')}',
+          name: n,
+          type: 'bank',
+          balance: 0,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+  });
+
+  setUp(() async {
+    await LocaleService.instance.set(AppLanguage.id);
+    await CurrencyService.instance.setCurrency('IDR');
+  });
+
+  tearDownAll(() async {
+    await db.close();
+    if (await tmp.exists()) await tmp.delete(recursive: true);
+  });
+
+  Future<Map<String, dynamic>> parse(String t) =>
+      ParserService.instance.parseIntent(t);
+
+  Future<List<dynamic>> txs(String t) async {
+    final r = await parse(t);
+    expect(r['intent'], 'create', reason: t);
+    return (r['transactions'] as List).cast<dynamic>();
+  }
+
+  group('setting a budget is not spending money', () {
+    test(
+      '"anggaran makan 1jt per bulan" is a budget, not a 1jt expense',
+      () async {
+        for (final text in [
+          'anggaran makan 1jt per bulan',
+          'set budget makan 1jt',
+          'atur anggaran makan 1jt',
+          'budget makan 1jt',
+          'batasi pengeluaran makan 1jt',
+        ]) {
+          final r = await parse(text);
+          expect(r['intent'], 'budget_set', reason: text);
+          expect(r['limit'], 1000000, reason: text);
+          expect(r['category'], 'Food & Drinks', reason: text);
+        }
+      },
+    );
+
+    test(
+      'the chat saves it and names the old limit when it changes one',
+      () async {
+        final first = await ChatCommandService.executeCommand(
+          await parse('anggaran makan 1jt per bulan'),
+          messageId: 'm1',
+        );
+        expect(first.handled, isTrue);
+        expect(first.replyText, contains('Food & Drinks'));
+        var b = await DBService.instance.getBudgetForCategory('Food & Drinks');
+        expect(b?.limitAmount, 1000000);
+
+        final second = await ChatCommandService.executeCommand(
+          await parse('anggaran makan 1,5jt'),
+          messageId: 'm2',
+        );
+        expect(second.replyText, contains('1.000.000'));
+        b = await DBService.instance.getBudgetForCategory('Food & Drinks');
+        expect(b?.limitAmount, 1500000);
+        expect((await DBService.instance.getBudgets()).length, 1);
+      },
+    );
+
+    test(
+      'a budget with a category it cannot place asks instead of guessing',
+      () async {
+        final r = await parse('anggaran blablabla 1jt');
+        expect(r['intent'], 'budget_set');
+        final res = await ChatCommandService.executeCommand(r, messageId: 'm3');
+        expect(res.handled, isTrue);
+        expect(res.replyText, contains('blablabla'));
+        expect((await DBService.instance.getBudgets()).length, 1);
+      },
+    );
+
+    test('questions about a budget stay questions', () async {
+      for (final text in [
+        'sisa budget makan',
+        'budget makan berapa',
+        'cek anggaran bulan ini',
+      ]) {
+        final r = await parse(text);
+        expect(r['intent'], isNot('budget_set'), reason: text);
+        expect(r['intent'], isNot('create'), reason: text);
+      }
+    });
+  });
+
+  group('who sent the money', () {
+    test('"ditransfer ibu 500rb" is money coming in', () async {
+      final t = (await txs('ditransfer ibu 500rb')).first;
+      expect(t.isIncome, isTrue);
+      expect(t.amount, 500000);
+      expect((await txs('dikirimin budi 200rb')).first.isIncome, isTrue);
+    });
+
+    test('"ditransfer ke ibu" is money going out', () async {
+      expect((await txs('ditransfer ke ibu 500rb')).first.isIncome, isFalse);
+    });
+
+    test('"pinjemin siti 300rb" is a loan to Siti', () async {
+      final r = await parse('pinjemin siti 300rb');
+      expect(r['intent'], 'iou_create');
+      expect(r['direction'], 'receivable');
+      expect(r['person'], 'Siti');
+      expect(r['amount'], 300000);
+    });
+
+    test('"pinjem uang ke andi 500rb" is a loan from Andi', () async {
+      final r = await parse('pinjem uang ke andi 500rb');
+      expect(r['intent'], 'iou_create');
+      expect(r['direction'], 'payable');
+      expect(r['person'], 'Andi');
+    });
+  });
+
+  group('transfers between my own accounts', () {
+    test('the destination can come first', () async {
+      final r = await parse('transfer ke bri 200rb dari jago');
+      expect(r['intent'], 'transfer');
+      expect(r['toAccount'], 'bri');
+      expect(r['fromAccount'], 'jago');
+      expect(r['amount'], 200000);
+    });
+
+    test('money paid to a person stays an expense', () async {
+      final t = (await txs('kirim ke ibu 300rb dari bri')).first;
+      expect(t.amount, 300000);
+      expect(t.isIncome, isFalse);
+      expect(t.accountId, 'acc_bri');
+    });
+  });
+}

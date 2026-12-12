@@ -205,10 +205,61 @@ class FollowUpEdit {
 FollowUpEdit? parseFollowUpEdit(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return null;
+  final direct = _parseFollowUpCore(trimmed);
+  if (direct != null) return direct;
+
+  // People correct themselves with a spoken marker first: "eh salah, harusnya
+  // 30rb", "salah, pakai bca", "maksudnya 30rb", "bukan, itu transport".
+  // Without the marker these short fragments could be new entries, so they
+  // are only read as corrections when the marker is there.
+  final marker = RegExp(
+    r'^(?:(?:eh+|oh|oops|ups|loh|lho|hmm+|wait|sorry|maaf)[,!.\s]+)*'
+    r'(?:(salah|keliru|wrong|bukan|no|nope)(?:\s+(?:input|ketik|nominal))?[,!.\s]+'
+    r'|(maksudnya|maksud\s+(?:saya|aku|gue|gw)|i\s+meant|meant)[,\s]+)',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (marker == null) return null;
+  var rest = trimmed.substring(marker.end).trim();
+  if (rest.isEmpty) return null;
+  rest = rest.replaceFirst(
+    RegExp(
+      r'^(?:itu|yang\s+(?:benar|bener)|yang\s+tadi)\s+',
+      caseSensitive: false,
+    ),
+    '',
+  );
+  final again = _parseFollowUpCore(rest);
+  if (again != null) return again;
+
+  final amount = RegExp(
+    r'^(?:(?:harusnya|seharusnya|should\s+be|make\s+it|jadi|ke)\s+)?((?:rp\.?\s*)?[\d.,]+\s*(?:rb|ribu|k|jt|juta|m|miliar|thousand|million)?)$',
+    caseSensitive: false,
+  ).firstMatch(rest);
+  if (amount != null) {
+    return FollowUpEdit(FollowUpEditKind.amount, amount.group(1)!.trim());
+  }
+  // "bukan, itu transport": a name after a "not that" marker is a category.
+  final isNegation = (marker.group(1) ?? '').toLowerCase();
+  if (const {'salah', 'keliru', 'bukan', 'wrong'}.contains(isNegation) &&
+      RegExp(r'^[a-z&][a-z& ]{2,28}$', caseSensitive: false).hasMatch(rest)) {
+    return FollowUpEdit(FollowUpEditKind.category, rest);
+  }
+  return null;
+}
+
+FollowUpEdit? _parseFollowUpCore(String input) {
+  // "tadi pake gopay", "itu kemarin", "yang tadi jadi 40rb"
+  final trimmed = input.replaceFirst(
+    RegExp(
+      r'^(?:tadi|barusan|yang\s+tadi|yang\s+itu|itu)\s+(?=\S)',
+      caseSensitive: false,
+    ),
+    '',
+  );
   final lower = trimmed.toLowerCase();
 
   if (RegExp(
-    r'^(?:duplikat|catat\s+lagi|ulang|ulangi|repeat|same\s+again)$',
+    r'^(?:duplikat|catat\s+lagi|ulang|ulangi|repeat|same\s+again|again|sekali\s+lagi|sama\s+lagi|yang\s+sama(?:\s+lagi)?|sama\s+(?:kayak|kaya|seperti)\s+(?:tadi|barusan|yang\s+tadi))$',
   ).hasMatch(lower)) {
     return const FollowUpEdit(FollowUpEditKind.duplicate, '');
   }
@@ -238,7 +289,7 @@ FollowUpEdit? parseFollowUpEdit(String text) {
     }
   }
   final directCatMatch = RegExp(
-    r'^(?:kategori|category)\s*[:=]?\s*(.+)$',
+    r'^(?:kategori(?:nya)?|category)\s*[:=]?\s*(.+)$',
     caseSensitive: false,
   ).firstMatch(trimmed);
   if (directCatMatch != null) {
@@ -263,7 +314,7 @@ FollowUpEdit? parseFollowUpEdit(String text) {
 
   // Amount correction: "ubah jadi 35rb", "revisi 25rb", "koreksi jadi 12.5".
   final amtMatch = RegExp(
-    r'^(?:(?:ubah|ganti|revisi|koreksi|edit|change)(?:\s+(?:nominal|jumlah|angka|amount))?(?:\s+(?:yang\s+)?(?:terakhir|barusan|tadi|last(?:\s+one)?|that|it))?(?:\s+(?:jadi|ke|to))?|harusnya|seharusnya|should\s+be|make\s+it)\s+(.+)$',
+    r'^(?:(?:ubah|ganti|revisi|koreksi|edit|change)(?:\s+(?:nominal|jumlah|angka|amount))?(?:\s+(?:yang\s+)?(?:terakhir|barusan|tadi|last(?:\s+one)?|that|it))?(?:\s+(?:jadi|ke|to))?|harusnya|seharusnya|jadi|menjadi|should\s+be|make\s+it)\s+(.+)$',
     caseSensitive: false,
   ).firstMatch(trimmed);
   if (amtMatch != null) {

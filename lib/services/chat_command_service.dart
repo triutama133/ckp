@@ -78,6 +78,8 @@ class ChatCommandService {
           groupId: groupId,
           messageId: messageId,
         );
+      case 'budget_set':
+        return _executeBudgetSet(intent, groupId: groupId);
       case 'split_bill':
         return _executeSplitBill(
           intent,
@@ -87,6 +89,60 @@ class ChatCommandService {
       default:
         return const ChatCommandResult(handled: false, replyText: '');
     }
+  }
+
+  /// "anggaran makan 1jt": sets (or changes) the monthly limit of a category.
+  /// The reply names the old limit so a wrong guess is easy to put back.
+  static Future<ChatCommandResult> _executeBudgetSet(
+    Map<String, dynamic> intent, {
+    String? groupId,
+  }) async {
+    final limit = (intent['limit'] as num?)?.toDouble() ?? 0;
+    final category = intent['category']?.toString();
+    final said = intent['categoryText']?.toString() ?? '';
+    if (category == null || category.isEmpty || limit <= 0) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          '🤔 Anggaran untuk "$said" belum kukenali. Coba sebut kategorinya, mis. "anggaran makan 1jt per bulan".',
+          '🤔 I don\'t know the budget category "$said". Try e.g. "budget food 1m a month".',
+        ),
+      );
+    }
+    final existing = await DBService.instance.getBudgetForCategory(
+      category,
+      groupId: groupId,
+    );
+    final now = DateTime.now();
+    await DBService.instance.upsertBudget(
+      Budget(
+        id: existing?.id ?? _uuid.v4(),
+        category: existing?.category ?? category,
+        limitAmount: limit,
+        period: 'monthly',
+        alertThreshold: existing?.alertThreshold ?? 0.8,
+        scope: groupId == null ? 'personal' : 'group',
+        groupId: groupId,
+        userId: existing?.userId,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        version: (existing?.version ?? 0) + 1,
+      ),
+    );
+    final newText = formatCurrency(limit);
+    final oldLine = existing == null
+        ? ''
+        : tr(
+            '\nSebelumnya ${formatCurrency(existing.limitAmount)}. Ketik "anggaran $said ${formatCurrency(existing.limitAmount)}" untuk mengembalikan.',
+            '\nWas ${formatCurrency(existing.limitAmount)}. Type "budget $said ${formatCurrency(existing.limitAmount)}" to put it back.',
+          );
+    return ChatCommandResult(
+      handled: true,
+      replyText: tr(
+        '✅ Anggaran $category: $newText per bulan.$oldLine',
+        '✅ Budget for $category: $newText a month.$oldLine',
+      ),
+    );
   }
 
   static Future<List<Account>> _scopedAccounts(String? groupId) async {

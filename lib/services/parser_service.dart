@@ -566,6 +566,13 @@ class ParserService {
       if (isInvestmentIncome) {
         likelyIncome = true;
       }
+      // "ditransfer ibu 500rb", "dikirimin budi 200rb": someone sent money to
+      // me. "ditransfer ke ibu" is the other way round, so it stays an expense.
+      if (RegExp(
+        r'\b(?:ditransfer(?:in)?|dikirim(?:in)?|transferan|kiriman)\s+(?!ke\b|ka\b|buat\b|untuk\b|to\b)[a-z]',
+      ).hasMatch(lower)) {
+        likelyIncome = true;
+      }
       bool likelyInvestment =
           matchesKeywordList(investmentKeywords) &&
           !isInvestmentIncome &&
@@ -1977,7 +1984,14 @@ class ParserService {
       return {...iouCmd, 'period': period, 'raw': text};
     }
 
-    final transferCmd = _parseTransferCommand(text, lower);
+    final budgetCmd = await _parseBudgetSetCommand(text, lower, groupId);
+    if (budgetCmd != null) {
+      return {...budgetCmd, 'period': period, 'raw': text};
+    }
+
+    final transferCmd =
+        _parseTransferCommand(text, lower) ??
+        await _parseTransferToFrom(text, lower, groupId);
     if (transferCmd != null) {
       return {...transferCmd, 'period': period, 'raw': text};
     }
@@ -2268,6 +2282,65 @@ class ParserService {
     }
     out.add(text.substring(from));
     return out.length > 1 ? out : [text];
+  }
+
+  /// "anggaran makan 1jt per bulan", "set budget transport 500rb", "batasi
+  /// pengeluaran belanja 2jt": setting a monthly limit, not spending money.
+  /// Questions about a budget ("sisa budget makan") carry no amount and are
+  /// answered elsewhere.
+  Future<Map<String, dynamic>?> _parseBudgetSetCommand(
+    String text,
+    String lower,
+    String? groupId,
+  ) async {
+    final m = RegExp(
+      r'^\s*(?:tolong\s+|please\s+)?'
+      r'(?:(?:set|atur|buat|bikin|pasang|tetapkan|tentukan|ubah|ganti|update|create|make)\s+)?'
+      r'(?:(?:budget|anggaran)(?:\s+(?:for|untuk|buat))?|batasi\s+(?:pengeluaran\s+)?|limit(?:asi)?\s+(?:pengeluaran\s+)?|max(?:imal|imum)?\s+(?:pengeluaran\s+|spending\s+)?|cap\s+)'
+      r'\s*(.+)$',
+      caseSensitive: false,
+    ).firstMatch(text.trim());
+    if (m == null) return null;
+    // Questions and lookups are not settings.
+    if (RegExp(
+      r'\b(?:sisa|tersisa|berapa|cek|lihat|status|check|remaining|left|how\s+much|apa)\b|\?',
+      caseSensitive: false,
+    ).hasMatch(lower)) {
+      return null;
+    }
+    // "limit"/"max" alone are common words: they need the verb or the amount.
+    final rest = m.group(1)!.trim();
+    final limit = parseAmount(rest);
+    if (limit == null || limit <= 0) return null;
+    // What is left after the amount and the period words is the category.
+    var words = noteFrom(rest, amount: limit)
+        .replaceAll(
+          RegExp(
+            r'\b(?:per|tiap|setiap|sebulan|bulanan|bulan|monthly|month|every|a|jadi|ke|to|sebesar|untuk|buat|of|for|menjadi|=|:)\b',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    String? category;
+    if (words.isNotEmpty) {
+      try {
+        // Read the words as if someone had spent on them: "makan" is Food.
+        category = (await parseText(
+          '$words 10000',
+          groupId: groupId,
+        ))?.category;
+      } catch (_) {}
+      category ??= _matchCategoryByName(words);
+    }
+    return {
+      'intent': 'budget_set',
+      'confidence': 0.92,
+      'category': category,
+      'categoryText': words,
+      'limit': limit,
+    };
   }
 
   Map<String, dynamic>? _parseReportCommand(String lower) {
@@ -2571,6 +2644,50 @@ class ParserService {
     };
   }
 
+  /// "transfer ke bca 200rb dari mandiri": the destination comes first. Only a
+  /// move between two accounts the person has; "kirim ke ibu 300rb dari bca" is
+  /// money paid to someone and stays an ordinary expense.
+  Future<Map<String, dynamic>?> _parseTransferToFrom(
+    String text,
+    String lower,
+    String? groupId,
+  ) async {
+    final m = RegExp(
+      r'\b(?:transfer|pindah(?:kan)?(?:\s+saldo)?|kirim|move)\s+(?:saldo\s+|uang\s+|dana\s+)?'
+      r'(?:[\d.,]+\s*(?:rb|ribu|k|jt|juta)?\s+)?(?:ke|to)\s+([a-z0-9\-]+(?:\s+[a-z\-]+)?)'
+      r'(?:\s+[\d.,]+\s*(?:rb|ribu|k|jt|juta)?)?\s+(?:dari|from)\s+([a-z0-9\-]+(?:\s+[a-z\-]+)?)(?=\s+\d|[,.!?]|$)',
+      caseSensitive: false,
+    ).firstMatch(lower);
+    if (m == null) return null;
+    final toName = m.group(1)!.trim();
+    final fromName = m.group(2)!.trim();
+    if (toName == fromName) return null;
+    final amount = _parseAmount(text);
+    if (amount == null || amount <= 0) return null;
+    try {
+      final accounts = (await DBService.instance.getAccounts()).where((a) {
+        if (groupId != null) return a.scope == 'group' && a.groupId == groupId;
+        return a.scope == 'personal' || a.groupId == null;
+      }).toList();
+      bool known(String name) => accounts.any((a) {
+        final n = a.name.toLowerCase();
+        return n == name || n.contains(name) || name.contains(n);
+      });
+      if (!known(toName) || !known(fromName)) return null;
+    } catch (_) {
+      return null;
+    }
+    return {
+      'intent': 'transfer',
+      'confidence': 0.93,
+      'amount': amount,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'fromAccount': fromName,
+      'toAccount': toName,
+      'date': _parseDate(text),
+    };
+  }
+
   Map<String, dynamic>? _parseGoldCommand(String text, String lower) {
     final hasGoldWord = RegExp(
       r'\b(emas|antam|ubs|galeri\s*24|logam\s*mulia|gold)\b',
@@ -2808,11 +2925,13 @@ class ParserService {
     final isReceivable =
         owesMe != null ||
         RegExp(
-          r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|reimburs\w*|spotted|lent)\b',
+          r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|pinjemin|pinjemi|minjemin|minjamin|minjami|minjamkan|meminjamkan|ngutangin|ngutangi|utangin|kasbon|reimburs\w*|spotted|lent)\b',
         ).hasMatch(lower);
     final isPayable =
         iOwe != null ||
-        RegExp(r'\b(hutang|utang|ngutang|pinjam|borrowed)\b').hasMatch(lower);
+        RegExp(
+          r'\b(hutang|utang|ngutang|berhutang|pinjam|pinjem|minjam|minjem|borrowed)\b',
+        ).hasMatch(lower);
     if (!isReceivable && !isPayable) return null;
 
     final amount = _parseAmount(text);
@@ -2822,7 +2941,7 @@ class ParserService {
     String person = '';
 
     final explicitPerson = RegExp(
-      r'\b(?:talangin|talangi|nalangin|bayarin|pinjamin|pinjami|kasbon|hutang(?:\s+ke|\s+sama)?|utang(?:\s+ke|\s+sama)?|ngutang(?:\s+ke|\s+sama)?|pinjam(?:\s+dari|\s+ke|\s+sama)?|spotted|lent|borrowed\s+from|reimburs\w*(?:\s+ke|\s+dari|\s+for|\s+to)?)\s+([a-z][a-z0-9\-]{1,20})',
+      r'\b(?:talangin|talangi|nalangin|bayarin|pinjamin|pinjami|pinjemin|pinjemi|minjemin|minjamin|minjami|minjamkan|meminjamkan|ngutangin|ngutangi|utangin|kasbon|hutang(?:\s+ke|\s+sama)?|utang(?:\s+ke|\s+sama)?|ngutang(?:\s+ke|\s+sama)?|(?:pinjam|pinjem|minjam|minjem)(?:\s+dari|\s+ke|\s+sama)?|spotted|lent|borrowed\s+from|reimburs\w*(?:\s+ke|\s+dari|\s+for|\s+to)?)\s+([a-z][a-z0-9\-]{1,20})',
       caseSensitive: false,
     ).firstMatch(lower);
 
