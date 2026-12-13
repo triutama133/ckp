@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -42,17 +43,52 @@ String _csvCell(Object? value, {bool isText = true}) {
   return '"${s.replaceAll('"', '""')}"';
 }
 
-/// Built-in PDF Helvetica only supports Latin-1; replace emojis/unsupported
-/// runes cleanly so PDFs never show missing-glyph boxes.
-String _pdfSafe(String text) {
+/// The PDF's text font. The built-in Helvetica only knows Latin-1 (no euro
+/// sign, no Greek or Cyrillic), so the app ships Roboto and falls back to
+/// Helvetica only if the files cannot be read.
+class PdfFonts {
+  final pw.Font? regular;
+  final pw.Font? bold;
+  final Set<int>? glyphs;
+  const PdfFonts({this.regular, this.bold, this.glyphs});
+
+  /// True when [rune] can be drawn without a missing-glyph box.
+  bool supports(int rune) {
+    if (rune == 0x0A || rune == 0x0D) return true;
+    final g = glyphs;
+    if (g == null) return rune >= 0x20 && rune <= 0xFF;
+    return g.contains(rune);
+  }
+
+  static Future<PdfFonts> load() async {
+    try {
+      final rd = await rootBundle.load('assets/fonts/Roboto-Regular.ttf');
+      final bd = await rootBundle.load('assets/fonts/Roboto-Bold.ttf');
+      final glyphs = TtfParser(rd).charToGlyphIndexMap.keys.toSet();
+      return PdfFonts(
+        regular: pw.Font.ttf(rd),
+        bold: pw.Font.ttf(bd),
+        glyphs: glyphs,
+      );
+    } catch (_) {
+      return const PdfFonts();
+    }
+  }
+}
+
+/// Keeps what [fonts] can draw and drops the rest (emoji, scripts the font
+/// lacks) so the PDF never shows missing-glyph boxes.
+String _pdfSafe(String text, [PdfFonts fonts = const PdfFonts()]) {
   final buf = StringBuffer();
   for (final r in text.runes) {
-    if (r == 0x0A || r == 0x0D || (r >= 0x20 && r <= 0xFF)) {
-      buf.writeCharCode(r);
-    }
+    if (fonts.supports(r)) buf.writeCharCode(r);
   }
   return buf.toString().trim();
 }
+
+/// Same as the private cleaner, for tests.
+String pdfSafeForTest(String text, [PdfFonts fonts = const PdfFonts()]) =>
+    _pdfSafe(text, fonts);
 
 /// Builds an RFC-4180 CSV report (UTF-8) for [transactions].
 String buildTransactionsCsv(
@@ -145,7 +181,13 @@ Future<Uint8List> buildTransactionsPdfBytes(
   List<Account> accounts = const [],
   DateTime? generatedAt,
 }) async {
-  final doc = pw.Document();
+  final fonts = await PdfFonts.load();
+  String safe(String t) => _pdfSafe(t, fonts);
+  final doc = fonts.regular == null
+      ? pw.Document()
+      : pw.Document(
+          theme: pw.ThemeData.withFont(base: fonts.regular, bold: fonts.bold),
+        );
   final dtFmt = DateFormat('dd/MM/yyyy');
   final nowStr = DateFormat(
     'dd/MM/yyyy HH:mm',
@@ -171,7 +213,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
       goalId: tx.goalId,
     )) {
       totalExpense += tx.amount;
-      final cat = _pdfSafe(tx.category ?? 'Lainnya');
+      final cat = safe(tx.category ?? 'Lainnya');
       final key = cat.isEmpty ? 'Lainnya' : cat;
       expenseByCat[key] = (expenseByCat[key] ?? 0) + tx.amount;
     }
@@ -210,7 +252,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    _pdfSafe(title),
+                    safe(title),
                     style: pw.TextStyle(
                       fontSize: 17,
                       fontWeight: pw.FontWeight.bold,
@@ -239,7 +281,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
               ),
               pw.SizedBox(height: 6),
               pw.Text(
-                _pdfSafe(
+                safe(
                   '${tr('Kantong', 'Space')}: $spaceLabel  |  ${tr('Periode', 'Period')}: $periodLabel  |  ${tr('Dicetak', 'Generated')}: $nowStr',
                 ),
                 style: const pw.TextStyle(
@@ -294,11 +336,7 @@ Future<Uint8List> buildTransactionsPdfBytes(
             ],
             data: [
               for (final acc in accounts.take(12))
-                [
-                  _pdfSafe(acc.name),
-                  _pdfSafe(acc.type),
-                  formatRupiah(acc.balance),
-                ],
+                [safe(acc.name), safe(acc.type), formatRupiah(acc.balance)],
             ],
           ),
         ],
@@ -378,10 +416,10 @@ Future<Uint8List> buildTransactionsPdfBytes(
               for (final tx in transactions)
                 [
                   dtFmt.format(tx.date),
-                  _pdfSafe(_txTypeLabel(tx)),
-                  _pdfSafe(tx.category ?? '-'),
-                  _pdfSafe(tx.description ?? '-'),
-                  _pdfSafe(
+                  safe(_txTypeLabel(tx)),
+                  safe(tx.category ?? '-'),
+                  safe(tx.description ?? '-'),
+                  safe(
                     tx.accountId == null || tx.accountId!.isEmpty
                         ? tr('Belum Dialokasikan', 'Unassigned')
                         : (accountNames[tx.accountId!] ?? '-'),

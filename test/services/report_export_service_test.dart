@@ -130,4 +130,50 @@ void main() {
       expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
     });
   });
+
+  group('PDF fonts', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    test('the bundled font draws euro, accents, Greek and Cyrillic', () async {
+      final fonts = await PdfFonts.load();
+      expect(fonts.regular, isNotNull);
+      for (final ch in ['€', 'é', 'ñ', 'Ω', 'Я', '₹', '£']) {
+        expect(fonts.supports(ch.runes.first), isTrue, reason: ch);
+      }
+      // Emoji and scripts the font lacks are dropped, not boxed.
+      for (final ch in ['🍜', '日', 'ก']) {
+        expect(fonts.supports(ch.runes.first), isFalse, reason: ch);
+      }
+    });
+
+    test('the cleaner keeps what the font can draw', () async {
+      final fonts = await PdfFonts.load();
+      expect(pdfSafeForTest('Kopi €5 Привет 🍜', fonts), 'Kopi €5 Привет');
+      // Without the font only Latin-1 is safe, as before.
+      expect(pdfSafeForTest('Kopi €5 é'), 'Kopi 5 é');
+    });
+
+    test(
+      'the PDF embeds the font and still builds with foreign text',
+      () async {
+        final bytes = await buildTransactionsPdfBytes(
+          [
+            _tx(
+              id: '1',
+              amount: 5,
+              isIncome: false,
+              type: 'expense',
+              category: 'Café €',
+              description: 'Привет 日本 🍜',
+            ),
+          ],
+          title: 'Laporan',
+          periodLabel: 'Desember 2026',
+          spaceLabel: 'Pribadi',
+        );
+        expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+        expect(latin1.decode(bytes).contains('Roboto'), isTrue);
+      },
+    );
+  });
 }
