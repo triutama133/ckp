@@ -271,4 +271,28 @@ void main() {
       },
     );
   });
+
+  group('dates written the English way', () {
+    test(
+      '"December 11: snacks 10, shirt 150. All from BCA." dates both',
+      () async {
+        final list = await txs(
+          'December 11: snacks 10, shirt 150. All from BCA.',
+        );
+        expect(list, hasLength(2));
+        expect(list.map((t) => t.amount), [10, 150]);
+        for (final t in list) {
+          expect(t.date.month, 12);
+          expect(t.date.day, 11);
+          expect(t.accountName, 'BCA');
+        }
+        expect(list.first.description, 'snacks');
+      },
+    );
+
+    test('a month and a number that is an amount stays an amount', () async {
+      final list = await txs('kopi des 10rb');
+      expect(list.single.amount, 10000);
+    });
+  });
 }

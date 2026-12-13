@@ -627,8 +627,8 @@ final String _dateCore =
     '(?:'
     // "Jumat, 11 Desember 2026", "11 des", "11 Desember"
     '(?:(?:$_weekdayAlternatives|minggu)\\s*,?\\s+)?\\d{1,2}\\s+(?:$_monthAlternatives)\\b(?:\\s*,?\\s*\\d{4}\\b)?'
-    // "Desember 11, 2026"
-    '|(?:$_monthAlternatives)\\s+\\d{1,2}\\s*,\\s*\\d{4}'
+    // "Desember 11, 2026", "December 11" (not "des 10rb": that is an amount)
+    '|(?:$_monthAlternatives)\\s+\\d{1,2}(?!\\d|[.,]\\d|\\s*(?:rb|ribu|k|jt|juta)\\b)(?:\\s*,\\s*\\d{4}\\b)?'
     // 2026-12-11, 11-12-2026, 11/12/2026, 11/12
     r'|\d{4}-\d{1,2}-\d{1,2}(?!\d)'
     r'|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?!\d)'

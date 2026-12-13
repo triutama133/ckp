@@ -645,9 +645,15 @@ class ChatScreen extends HookWidget {
         '❓ Aku belum mengerti pesan itu.\n\n'
             '📝 Coba tulis seperti:\n'
             '  • "makan siang 35rb pakai GoPay"\n'
+            '  • "ngopi 20k semalam" (10k, 1jt500, setengah juta juga bisa)\n'
             '  • "talangin Budi makan 150rb" / "Budi udah bayar"\n'
             '  • "saldo BCA sekarang 3.2jt"\n'
-            '  • "bakso 15rb, es teh 5rb" (beberapa sekaligus)\n\n'
+            '  • "anggaran makan 1jt" (atur batas bulanan)\n'
+            '  • "tarik tunai 500rb dari BRI" / "transfer 200rb dari BRI ke Jago"\n\n'
+            '🗓 Banyak sekaligus, lengkap dengan tanggal dan akun:\n'
+            '  "Tanggal 11 Desember jajan 10rb, beli baju 150rb. Semua dari BRI."\n'
+            '  Boleh beberapa paragraf, tiap paragraf punya tanggal sendiri.\n\n'
+            '✏️ Salah catat? Ketik "eh salah, harusnya 30rb" atau "pakai BCA".\n\n'
             '📊 Atau tanya / laporan:\n'
             '  • "aman jajan berapa hari ini?"\n'
             '  • "ringkasan bulan ini" / "cek piutang"\n'
@@ -655,9 +661,15 @@ class ChatScreen extends HookWidget {
         '❓ I didn\'t understand that message.\n\n'
             '📝 Try writing like:\n'
             '  • "lunch 15 from BCA"\n'
+            '  • "coffee 5k last night" (1.5k, half a million also work)\n'
             '  • "spotted Alex 50k" / "Alex paid back"\n'
             '  • "balance BCA now 500k"\n'
-            '  • "coffee 5, sandwich 12" (multiple at once)\n\n'
+            '  • "budget food 1000" (set a monthly limit)\n'
+            '  • "withdraw 100 from BCA" / "transfer 50 from BCA to Cash"\n\n'
+            '🗓 Many at once, with a date and an account:\n'
+            '  "December 11: snacks 10, shirt 150. All from BCA."\n'
+            '  Several paragraphs are fine, each with its own date.\n\n'
+            '✏️ Wrong entry? Type "oops, make it 30" or "use BCA".\n\n'
             '📊 Or ask / export:\n'
             '  • "safe to spend today?"\n'
             '  • "summary this month" / "check ious"\n'
@@ -2807,12 +2819,16 @@ class ChatScreen extends HookWidget {
                                           'gaji bulan ini 7jt',
                                           'bensin 50rb kemarin',
                                           'kopi 2x 25rb',
+                                          'ngopi 20k semalam',
+                                          'anggaran makan 1jt',
                                         ]
                                       : const [
                                           'lunch 15',
                                           'salary this month 3500',
                                           'gas 30 yesterday',
                                           'coffee 2x 5',
+                                          'coffee 5k last night',
+                                          'budget food 1000',
                                         ])
                                 ActionChip(
                                   label: Text(example),
