@@ -241,4 +241,38 @@ void main() {
       expect((await txs('beli 4 orang tiket 200rb')).first.splitCount, isNull);
     });
   });
+
+  group('somebody else paid, and withdrawals without a source', () {
+    test(
+      '"dibayarin"/"ditraktir" flags the entry, normal ones are not',
+      () async {
+        for (final t in [
+          'dibayarin temen makan 50rb',
+          'makan siang dibayarin ibu 40rb',
+          'ditraktir andi makan 60rb',
+          'lunch paid for me 30rb',
+        ]) {
+          expect((await txs(t)).first.paidByOther, isTrue, reason: t);
+        }
+        for (final t in [
+          'traktir andi makan 60rb',
+          'aku traktir temen makan 100rb',
+          'makan siang 25rb',
+          'gaji dibayar 5jt',
+        ]) {
+          expect((await txs(t)).first.paidByOther, isFalse, reason: t);
+        }
+      },
+    );
+
+    test('"tarik tunai 500rb" needs a source account', () async {
+      final r = await parse('tarik tunai 500rb');
+      expect(r['intent'], 'transfer');
+      expect(r['needsSource'], isTrue);
+      expect(r['amount'], 500000);
+      final withSource = await parse('tarik tunai 500rb dari bri');
+      expect(withSource['needsSource'], isNull);
+      expect(withSource['fromAccount'], 'bri');
+    });
+  });
 }

@@ -32,6 +32,10 @@ class ParsedTransaction {
   /// The chat asks whether to record the whole bill or only the person's part.
   final int? splitCount;
 
+  /// "dibayarin temen makan 50rb": somebody else paid, so it did not cost the
+  /// person anything. The chat asks whether to record it anyway.
+  final bool paidByOther;
+
   ParsedTransaction({
     required this.amount,
     this.currency,
@@ -47,6 +51,7 @@ class ParsedTransaction {
     this.goalName,
     this.groupId,
     this.splitCount,
+    this.paidByOther = false,
   });
 
   ParsedTransaction copyWith({
@@ -74,6 +79,7 @@ class ParsedTransaction {
       goalName: goalName,
       groupId: groupId,
       splitCount: splitCount,
+      paidByOther: paidByOther,
     );
   }
 }
@@ -1508,6 +1514,14 @@ class ParserService {
           if (n != null && n > 1) sharedBy = n;
         }
 
+        // "dibayarin temen", "ditraktir andi", "paid for me": not the person's money.
+        final paidByOther =
+            !isIncome &&
+            finalType == 'expense' &&
+            RegExp(
+              r'\b(?:dibayar(?:in|kan|i)|ditraktir|ditalangi|ditanggung|dibayarkan)\b|\b(?:paid\s+for\s+me|treated\s+me|bayarin\s+(?:aku|gue|gua|saya))\b',
+            ).hasMatch(lower);
+
         return ParsedTransaction(
           amount: amount,
           currency: detectedCurrency,
@@ -1526,6 +1540,7 @@ class ParserService {
           goalId: goalId,
           goalName: goalName,
           splitCount: sharedBy,
+          paidByOther: paidByOther,
         );
       }
     } catch (e) {
@@ -2716,6 +2731,23 @@ class ParserService {
         r'\b(?:dari|from|di)\s+([a-z0-9\-]+(?:\s+[a-z0-9\-]+)?)(?=\s+\d|\s+(?:rp|idr|usd)\b|[,.!?]|$)',
         caseSensitive: false,
       ).firstMatch(lower);
+      if (src == null) {
+        // "tarik tunai 500rb": the money left some account, the chat asks which.
+        final amount = _parseAmount(text);
+        if (amount != null && amount > 0) {
+          return {
+            'intent': 'transfer',
+            'confidence': 0.9,
+            'needsSource': true,
+            'amount': amount,
+            'currency':
+                parseCurrencyCode(text) ?? CurrencyService.instance.code,
+            'fromAccount': '',
+            'toAccount': tr('Kas', 'Cash').toLowerCase(),
+            'date': _parseDate(text),
+          };
+        }
+      }
       if (src != null) {
         final amount = _parseAmount(text.replaceRange(src.start, src.end, ' '));
         final fromName = src.group(1)!.trim();

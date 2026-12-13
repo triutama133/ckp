@@ -426,4 +426,56 @@ void main() {
     expect((await saved(tester)).first.amount, 100000);
     await finishScreenTest(tester);
   });
+
+  testWidgets('a bill somebody else paid is not saved unless asked', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await tester.runAsync(
+      () => ParserService.instance.parseIntent('dibayarin temen makan 50rb'),
+    );
+    await send(tester, 'dibayarin temen makan 50rb');
+    expect(find.textContaining('dibayarin orang lain'), findsOneWidget);
+    expect(await saved(tester), isEmpty);
+
+    await tester.tap(find.text('Jangan dicatat'));
+    await settle(tester, rounds: 20);
+    expect(await saved(tester), isEmpty);
+
+    await send(tester, 'ditraktir andi makan 60rb');
+    await tester.tap(find.text('Tetap catat'));
+    await settle(tester, rounds: 20);
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.amount, 60000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('a cash withdrawal asks which account it came from', (
+    tester,
+  ) async {
+    await openWithAccounts(tester);
+    await tester.runAsync(
+      () => DBService.instance.insertAccount(
+        Account(
+          id: 'kas_test',
+          name: 'Kas',
+          type: 'cash',
+          balance: 0,
+          openingBalance: 0,
+          createdAt: DateTime(2026),
+        ),
+      ),
+    );
+    await send(tester, 'tarik tunai 500rb');
+    expect(find.textContaining('dari akun mana'), findsOneWidget);
+    expect(await saved(tester), isEmpty);
+
+    await tester.tap(find.text('BRI'));
+    await settle(tester, rounds: 20);
+    final b = await balances(tester);
+    expect(b['BRI'], 500000);
+    expect(b['Kas'], 500000);
+    await finishScreenTest(tester);
+  });
 }

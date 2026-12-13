@@ -910,12 +910,104 @@ class ChatScreen extends HookWidget {
       ]);
     }
 
+    // ---- Somebody else paid: record it anyway? ----
+    Future<void> askPaidByOther(
+      ParsedTransaction p,
+      String id,
+      DateTime ts,
+    ) async {
+      await sendSystemReply(
+        tr(
+          'Ini dibayarin orang lain, jadi tidak keluar dari uangmu. Tetap dicatat sebagai pengeluaran ${formatRupiah(p.amount)}?',
+          'Someone else paid, so it did not come out of your money. Record it as a ${formatRupiah(p.amount)} expense anyway?',
+        ),
+        groupId: selectedGroupId.value,
+      );
+      setReplies([
+        quick(tr('Jangan dicatat', 'Don\'t record'), () async {
+          clearReplies();
+          await sendSystemReply(
+            tr('Oke, tidak disimpan.', 'Okay, not saved.'),
+            groupId: selectedGroupId.value,
+          );
+        }, primary: true),
+        quick(
+          tr('Tetap catat', 'Record anyway'),
+          () => (p.splitCount ?? 1) > 1
+              ? askShare(p, id, ts)
+              : saveSingle(p, id, ts),
+        ),
+      ]);
+    }
+
+    // ---- A cash withdrawal without a source: which account? ----
+    Future<void> askWithdrawSource(
+      Map<String, dynamic> intent,
+      String id,
+    ) async {
+      final all = await DBService.instance.getAccounts();
+      final gid = selectedGroupId.value;
+      final cash = (intent['toAccount'] as String? ?? '').toLowerCase();
+      final names = [
+        for (final a in all)
+          if ((gid != null
+                  ? (a.scope == 'group' && a.groupId == gid)
+                  : (a.scope == 'personal' || a.groupId == null)) &&
+              !a.id.startsWith('saving_') &&
+              a.name.toLowerCase() != cash)
+            a.name,
+      ];
+      if (names.isEmpty) {
+        await sendSystemReply(
+          tr(
+            'Tarik tunai dari akun mana? Kamu belum punya akun selain Kas.',
+            'Withdraw from which account? You have no account besides Cash yet.',
+          ),
+          groupId: gid,
+        );
+        return;
+      }
+      await sendSystemReply(
+        tr(
+          'Tarik tunai ${formatRupiah((intent['amount'] as num).toDouble())} dari akun mana?',
+          'Withdraw ${formatRupiah((intent['amount'] as num).toDouble())} from which account?',
+        ),
+        groupId: gid,
+      );
+      setReplies([
+        for (final n in names.take(6))
+          quick(n, () async {
+            clearReplies();
+            final res = await ChatCommandService.executeCommand(
+              {...intent, 'fromAccount': n, 'needsSource': false},
+              groupId: gid,
+              messageId: id,
+            );
+            if (res.transactions.isNotEmpty) {
+              lastSavedTxs.value = res.transactions;
+            }
+            await sendSystemReply(res.replyText, groupId: gid);
+          }),
+        quick(tr('Batal', 'Cancel'), () async {
+          clearReplies();
+          await sendSystemReply(
+            tr('Oke, tidak disimpan.', 'Okay, not saved.'),
+            groupId: gid,
+          );
+        }, destructive: true),
+      ]);
+    }
+
     Future<void> pickCategory(String name) async {
       final pc = pendingCategory.value;
       if (pc == null) return;
       pendingCategory.value = null;
       final p = (pc['parsed'] as ParsedTransaction).copyWith(category: name);
       await learn(p.description ?? '', name);
+      if (p.paidByOther) {
+        await askPaidByOther(p, pc['id'] as String, pc['ts'] as DateTime);
+        return;
+      }
       if ((p.splitCount ?? 1) > 1) {
         await askShare(p, pc['id'] as String, pc['ts'] as DateTime);
         return;
@@ -1720,6 +1812,11 @@ class ChatScreen extends HookWidget {
         groupId: selectedGroupId.value,
       );
 
+      if (intent != null && intent['needsSource'] == true) {
+        await askWithdrawSource(intent, id);
+        return;
+      }
+
       // Phase 2 module commands: paired transfer, gold, recurring, goal deposit, split bill
       final cmdRes = await ChatCommandService.executeCommand(
         intent,
@@ -2234,6 +2331,10 @@ class ChatScreen extends HookWidget {
             (parsed.category == null || parsed.category!.trim().isEmpty);
         if (missingCategory) {
           await askCategory(parsed, id, timestamp);
+          return;
+        }
+        if (parsed.paidByOther) {
+          await askPaidByOther(parsed, id, timestamp);
           return;
         }
         if ((parsed.splitCount ?? 1) > 1) {
