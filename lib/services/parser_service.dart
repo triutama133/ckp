@@ -224,6 +224,8 @@ class ParserService {
     'alfamart': 'Belanja',
     'tokopedia': 'Belanja Online',
     'shopee': 'Belanja Online',
+    'shopeefood': 'Makanan & Minuman',
+    'shopee food': 'Makanan & Minuman',
     'lazada': 'Belanja Online',
     'blibli': 'Belanja Online',
     'grab': 'Transport',
@@ -746,7 +748,10 @@ class ParserService {
           'paypal',
         };
         String? paymentCategory;
-        for (final entry in activeMerchantMap.entries) {
+        // Longest name first, so "shopeefood" wins over "shopee".
+        final merchantEntries = activeMerchantMap.entries.toList()
+          ..sort((a, b) => b.key.length.compareTo(a.key.length));
+        for (final entry in merchantEntries) {
           // Short brand names ("air", "xl", "pln") also sit inside ordinary
           // words ("cair", "excel"), so they must match as whole words.
           final key = entry.key;
@@ -1029,7 +1034,11 @@ class ParserService {
               lower.contains('paket data')) {
             foundCategory = 'Internet & Pulsa';
           } else if (lower.contains('pulsa') ||
-              lower.contains('top up') ||
+              // "top up ovo" fills a wallet; only a bare "top up" is a phone top-up.
+              (RegExp(r'\btop\s*up\b').hasMatch(lower) &&
+                  !RegExp(
+                    r'\b(?:gopay|ovo|dana|shopeepay|shopee\s*pay|linkaja|link\s*aja|jenius|flip|sakuku|paypal)\b',
+                  ).hasMatch(lower)) ||
               lower.contains('isi ulang')) {
             foundCategory = 'Internet & Pulsa';
           }
@@ -3304,16 +3313,66 @@ class ParserService {
     final iOwe = RegExp(
       r'\bi\s+owe\s+([a-z][a-z\-]{1,20})\b',
     ).firstMatch(lower);
+    // "budi pinjam 200rb": the name comes first, so Budi is the one who
+    // borrowed. "pinjam 200rb ke budi" (a lender after the amount) is me.
+    final nameBorrows = RegExp(
+      r'^\s*([a-z][a-z\-]{1,20})\s+(?:pinjam|pinjem|minjam|minjem|hutang|utang|ngutang|berhutang)\b',
+    ).firstMatch(lower);
+    const notNames = {
+      'aku',
+      'saya',
+      'gue',
+      'gw',
+      'gua',
+      'kita',
+      'kami',
+      'mau',
+      'lagi',
+      'bayar',
+      'lunasi',
+      'ada',
+      'punya',
+      'minta',
+      'bisa',
+      'boleh',
+      'cuma',
+      'tadi',
+      'kemarin',
+      'barusan',
+      'baru',
+      'tolong',
+      'dong',
+      'masih',
+      'sudah',
+      'udah',
+      'belum',
+      'jangan',
+      'i',
+      'we',
+      'cek',
+      'catat',
+      'tambah',
+      'ingin',
+      'pengen',
+    };
+    final borrower =
+        nameBorrows != null &&
+            !notNames.contains(nameBorrows.group(1)) &&
+            !RegExp(r'\b(?:ke|dari|sama|from|to)\s+[a-z]').hasMatch(lower)
+        ? nameBorrows.group(1)
+        : null;
     final isReceivable =
         owesMe != null ||
+        borrower != null ||
         RegExp(
           r'\b(talangin|talangi|nalangin|bayarin|pinjamin|pinjami|pinjemin|pinjemi|minjemin|minjamin|minjami|minjamkan|meminjamkan|ngutangin|ngutangi|utangin|kasbon|reimburs\w*|spotted|lent)\b',
         ).hasMatch(lower);
     final isPayable =
-        iOwe != null ||
-        RegExp(
-          r'\b(hutang|utang|ngutang|berhutang|pinjam|pinjem|minjam|minjem|borrowed)\b',
-        ).hasMatch(lower);
+        borrower == null &&
+        (iOwe != null ||
+            RegExp(
+              r'\b(hutang|utang|ngutang|berhutang|pinjam|pinjem|minjam|minjem|borrowed)\b',
+            ).hasMatch(lower));
     if (!isReceivable && !isPayable) return null;
 
     final amount = _parseAmount(text);
@@ -3348,7 +3407,9 @@ class ParserService {
       'tim',
     };
 
-    if (owesMe != null && !isPayable) {
+    if (borrower != null) {
+      person = borrower[0].toUpperCase() + borrower.substring(1);
+    } else if (owesMe != null && !isPayable) {
       final c = owesMe.group(1)!;
       person = c[0].toUpperCase() + c.substring(1);
     } else if (iOwe != null && !isReceivable) {
@@ -3434,6 +3495,27 @@ class ParserService {
         )
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+    if (personRaw.isEmpty && verbFirstMatch != null) {
+      // "bayar hutang 100rb ke budi": the amount sits before the name, so the
+      // "ke budi" tail was taken for a payment account. Read it as the person.
+      final whole = RegExp(
+        r'^(?:lunas(?:in)?|pelunasan|settle|tandai\s+lunas|bayar\s+(?:hutang|utang)(?:\s+ke)?|paid\s+back|pay\s+back|repaid|terima\s+bayaran(?:\s+dari)?)\s+(?:piutang\s+|talangan\s+|reimburse\s+)?(.+)$',
+        caseSensitive: false,
+      ).firstMatch(normalized);
+      personRaw = (whole?.group(1) ?? '')
+          .replaceAll(
+            RegExp(r'\b(?:rp\s*)?\d[\d.,]*\s*(?:rb|ribu|k|jt|juta)?\b'),
+            ' ',
+          )
+          .replaceAll(
+            RegExp(
+              r'\b(reimburse|piutang|talangan|hutang|utang|kasbon|ke|dari|si)\b',
+            ),
+            ' ',
+          )
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+    }
     if (personRaw.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(normalized)) {
       personRaw = 'kantor';
     }

@@ -75,6 +75,16 @@ cases.forEach((input, amount) {
 - Use `package:catatan_keuangan_pintar/...` imports in tests.
 - No real network, no real secrets, no dependency on test order.
 
+### Parser phrase corpus
+
+`test/eval/parser_corpus.dart` lists real chat phrases and what the parser must
+make of them (intent, amounts, type, category, who owes whom...).
+`test/eval/parser_eval_test.dart` runs each as its own named test.
+
+When someone reports a sentence the chat got wrong, add it to the corpus first
+(it fails), then fix the parser. Run just this part with
+`flutter test test/eval`.
+
 ## 6. Manual regression (before release)
 
 Run the checklists in `docs/TESTING_CHECKLIST.md` on a physical Android and iOS device, covering at least:

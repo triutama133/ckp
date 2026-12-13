@@ -65,6 +65,7 @@ class CategoryCatalog {
       color: _orange,
       keywords: [
         'makan',
+        'mkn',
         'minum',
         'nongkrong',
         'ngopi',
@@ -150,6 +151,7 @@ class CategoryCatalog {
         'belanja dapur',
         'sayur',
         'sayuran',
+        'ikan',
         'beras',
         'buah',
         'daging',
