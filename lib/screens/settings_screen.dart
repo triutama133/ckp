@@ -1,4 +1,6 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
+import 'package:catatan_keuangan_pintar/screens/app_lock_screen.dart';
+import 'package:catatan_keuangan_pintar/services/app_lock_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/backup_service.dart';
@@ -51,6 +53,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _loadLockSupport();
     _load();
   }
 
@@ -132,6 +135,122 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) setState(() {});
     }
   }
+
+  // ---- App lock ----
+  final AppLockService _lock = AppLockService.instance;
+  bool _biometricsAvailable = false;
+
+  Future<void> _loadLockSupport() async {
+    final ok = await _lock.biometricsAvailable();
+    if (mounted) setState(() => _biometricsAvailable = ok);
+  }
+
+  Future<void> _toggleLock(bool on) async {
+    if (on) {
+      final pin = await chooseNewPin(context);
+      if (pin == null || !mounted) return;
+      var biometrics = false;
+      if (_biometricsAvailable) {
+        biometrics =
+            await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(
+                  tr('Pakai sidik jari / wajah?', 'Use fingerprint / face?'),
+                ),
+                content: Text(
+                  tr(
+                    'Buka aplikasi lebih cepat tanpa mengetik PIN. PIN tetap dipakai sebagai cadangan.',
+                    'Open the app faster without typing the PIN. The PIN stays as a backup.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: Text(tr('Tidak', 'No')),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: Text(tr('Ya', 'Yes')),
+                  ),
+                ],
+              ),
+            ) ??
+            false;
+      }
+      await _lock.enable(pin, biometrics: biometrics);
+    } else {
+      final pin = await confirmCurrentPin(
+        context,
+        _lock,
+        title: tr(
+          'Masukkan PIN untuk mematikan kunci',
+          'Enter your PIN to turn the lock off',
+        ),
+      );
+      if (pin == null) return;
+      await _lock.disable(pin: pin);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _changePin() async {
+    final old = await confirmCurrentPin(context, _lock);
+    if (old == null || !mounted) return;
+    final next = await chooseNewPin(context);
+    if (next == null) return;
+    final ok = await _lock.changePin(old, next);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? tr('PIN diganti.', 'PIN changed.')
+              : tr('PIN tidak bisa diganti.', 'The PIN could not be changed.'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickLockTimeout() async {
+    final options = <int, String>{
+      0: tr('Langsung', 'Immediately'),
+      60: tr('Setelah 1 menit', 'After 1 minute'),
+      300: tr('Setelah 5 menit', 'After 5 minutes'),
+    };
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            for (final e in options.entries)
+              ListTile(
+                leading: Icon(
+                  _lock.timeoutSeconds == e.key
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text(e.value),
+                onTap: () => Navigator.of(ctx).pop(e.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    await _lock.setTimeoutSeconds(chosen);
+    if (mounted) setState(() {});
+  }
+
+  String get _lockTimeoutLabel => switch (_lock.timeoutSeconds) {
+    0 => tr('Langsung', 'Immediately'),
+    60 => tr('Setelah 1 menit', 'After 1 minute'),
+    300 => tr('Setelah 5 menit', 'After 5 minutes'),
+    final s => '$s s',
+  };
 
   Future<void> _pickCurrency() async {
     final selected = await showModalBottomSheet<String>(
@@ -778,6 +897,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: _voiceAutoSave,
                   onChanged: _toggleVoiceAutoSave,
                 ),
+              ]),
+              section(tr('Keamanan', 'Security'), [
+                SwitchListTile(
+                  secondary: IconBadge(
+                    Icons.lock_outline_rounded,
+                    color: f.saving,
+                    size: 40,
+                  ),
+                  title: Text(tr('Kunci aplikasi', 'App lock')),
+                  subtitle: Text(
+                    tr(
+                      'Minta PIN setiap membuka CoinVlo',
+                      'Ask for a PIN every time CoinVlo opens',
+                    ),
+                  ),
+                  value: _lock.enabled,
+                  onChanged: _toggleLock,
+                ),
+                if (_lock.enabled) ...[
+                  if (_biometricsAvailable)
+                    SwitchListTile(
+                      title: Text(
+                        tr('Sidik jari / wajah', 'Fingerprint / face'),
+                      ),
+                      value: _lock.useBiometrics,
+                      onChanged: (v) async {
+                        await _lock.setBiometrics(v);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ListTile(
+                    title: Text(tr('Kunci setelah', 'Lock after')),
+                    subtitle: Text(_lockTimeoutLabel),
+                    trailing: Icon(Icons.chevron_right, color: cs.outline),
+                    onTap: _pickLockTimeout,
+                  ),
+                  ListTile(
+                    title: Text(tr('Ganti PIN', 'Change PIN')),
+                    trailing: Icon(Icons.chevron_right, color: cs.outline),
+                    onTap: _changePin,
+                  ),
+                ],
               ]),
               section(tr('Bantuan & tutorial', 'Help & tutorial'), [
                 actionTile(

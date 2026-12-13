@@ -20,6 +20,8 @@ import 'package:catatan_keuangan_pintar/services/quick_reply_notification_servic
 import 'package:catatan_keuangan_pintar/services/share_import_service.dart';
 import 'package:catatan_keuangan_pintar/services/detected_transaction_service.dart';
 import 'package:catatan_keuangan_pintar/services/home_widget_service.dart';
+import 'package:catatan_keuangan_pintar/screens/app_lock_screen.dart';
+import 'package:catatan_keuangan_pintar/services/app_lock_service.dart';
 import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/active_space.dart';
@@ -72,6 +74,10 @@ Future<void> main() async {
 
       try {
         AppLogger.info('🚀 Starting app initialization...');
+
+        // First of all: an app lock that is on starts locked, whatever else
+        // fails to start.
+        await AppLockService.instance.load();
 
         // Load public client config (.env.client); privileged keys never ship
         AppLogger.info('📁 Loading .env.client...');
@@ -416,10 +422,12 @@ class _MyAppState extends State<MyApp> {
       routerConfig: AppRouter.router,
       locale: appLocale,
       builder: (context, child) {
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: child ?? const SizedBox.shrink(),
+        return AppLockGate(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       localizationsDelegates: const [

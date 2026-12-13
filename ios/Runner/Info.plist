@@ -62,6 +62,8 @@
 	<true/>
 	
 	<!-- CRITICAL: Camera & Photo Library permissions for OCR receipt scanning -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID dipakai untuk membuka CoinVlo jika kunci aplikasi diaktifkan</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Aplikasi memerlukan akses kamera untuk memindai struk belanja dan mengenali teks secara otomatis</string>
 	<key>NSPhotoLibraryUsageDescription</key>
