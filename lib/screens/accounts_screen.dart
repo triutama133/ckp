@@ -1029,7 +1029,8 @@ class AccountsScreen extends HookWidget {
         // while building is an error in debug builds and in tests.
         if (accountsShowcaseContext.value != showcaseContext) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) accountsShowcaseContext.value = showcaseContext;
+            if (context.mounted)
+              accountsShowcaseContext.value = showcaseContext;
           });
         }
         return Scaffold(
