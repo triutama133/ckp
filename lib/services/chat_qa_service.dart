@@ -65,6 +65,13 @@ class ChatQaService {
           periodLabel: periodLabel,
           groupId: groupId,
         );
+      case 'why_spend':
+        return _answerWhySpend(
+          start: start,
+          end: end,
+          periodLabel: periodLabel,
+          groupId: groupId,
+        );
       case 'safe_spend':
         final snap = await CashflowService.instance.loadSnapshot(
           groupId: groupId,
@@ -502,5 +509,146 @@ class ChatQaService {
       ),
     );
     return ChatQueryAnswer(text: buf.toString());
+  }
+
+  static Future<ChatQueryAnswer> _answerWhySpend({
+    required DateTime start,
+    required DateTime end,
+    required String periodLabel,
+    String? groupId,
+  }) async {
+    bool isExpenseTx(TransactionModel t) =>
+        countsAsExpense(isIncome: t.isIncome, type: t.type, goalId: t.goalId);
+
+    final currTxs = await DBService.instance.getTransactionsBetween(
+      start,
+      end,
+      groupId: groupId,
+    );
+    final currSpent = currTxs.where(isExpenseTx).toList();
+    if (currSpent.isEmpty) {
+      return ChatQueryAnswer(
+        text: tr(
+          '🔍 Belum ada pengeluaran pada $periodLabel untuk dianalisis.',
+          '🔍 No expenses recorded in $periodLabel to analyze yet.',
+        ),
+      );
+    }
+
+    final span = end.difference(start);
+    final prevEnd = start.subtract(const Duration(milliseconds: 1));
+    final prevStart = prevEnd.subtract(span);
+    final prevTxs = await DBService.instance.getTransactionsBetween(
+      prevStart,
+      prevEnd,
+      groupId: groupId,
+    );
+    final prevSpent = prevTxs.where(isExpenseTx).toList();
+
+    Map<String, double> groupByCat(List<TransactionModel> rows) {
+      final map = <String, double>{};
+      for (final t in rows) {
+        final name = (t.category ?? '').trim().isEmpty
+            ? tr('Lainnya', 'Other')
+            : t.category!.trim();
+        map[name] = (map[name] ?? 0) + t.amount;
+      }
+      return map;
+    }
+
+    final currCats = groupByCat(currSpent);
+    final prevCats = groupByCat(prevSpent);
+    final currTotal = currSpent.fold<double>(0, (s, t) => s + t.amount);
+    final prevTotal = prevSpent.fold<double>(0, (s, t) => s + t.amount);
+
+    final spikes = currCats.entries.map((e) {
+      final prevVal = prevCats[e.key] ?? 0.0;
+      return (
+        category: e.key,
+        current: e.value,
+        previous: prevVal,
+        delta: e.value - prevVal,
+      );
+    }).toList()..sort((a, b) => b.delta.compareTo(a.delta));
+
+    final outliers = [...currSpent]
+      ..sort((a, b) => b.amount.compareTo(a.amount));
+    final cashflow = await CashflowService.instance.loadSnapshot(
+      groupId: groupId,
+    );
+
+    final buf = StringBuffer();
+    if (prevTotal > 0) {
+      final diff = currTotal - prevTotal;
+      final pct = (diff / prevTotal * 100).round();
+      final trendLine = diff > 0
+          ? tr(
+              '📈 Pengeluaran $periodLabel naik ${pct.abs()}% (+${formatCurrency(diff)}) menjadi ${formatCurrency(currTotal)} dibanding periode sebelumnya (${formatCurrency(prevTotal)}).',
+              '📈 Spending in $periodLabel is up ${pct.abs()}% (+${formatCurrency(diff)}) to ${formatCurrency(currTotal)} vs ${formatCurrency(prevTotal)} prior.',
+            )
+          : tr(
+              '📉 Pengeluaran $periodLabel sebenarnya turun ${pct.abs()}% (${formatCurrency(diff.abs())}) ke ${formatCurrency(currTotal)}, namun beberapa pos tetap dominan:',
+              '📉 Spending in $periodLabel is actually down ${pct.abs()}% (${formatCurrency(diff.abs())}) to ${formatCurrency(currTotal)}, driven mainly by:',
+            );
+      buf.writeln(trendLine);
+    } else {
+      buf.writeln(
+        tr(
+          '🔍 Total pengeluaran $periodLabel: ${formatCurrency(currTotal)}. Pemicu utamanya:',
+          '🔍 Total spending in $periodLabel: ${formatCurrency(currTotal)}. Top drivers:',
+        ),
+      );
+    }
+
+    buf.writeln(tr('🔥 Pemicu kategori:', '🔥 Category drivers:'));
+    for (final s in spikes.take(2)) {
+      if (s.previous > 0 && s.delta > 0) {
+        final pct = (s.delta / s.previous * 100).round();
+        buf.writeln(
+          '  • ${s.category}: ${formatCurrency(s.current)} (+${formatCurrency(s.delta)} / +$pct%)',
+        );
+      } else {
+        final share = currTotal > 0 ? (s.current / currTotal * 100).round() : 0;
+        buf.writeln(
+          '  • ${s.category}: ${formatCurrency(s.current)} ($share%)',
+        );
+      }
+    }
+
+    if (outliers.isNotEmpty) {
+      final topOne = outliers.first;
+      final title = (topOne.description ?? '').trim().isNotEmpty
+          ? topOne.description!.trim()
+          : (topOne.category ?? tr('Transaksi', 'Transaction'));
+      buf.writeln(
+        tr(
+          '💸 Transaksi terbesar: $title (${formatCurrency(topOne.amount)})',
+          '💸 Largest single spend: $title (${formatCurrency(topOne.amount)})',
+        ),
+      );
+    }
+
+    if (cashflow.activeInstallmentMonthlyTotal > 0) {
+      buf.writeln(
+        tr(
+          '💳 Beban cicilan rutin: ${formatCurrency(cashflow.activeInstallmentMonthlyTotal)}/bln',
+          '💳 Recurring installment load: ${formatCurrency(cashflow.activeInstallmentMonthlyTotal)}/mo',
+        ),
+      );
+    }
+
+    if (cashflow.dailySafeToSpend > 0) {
+      buf.write(
+        tr(
+          '🛡️ Sisa batas aman jajan: ${formatCurrency(cashflow.dailySafeToSpend)}/hari.',
+          '🛡️ Safe-to-spend remaining: ${formatCurrency(cashflow.dailySafeToSpend)}/day.',
+        ),
+      );
+    }
+
+    return ChatQueryAnswer(
+      text: buf.toString().trimRight(),
+      transactions: outliers.take(3).toList(),
+    );
   }
 }

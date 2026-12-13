@@ -1714,7 +1714,11 @@ class ChatScreen extends HookWidget {
       return recent.isEmpty ? null : recent.first;
     }
 
-    Future<bool> handleFollowUpEdit(String text) async {
+    Future<bool> handleFollowUpEdit(
+      String text,
+      String id,
+      DateTime timestamp,
+    ) async {
       final quotedTx = replyTarget.value?['tx'] as TransactionModel?;
       final low = text.trim().toLowerCase();
       if (quotedTx != null && (low == 'hapus' || low == 'delete')) {
@@ -1723,11 +1727,53 @@ class ChatScreen extends HookWidget {
         return true;
       }
 
-      final edit = parseFollowUpEdit(text);
-      if (edit == null) return false;
-      final tx = await resolveLastTx();
+      // Chained addition right after a saved entry ("tambah parkir 5rb",
+      // "nambah es teh 8rb"): inherits previous tx's account & date when omitted.
+      var chained = parseChainedAddFollowUp(text);
+      if (chained != null) {
+        // "tambah cicilan hp 600rb x 6" or "tambah hutang budi 50rb" are
+        // commands, not one more line on the last entry: only chain what
+        // would have been an ordinary entry anyway.
+        final whole = await ParserService.instance.parseIntent(
+          text,
+          groupId: selectedGroupId.value,
+        );
+        if (whole['intent'] != 'create') chained = null;
+      }
+      if (chained != null) {
+        final prev = await resolveLastTx();
+        if (prev != null) {
+          final parsed = await ParserService.instance.parseText(
+            chained.rawEntry,
+            groupId: selectedGroupId.value,
+            useDefaultAccount: prev.accountId == null,
+          );
+          if (parsed != null) {
+            var enriched = await applyLearned(parsed, chained.rawEntry);
+            if (enriched.accountId == null && prev.accountId != null) {
+              final prevAcc = await DBService.instance.getAccount(
+                prev.accountId!,
+              );
+              enriched = enriched.copyWith(
+                accountId: prev.accountId,
+                accountName: prevAcc?.name,
+              );
+            }
+            if (parsed.date == null) {
+              enriched = enriched.copyWith(date: prev.date);
+            }
+            replyTarget.value = null;
+            await saveSingle(convertForeign(enriched), id, timestamp);
+            return true;
+          }
+        }
+      }
+
+      final edits = parseCompoundFollowUpEdits(text);
+      if (edits.isEmpty) return false;
+      final initialTx = await resolveLastTx();
       replyTarget.value = null;
-      if (tx == null) {
+      if (initialTx == null) {
         await sendSystemReply(
           tr(
             'Belum ada transaksi terbaru untuk diubah.',
@@ -1738,100 +1784,107 @@ class ChatScreen extends HookWidget {
         return true;
       }
 
-      switch (edit.kind) {
-        case FollowUpEditKind.amount:
-          final amount =
-              parseAmount(edit.value) ?? parseFlexibleAmount(edit.value);
-          if (amount == null || amount <= 0) return false;
-          await applyNewAmount(tx.id, amount);
-          return true;
-        case FollowUpEditKind.category:
-          final resolved = await resolveCategoryName(edit.value, tx.isIncome);
-          await changeCategoryTo(tx, tx.description ?? '', resolved);
-          return true;
-        case FollowUpEditKind.account:
-          final accounts = await DBService.instance.getAccounts();
-          final scoped = accounts.where((a) {
-            if (selectedGroupId.value != null) {
-              return a.scope == 'group' && a.groupId == selectedGroupId.value;
+      var appliedAny = false;
+      for (final edit in edits) {
+        final tx =
+            await DBService.instance.getTransactionById(initialTx.id) ??
+            initialTx;
+        switch (edit.kind) {
+          case FollowUpEditKind.amount:
+            final amount =
+                parseAmount(edit.value) ?? parseFlexibleAmount(edit.value);
+            if (amount == null || amount <= 0) continue;
+            await applyNewAmount(tx.id, amount);
+            appliedAny = true;
+          case FollowUpEditKind.category:
+            final resolved = await resolveCategoryName(edit.value, tx.isIncome);
+            await changeCategoryTo(tx, tx.description ?? '', resolved);
+            appliedAny = true;
+          case FollowUpEditKind.account:
+            final accounts = await DBService.instance.getAccounts();
+            final scoped = accounts.where((a) {
+              if (selectedGroupId.value != null) {
+                return a.scope == 'group' && a.groupId == selectedGroupId.value;
+              }
+              return a.scope == 'personal' || a.groupId == null;
+            }).toList();
+            final needle = edit.value.toLowerCase();
+            final matched = scoped
+                .where((a) => a.name.toLowerCase().contains(needle))
+                .firstOrNull;
+            if (matched == null) {
+              await sendSystemReply(
+                tr(
+                  'Akun "${edit.value}" tidak ditemukan.',
+                  'Account "${edit.value}" was not found.',
+                ),
+                groupId: selectedGroupId.value,
+              );
+              return true;
             }
-            return a.scope == 'personal' || a.groupId == null;
-          }).toList();
-          final needle = edit.value.toLowerCase();
-          final matched = scoped
-              .where((a) => a.name.toLowerCase().contains(needle))
-              .firstOrNull;
-          if (matched == null) {
+            await DBService.instance.updateTransactionEdited(
+              tx,
+              tx.copyWith(accountId: matched.id),
+            );
+            await refreshTx(tx.id);
             await sendSystemReply(
               tr(
-                'Akun "${edit.value}" tidak ditemukan.',
-                'Account "${edit.value}" was not found.',
+                '✓ Akun diubah ke ${matched.name}.',
+                '✓ Account updated to ${matched.name}.',
               ),
               groupId: selectedGroupId.value,
             );
+            appliedAny = true;
+          case FollowUpEditKind.date:
+            final dt = parseFollowUpDateToken(edit.value);
+            if (dt == null) continue;
+            await DBService.instance.updateTransactionEdited(
+              tx,
+              tx.copyWith(date: dt),
+            );
+            await refreshTx(tx.id);
+            await sendSystemReply(
+              tr(
+                '✓ Tanggal diubah ke ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
+                '✓ Date updated to ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
+              ),
+              groupId: selectedGroupId.value,
+            );
+            appliedAny = true;
+          case FollowUpEditKind.duplicate:
+            final now = DateTime.now();
+            final copy = TransactionModel(
+              id: uuid.v4(),
+              amount: tx.amount,
+              currency: tx.currency,
+              category: tx.category,
+              description: tx.description,
+              date: now,
+              createdAt: now,
+              isIncome: tx.isIncome,
+              type: tx.type,
+              scope: tx.scope,
+              groupId: selectedGroupId.value,
+              accountId: tx.accountId,
+              goalId: tx.goalId,
+            );
+            await TransactionRecorder.record(copy);
+            lastSavedTxs.value = [copy];
+            await sendSystemReply(
+              '${tr('✓ Dicatat lagi', '✓ Duplicated')}: ${transactionTitle(copy)} ${formatCurrency(copy.amount, currencyCode: copy.currency)}\n${await monthLine(now)}',
+              tx: copy,
+              groupId: selectedGroupId.value,
+            );
             return true;
-          }
-          await DBService.instance.updateTransactionEdited(
-            tx,
-            tx.copyWith(accountId: matched.id),
-          );
-          await refreshTx(tx.id);
-          await sendSystemReply(
-            tr(
-              '✓ Akun diubah ke ${matched.name}.',
-              '✓ Account updated to ${matched.name}.',
-            ),
-            groupId: selectedGroupId.value,
-          );
-          return true;
-        case FollowUpEditKind.date:
-          final dt = parseFollowUpDateToken(edit.value);
-          if (dt == null) return false;
-          await DBService.instance.updateTransactionEdited(
-            tx,
-            tx.copyWith(date: dt),
-          );
-          await refreshTx(tx.id);
-          await sendSystemReply(
-            tr(
-              '✓ Tanggal diubah ke ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
-              '✓ Date updated to ${formatLocalizedDate(dt, 'd MMM yyyy')}.',
-            ),
-            groupId: selectedGroupId.value,
-          );
-          return true;
-        case FollowUpEditKind.duplicate:
-          final now = DateTime.now();
-          final copy = TransactionModel(
-            id: uuid.v4(),
-            amount: tx.amount,
-            currency: tx.currency,
-            category: tx.category,
-            description: tx.description,
-            date: now,
-            createdAt: now,
-            isIncome: tx.isIncome,
-            type: tx.type,
-            scope: tx.scope,
-            groupId: selectedGroupId.value,
-            accountId: tx.accountId,
-            goalId: tx.goalId,
-          );
-          await TransactionRecorder.record(copy);
-          lastSavedTxs.value = [copy];
-          await sendSystemReply(
-            '${tr('✓ Dicatat lagi', '✓ Duplicated')}: ${transactionTitle(copy)} ${formatCurrency(copy.amount, currencyCode: copy.currency)}\n${await monthLine(now)}',
-            tx: copy,
-            groupId: selectedGroupId.value,
-          );
-          return true;
+        }
       }
+      return appliedAny;
     }
 
     // Parse and act on a message (not an answer to a pending question).
     Future<void> handleText(String text, String id, DateTime timestamp) async {
-      // Natural follow-up edit on the quoted or last transaction ("ubah jadi 35rb", "pakai BCA", etc.)
-      if (await handleFollowUpEdit(text)) return;
+      // Natural follow-up edit or chained add ("ubah jadi 35rb", "tambah parkir 5rb", etc.)
+      if (await handleFollowUpEdit(text, id, timestamp)) return;
 
       // Parse as normal message using parseIntent to handle batch transactions and commands
       final intent = await ParserService.instance.parseIntent(
@@ -2333,10 +2386,16 @@ class ChatScreen extends HookWidget {
         }
 
         if (transactions.length > 1) {
+          final enrichedBatch = <ParsedTransaction>[
+            for (final item in transactions)
+              convertForeign(
+                await applyLearned(item, item.description ?? text),
+              ),
+          ];
           // Batch transactions - ask before saving
-          pendingBatch.value = {'batch': transactions, 'messageId': id};
+          pendingBatch.value = {'batch': enrichedBatch, 'messageId': id};
           final card = BatchCardData(
-            items: [...transactions],
+            items: [...enrichedBatch],
             onEdit: (i) {
               if (pendingBatch.value != null) batchEditRef(i + 1);
             },
@@ -2344,7 +2403,7 @@ class ChatScreen extends HookWidget {
           );
           batchCard.value = card;
           await sendSystemReply(
-            batchSummary(transactions),
+            batchSummary(enrichedBatch),
             card: card,
             groupId: selectedGroupId.value,
           );

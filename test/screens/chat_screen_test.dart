@@ -499,4 +499,39 @@ void main() {
     expect(txs.single.description, contains(r'$5'));
     await finishScreenTest(tester);
   });
+
+  testWidgets('"tambah ..." after an entry stays a command when it is one', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await tester.runAsync(
+      () => ParserService.instance.parseIntent('makan 20rb'),
+    );
+    await send(tester, 'makan 20rb');
+    expect(await saved(tester), hasLength(1));
+
+    await send(tester, 'tambah cicilan hp 600rb x 6');
+    final plans = await tester.runAsync(
+      () => DBService.instance.getActiveInstallments(),
+    );
+    expect(plans, hasLength(1));
+    expect(plans!.single.monthlyAmount, 600000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('"tambah parkir 5rb" is one more entry on the last one', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await tester.runAsync(
+      () => ParserService.instance.parseIntent('makan 20rb'),
+    );
+    await send(tester, 'makan 20rb');
+    await send(tester, 'tambah parkir 5rb');
+    final txs = await saved(tester);
+    expect(txs, hasLength(2));
+    expect(txs.first.amount, 5000);
+    expect(txs.first.category, 'Transport');
+    await finishScreenTest(tester);
+  });
 }

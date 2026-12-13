@@ -52,6 +52,12 @@ class ChatCommandService {
           groupId: groupId,
           messageId: messageId,
         );
+      case 'compound_expense_iou':
+        return _executeCompoundExpenseIou(
+          intent,
+          groupId: groupId,
+          messageId: messageId,
+        );
       case 'iou_settle':
         return _executeIouSettle(
           intent,
@@ -803,6 +809,139 @@ class ChatCommandService {
                   '  • From $person: ${formatCurrency(amount, currencyCode: currency)}\n'
                   '  • Balance updated. Type "pay $person back" when settled.',
             ),
+    );
+  }
+
+  /// Handles compound sentences such as
+  /// `"servis motor 450rb tapi 150rb ditalangin Andi"` or
+  /// `"makan 120rb tapi 40rb talangin Budi"`: records the net expense cleanly
+  /// alongside the receivable or payable IOU without double-counting cash.
+  static Future<ChatCommandResult> _executeCompoundExpenseIou(
+    Map<String, dynamic> intent, {
+    String? groupId,
+    required String messageId,
+  }) async {
+    final totalAmount = (intent['totalAmount'] as num?)?.toDouble() ?? 0;
+    final iouAmount = (intent['iouAmount'] as num?)?.toDouble() ?? 0;
+    final direction = intent['direction']?.toString() ?? 'receivable';
+    final person = intent['person']?.toString().trim() ?? tr('Teman', 'Friend');
+    final expenseClause = intent['expenseClause']?.toString() ?? '';
+    final raw = intent['raw']?.toString() ?? '';
+    final date = (intent['date'] as DateTime?) ?? DateTime.now();
+
+    final parsed = await ParserService.instance.parseText(
+      expenseClause.isNotEmpty ? expenseClause : raw,
+      groupId: groupId,
+    );
+    final currency =
+        parsed?.currency ??
+        intent['currency']?.toString() ??
+        CurrencyService.instance.code;
+    final accounts = await _scopedAccounts(groupId);
+    final resolvedAccountId =
+        parsed?.accountId ?? (accounts.length == 1 ? accounts.first.id : null);
+    final now = DateTime.now();
+    final scope = groupId == null ? 'personal' : 'group';
+    final isRecv = direction == 'receivable';
+    final outOfPocket = (totalAmount - iouAmount).clamp(0.0, totalAmount);
+
+    final createdTxs = <TransactionModel>[];
+    // Fronted for a friend: only my own part is my spending, the rest is money
+    // owed to me. A friend covered part of my bill: the whole bill was my
+    // spending, and their part is money I borrowed (so the account only loses
+    // what I paid myself, and the debt repayment later is not spending again).
+    final myExpense = isRecv ? outOfPocket : totalAmount;
+    if (myExpense > 0) {
+      final expenseTx = TransactionModel(
+        id: _uuid.v4(),
+        messageId: messageId,
+        amount: myExpense,
+        currency: currency,
+        category: parsed?.category ?? 'Other',
+        description: parsed?.description ?? expenseClause,
+        date: date,
+        createdAt: now,
+        isIncome: false,
+        type: 'expense',
+        accountId: resolvedAccountId,
+        scope: scope,
+        groupId: groupId,
+      );
+      await TransactionRecorder.record(expenseTx);
+      createdTxs.add(expenseTx);
+    }
+
+    String? iouTxId;
+    if (iouAmount > 0) {
+      iouTxId = _uuid.v4();
+      final iouTx = TransactionModel(
+        id: iouTxId,
+        messageId: messageId,
+        amount: iouAmount,
+        currency: currency,
+        category: isRecv
+            ? tr('Talangan / Piutang', 'Receivable / Reimburse')
+            : tr('Hutang', 'Payable / Loan'),
+        description: isRecv
+            ? '${tr('Talangan untuk', 'Fronted for')} $person'
+            : '${tr('Dibayarin', 'Covered by')} $person',
+        date: date,
+        createdAt: now,
+        isIncome: !isRecv,
+        type: isRecv ? 'receivable_out' : 'debt_in',
+        accountId: resolvedAccountId,
+        scope: scope,
+        groupId: groupId,
+      );
+      await TransactionRecorder.record(iouTx);
+      createdTxs.add(iouTx);
+    }
+
+    await DBService.instance.insertIou(
+      IouEntry(
+        id: 'iou_${_uuid.v4()}',
+        direction: direction,
+        person: person,
+        amount: iouAmount,
+        currency: currency,
+        note: raw,
+        accountId: resolvedAccountId,
+        txId: iouTxId,
+        scope: scope,
+        groupId: groupId,
+        createdAt: now,
+      ),
+    );
+
+    final desc = (parsed?.description ?? expenseClause).trim();
+    final reply = isRecv
+        ? tr(
+            '✓ Tercatat ($desc):\n'
+                '  • Beban pribadimu: ${formatCurrency(outOfPocket, currencyCode: currency)}\n'
+                '  • Piutang / talangan $person: ${formatCurrency(iouAmount, currencyCode: currency)}\n'
+                'Ketik "$person udah bayar" saat diganti.',
+            '✓ Logged ($desc):\n'
+                '  • Your net expense: ${formatCurrency(outOfPocket, currencyCode: currency)}\n'
+                '  • Receivable from $person: ${formatCurrency(iouAmount, currencyCode: currency)}\n'
+                'Type "$person paid back" when settled.',
+          )
+        : tr(
+            '✓ Tercatat ($desc):\n'
+                '  • Total pengeluaran: ${formatCurrency(totalAmount, currencyCode: currency)}\n'
+                '  • Dibayar langsung: ${formatCurrency(outOfPocket, currencyCode: currency)}\n'
+                '  • Hutang ke $person: ${formatCurrency(iouAmount, currencyCode: currency)}\n'
+                'Ketik "bayar hutang ke $person" saat melunasi.',
+            '✓ Logged ($desc):\n'
+                '  • Total expense: ${formatCurrency(totalAmount, currencyCode: currency)}\n'
+                '  • Paid out of pocket: ${formatCurrency(outOfPocket, currencyCode: currency)}\n'
+                '  • Payable to $person: ${formatCurrency(iouAmount, currencyCode: currency)}\n'
+                'Type "pay $person back" when settled.',
+          );
+
+    return ChatCommandResult(
+      handled: true,
+      transactions: createdTxs,
+      replyText: reply,
     );
   }
 

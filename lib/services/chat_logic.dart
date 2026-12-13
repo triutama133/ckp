@@ -195,6 +195,74 @@ class FollowUpEdit {
   const FollowUpEdit(this.kind, this.value);
 }
 
+class ChainedAddFollowUp {
+  final String rawEntry;
+
+  const ChainedAddFollowUp(this.rawEntry);
+}
+
+/// Detects natural chained additions right after saving an expense/income,
+/// such as `"tambah parkir 5rb"`, `"nambah es teh 8rb"`, or `"sekalian tip 10rb"`,
+/// so the new entry inherits the previous transaction's date and account when unspecified.
+ChainedAddFollowUp? parseChainedAddFollowUp(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty || !RegExp(r'\d').hasMatch(trimmed)) return null;
+  final m = RegExp(
+    r'^(?:tambah(?:in)?|nambah(?:in)?|plus|sekalian|oh\s+ya\s+sama|sama\s+juga|add)\s+(.+)$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (m == null) return null;
+  final rest = m.group(1)!.trim();
+  if (rest.length < 3 || !RegExp(r'\d').hasMatch(rest)) return null;
+  return ChainedAddFollowUp(rest);
+}
+
+/// Parses one or more follow-up corrections in a single reply, e.g.
+/// `"salah, harusnya 45rb pakai BCA"` -> `[amount: 45rb, account: BCA]`.
+List<FollowUpEdit> parseCompoundFollowUpEdits(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return const [];
+
+  final stripped = trimmed.replaceFirst(
+    RegExp(
+      r'^(?:(?:eh+|oh|oops|ups|loh|lho|maaf|sorry|salah|bukan|keliru)[,!.\s]+)+',
+      caseSensitive: false,
+    ),
+    '',
+  );
+
+  // Split either on explicit connectors ("," / "terus" / "dan") or right
+  // before a second attribute clause ("45rb pakai BCA", "kemarin kategori Makan").
+  final parts = stripped
+      .split(
+        RegExp(
+          r'\s*(?:,|;|\b(?:terus|trus|dan|sama|and|then|also)\b)\s*'
+          r'|\s+(?=(?:pakai|pake|via|lewat|use|using|paid\s+with|(?:ganti|ubah|pindah(?:kan)?|change|edit|move)\s+(?:kategori|category|tanggal|tgl|date)|kategori|category)\b)',
+          caseSensitive: false,
+        ),
+      )
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  if (parts.length >= 2) {
+    final edits = <FollowUpEdit>[];
+    var valid = true;
+    for (final part in parts) {
+      final parsed = parseFollowUpEdit(part);
+      if (parsed == null) {
+        valid = false;
+        break;
+      }
+      edits.add(parsed);
+    }
+    if (valid && edits.isNotEmpty) return edits;
+  }
+
+  final single = parseFollowUpEdit(trimmed);
+  return single != null ? [single] : const [];
+}
+
 /// Detects natural follow-up commands targeting the most recently saved
 /// transaction in Chat, such as:
 /// - "ubah jadi 35rb" / "ganti jadi 50000" / "change to 15"

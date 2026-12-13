@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:catatan_keuangan_pintar/services/fasttext_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_utils.dart';
+import 'package:catatan_keuangan_pintar/services/semantic_text_engine.dart';
 import 'package:catatan_keuangan_pintar/services/typo_fix.dart';
 
 class ParsedTransaction {
@@ -1074,6 +1075,28 @@ class ParserService {
             finalType = _customCategoriesCache
                 .firstWhere((c) => c.name == bestCat)
                 .type;
+          }
+        }
+
+        // Level 2 on-device semantic inference for unseen product/merchant terms.
+        // Two cautions, found by comparing it with the rules on 57 phrases:
+        // - a giving verb ("ngasih ibu 100rb") says nothing about what the money
+        //   was for, and "ibu" alone would suggest Kids & Family: the chat asks;
+        // - a payment category the rules already found ("topup gopay" is
+        //   E-Wallet) is only replaced by a very sure guess.
+        final givesToPerson = RegExp(
+          r'\b(?:ngasih|ngasi|kasih|memberi|ngirim|kirim|transfer|nitip)\b',
+        ).hasMatch(lower);
+        if (foundCategory == null && !givesToPerson) {
+          final semCat = SemanticTextEngine.instance.predictCategory(
+            text,
+            preferredType: finalType,
+            customCategories: _customLoaded ? _customCategoriesCache : const [],
+          );
+          if (semCat != null &&
+              semCat.category != 'Other' &&
+              (paymentCategory == null || semCat.score >= 0.85)) {
+            foundCategory = semCat.category;
           }
         }
 
@@ -2142,6 +2165,11 @@ class ParserService {
       return {...iouSettleCmd, 'period': period, 'raw': text};
     }
 
+    final compoundIouCmd = _parseCompoundExpenseIouCommand(text, lower);
+    if (compoundIouCmd != null) {
+      return {...compoundIouCmd, 'period': period, 'raw': text};
+    }
+
     final iouCmd = _parseIouCreateCommand(text, lower);
     if (iouCmd != null) {
       return {...iouCmd, 'period': period, 'raw': text};
@@ -2253,6 +2281,21 @@ class ParserService {
         'groupId': resolvedGroupId,
         'raw': originalText,
       };
+    }
+
+    // Level 2 semantic intent recognition for natural phrasing without amounts
+    if (_parseAmount(text) == null) {
+      final semanticIntent = SemanticTextEngine.instance.classifyIntent(text);
+      if (semanticIntent != null && semanticIntent.intent == 'query') {
+        return {
+          'intent': 'query',
+          'confidence': semanticIntent.confidence,
+          'queryType': semanticIntent.queryType,
+          'target': null,
+          'period': period,
+          'raw': originalText,
+        };
+      }
     }
 
     // 6) fallback: return unknown with low confidence
@@ -2657,6 +2700,13 @@ class ParserService {
       r'\b(cashflow|arus\s+kas|proyeksi|forecast|tagihan\s+(?:mendatang|minggu\s+depan|bulan\s+ini)|upcoming\s+bills|running\s+hot)\b',
     ).hasMatch(normalized)) {
       return const {'queryType': 'cashflow', 'target': null};
+    }
+
+    // Diagnostic "why" spending query: "kenapa bulan ini boros?", "kok duit cepat habis?", "why did I spend so much?"
+    if (RegExp(
+      r'\b(?:kenapa|mengapa|knp|kok|why)\b.*\b(?:boros|boncos|cepat\s+habis|cepet\s+habis|habis|naik|bengkak|membengkak|melonjak|spend\s+so\s+much|spending\s+spike|running\s+out)\b',
+    ).hasMatch(normalized)) {
+      return const {'queryType': 'why_spend', 'target': null};
     }
 
     // Biggest spending: "pengeluaran terbesar", "biggest expense this month",
@@ -3177,6 +3227,73 @@ class ParserService {
       'targetBalance': amount,
       'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
       'date': _parseDate(text),
+    };
+  }
+
+  /// Parses compound "expense + partial IOU/reimburse" thoughts in one turn,
+  /// e.g. `"servis motor 450rb tapi 150rb ditalangin Andi"` or
+  /// `"makan 120rb, 40rb talangin Budi"`.
+  Map<String, dynamic>? _parseCompoundExpenseIouCommand(
+    String text,
+    String lower,
+  ) {
+    final m = RegExp(
+      r'^(.+?)\s*(?:,|\btapi(?:nya)?\b|\bnamun\b|\bbut\b)\s*(.+)$',
+      caseSensitive: false,
+    ).firstMatch(text.trim());
+    if (m == null) return null;
+
+    final left = m.group(1)!.trim();
+    final right = m.group(2)!.trim();
+    final rightLow = right.toLowerCase();
+
+    final isPayableClause = RegExp(
+      r'\b(?:ditalangin|ditalangi|dibayarin|dibayar\s+dulu\s+(?:oleh|sama)|ditanggung\s+dulu\s+(?:oleh|sama))\b',
+    ).hasMatch(rightLow);
+    final isRecvClause = RegExp(
+      r'\b(?:talangin|talangi|nalangin|bayarin|patungan|reimburs\w*|punya\s+[a-z])\b',
+    ).hasMatch(rightLow);
+    if (!isPayableClause && !isRecvClause) return null;
+
+    final totalAmount = _parseAmount(left);
+    final iouAmount = _parseAmount(right);
+    if (totalAmount == null ||
+        iouAmount == null ||
+        totalAmount <= 0 ||
+        iouAmount <= 0 ||
+        iouAmount >= totalAmount) {
+      return null;
+    }
+
+    String person = '';
+    final personMatch = RegExp(
+      r'\b(?:ditalangin|ditalangi|dibayarin|talangin|talangi|nalangin|bayarin|patungan|reimburs\w*|punya|sama|oleh|ke|for|by)\s+([a-z][a-z0-9\-]{1,20})',
+      caseSensitive: false,
+    ).firstMatch(rightLow);
+    const ignore = {'aku', 'saya', 'gue', 'gw', 'dulu', 'aja', 'rp', 'idr'};
+    if (personMatch != null) {
+      final cand = personMatch.group(1)!.trim();
+      if (cand.isNotEmpty && !ignore.contains(cand)) {
+        person = cand[0].toUpperCase() + cand.substring(1);
+      }
+    }
+    if (person.isEmpty && RegExp(r'\breimburs\w*\b').hasMatch(rightLow)) {
+      person = tr('Kantor / Reimburse', 'Office / Reimburse');
+    } else if (person.isEmpty) {
+      person = tr('Teman', 'Friend');
+    }
+
+    return {
+      'intent': 'compound_expense_iou',
+      'confidence': 0.91,
+      'direction': isPayableClause ? 'payable' : 'receivable',
+      'totalAmount': totalAmount,
+      'iouAmount': iouAmount,
+      'person': person,
+      'expenseClause': left,
+      'currency': parseCurrencyCode(text) ?? CurrencyService.instance.code,
+      'date': _parseDate(text),
+      'raw': text,
     };
   }
 
