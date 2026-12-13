@@ -1,5 +1,6 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/app_lock_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/exchange_rates_screen.dart';
 import 'package:catatan_keuangan_pintar/services/app_lock_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
@@ -276,10 +277,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
-    if (selected != null) {
-      await CurrencyService.instance.setCurrency(selected);
-      if (mounted) setState(() {});
-    }
+    if (selected == null || selected == CurrencyService.instance.code) return;
+    if (!mounted) return;
+    // Changing the main currency only changes how numbers are shown: records
+    // are not converted. Say so before it happens.
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Ganti mata uang utama?', 'Change the main currency?')),
+        content: Text(
+          tr(
+            'Angka yang sudah tercatat tidak dikonversi. Rp 50.000 akan tampil sebagai ${CurrencySpec.byCode(selected).symbol.trim()}50.000. Untuk mencatat uang dalam mata uang lain, biarkan mata uang utama dan tulis di Chat, mis. "kopi 5 usd".',
+            'Existing records are not converted. 50,000 stays 50,000, only the symbol changes. To record money in another currency, keep your main currency and write it in Chat, e.g. "coffee 5 usd".',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(tr('Batal', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(tr('Ganti saja', 'Change anyway')),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+    await CurrencyService.instance.setCurrency(selected);
+    if (mounted) setState(() {});
   }
 
   // Same code flow as "Lupa password", with the email already filled in.
@@ -896,6 +922,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   value: _voiceAutoSave,
                   onChanged: _toggleVoiceAutoSave,
+                ),
+                actionTile(
+                  icon: Icons.currency_exchange_rounded,
+                  color: f.income,
+                  title: tr('Kurs mata uang', 'Exchange rates'),
+                  subtitle: tr(
+                    'Untuk catatan dalam USD, EUR, SGD dan lainnya',
+                    'For entries in USD, EUR, SGD and others',
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ExchangeRatesScreen(),
+                    ),
+                  ),
                 ),
               ]),
               section(tr('Keamanan', 'Security'), [

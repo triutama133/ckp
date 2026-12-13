@@ -2,7 +2,9 @@ import 'package:uuid/uuid.dart';
 
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
 import 'package:catatan_keuangan_pintar/services/auth_service.dart';
+import 'package:catatan_keuangan_pintar/services/chat_text.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
 import 'package:catatan_keuangan_pintar/services/goal_deposit.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
@@ -80,6 +82,10 @@ class ChatCommandService {
         );
       case 'budget_set':
         return _executeBudgetSet(intent, groupId: groupId);
+      case 'fx_rate':
+        return _executeFxRate(intent);
+      case 'fx_refresh':
+        return _executeFxRefresh();
       case 'split_bill':
         return _executeSplitBill(
           intent,
@@ -89,6 +95,74 @@ class ChatCommandService {
       default:
         return const ChatCommandResult(handled: false, replyText: '');
     }
+  }
+
+  /// "kurs usd 16500" sets the rate, "kurs usd" says what it is now.
+  static Future<ChatCommandResult> _executeFxRate(
+    Map<String, dynamic> intent,
+  ) async {
+    final code = intent['code'] as String;
+    final main = CurrencyService.instance.code;
+    final fx = FxService.instance;
+    final perUnit = (intent['perUnit'] as num?)?.toDouble();
+    if (perUnit != null) {
+      final ok = await fx.setRate(code, perUnit, main);
+      if (!ok) {
+        return ChatCommandResult(
+          handled: true,
+          replyText: tr(
+            'Kurs itu tidak bisa dipakai. Coba: "kurs $code 16500".',
+            'That rate cannot be used. Try: "rate $code 16500".',
+          ),
+        );
+      }
+    }
+    final conv = fx.convert(1, code, main);
+    if (conv == null) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr('Kurs $code belum diketahui.', 'No rate for $code yet.'),
+      );
+    }
+    final source = switch (fx.sourceOf(code)) {
+      FxSource.manual => tr('kamu yang atur', 'set by you'),
+      FxSource.refreshed => tr('dari internet', 'from the internet'),
+      FxSource.builtIn => tr('perkiraan awal', 'rough starting guess'),
+    };
+    final head = perUnit != null
+        ? tr('✓ Kurs diubah', '✓ Rate changed')
+        : tr('Kurs sekarang', 'Current rate');
+    return ChatCommandResult(
+      handled: true,
+      replyText:
+          '💱 $head: ${fxRateText(conv)} ($source)\n${tr('Dipakai untuk catatan berikutnya. Catatan lama tidak berubah.', 'Used for the next entries. Old entries do not change.')}',
+    );
+  }
+
+  /// "perbarui kurs": fetches today's rates from the internet.
+  static Future<ChatCommandResult> _executeFxRefresh() async {
+    final r = await FxService.instance.refresh();
+    if (r == FxRefresh.failed) {
+      return ChatCommandResult(
+        handled: true,
+        replyText: tr(
+          'Kurs belum bisa diperbarui (tidak ada koneksi). Kurs yang ada tetap dipakai.',
+          'Could not refresh the rates (no connection). The current rates stay.',
+        ),
+      );
+    }
+    final main = CurrencyService.instance.code;
+    final lines = <String>[
+      for (final c in CurrencySpec.supported)
+        if (c.code != main)
+          if (FxService.instance.convert(1, c.code, main) case final conv?)
+            fxRateText(conv),
+    ];
+    return ChatCommandResult(
+      handled: true,
+      replyText:
+          '💱 ${tr('Kurs diperbarui', 'Rates refreshed')}:\n${lines.join('\n')}',
+    );
   }
 
   /// "anggaran makan 1jt": sets (or changes) the monthly limit of a category.

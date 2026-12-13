@@ -6,6 +6,7 @@ import 'package:catatan_keuangan_pintar/services/auth_service.dart';
 import 'package:catatan_keuangan_pintar/services/builtin_categories.dart';
 import 'package:catatan_keuangan_pintar/services/category_catalog.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
@@ -36,6 +37,10 @@ class ParsedTransaction {
   /// person anything. The chat asks whether to record it anyway.
   final bool paidByOther;
 
+  /// Set once a foreign amount was turned into the main currency: [amount] is
+  /// then already in the main currency and this keeps what was written.
+  final FxConversion? fx;
+
   ParsedTransaction({
     required this.amount,
     this.currency,
@@ -52,10 +57,13 @@ class ParsedTransaction {
     this.groupId,
     this.splitCount,
     this.paidByOther = false,
+    this.fx,
   });
 
   ParsedTransaction copyWith({
     double? amount,
+    String? currency,
+    FxConversion? fx,
     String? category,
     String? description,
     DateTime? date,
@@ -64,9 +72,23 @@ class ParsedTransaction {
     String? accountId,
     String? accountName,
   }) {
+    // A different amount (my part of a bill) scales what was written with it.
+    final oldFx = this.fx;
+    final scaled =
+        (fx == null && oldFx != null && amount != null && this.amount > 0)
+        ? FxConversion(
+            fromAmount: oldFx.fromAmount * amount / this.amount,
+            fromCurrency: oldFx.fromCurrency,
+            toAmount: amount,
+            toCurrency: oldFx.toCurrency,
+            rate: oldFx.rate,
+            approximate: oldFx.approximate,
+          )
+        : null;
     return ParsedTransaction(
       amount: amount ?? this.amount,
-      currency: currency,
+      currency: currency ?? this.currency,
+      fx: fx ?? scaled ?? this.fx,
       category: category ?? this.category,
       description: description ?? this.description,
       date: date ?? this.date,
@@ -1665,6 +1687,17 @@ class ParserService {
       }
     }
 
+    // Exchange rates come before the question detector: "berapa kurs usd?" is
+    // a rate lookup, not a report question.
+    final fxCmd = _parseFxRateCommand(text, lower);
+    if (fxCmd != null) {
+      return {
+        ...fxCmd,
+        'period': {'isPeriod': false},
+        'raw': text,
+      };
+    }
+
     // 1) reset intent (per kantong/group)
     final resetKeywords = [
       'reset',
@@ -2430,6 +2463,79 @@ class ParserService {
   /// pengeluaran belanja 2jt": setting a monthly limit, not spending money.
   /// Questions about a budget ("sisa budget makan") carry no amount and are
   /// answered elsewhere.
+  static const _fxNames = {
+    'usd': 'USD',
+    'dollar': 'USD',
+    'dolar': 'USD',
+    'us\$': 'USD',
+    '\$': 'USD',
+    'eur': 'EUR',
+    'euro': 'EUR',
+    'gbp': 'GBP',
+    'pound': 'GBP',
+    'poundsterling': 'GBP',
+    'sgd': 'SGD',
+    'myr': 'MYR',
+    'ringgit': 'MYR',
+    'aud': 'AUD',
+    'jpy': 'JPY',
+    'yen': 'JPY',
+  };
+
+  /// Exchange-rate commands: "kurs usd 16500" (set), "kurs usd" (look up),
+  /// "1 usd = 16.500" (set), "perbarui kurs" (fetch today's rates).
+  Map<String, dynamic>? _parseFxRateCommand(String text, String lower) {
+    final t = lower.trim();
+    if (RegExp(
+      r'^(?:tolong\s+)?(?:perbarui|update|refresh|segarkan|ambil|muat\s+ulang)\s+(?:kurs|rates?|exchange\s+rates?)(?:\s+(?:terbaru|sekarang|now|today|hari\s+ini))?[.!]?$',
+    ).hasMatch(t)) {
+      return {'intent': 'fx_refresh', 'confidence': 0.95};
+    }
+    final names = _fxNames.keys.map(RegExp.escape).join('|');
+    final main = CurrencyService.instance.spec.value;
+
+    double? valueOf(String rest) {
+      var r = rest.trim().replaceAll(RegExp(r'^(?:rp\.?\s*|idr\s*)'), '');
+      r = r.replaceAll(RegExp(r'[.!]+$'), '').trim();
+      if (r.isEmpty) return null;
+      if (main.decimalDigits == 0) return _parseAmount(r);
+      final m = RegExp(r'^(\d+(?:[.,]\d+)?)\s*[a-z]{0,3}$').firstMatch(r);
+      return m == null
+          ? null
+          : double.tryParse(m.group(1)!.replaceAll(',', '.'));
+    }
+
+    // "kurs usd 16500", "set rate usd to 16500", "atur kurs 1 usd = rp 16.500"
+    final set = RegExp(
+      '^(?:(?:set|atur|ubah|ganti|update|tetapkan)\\s+)?(?:kurs|rate|exchange\\s+rate)\\s+(?:1\\s*)?($names)\\s*(?:=|:|jadi|menjadi|is|to|at|ke)?\\s*(.+)\$',
+    ).firstMatch(t);
+    final eq = RegExp('^1\\s*($names)\\s*=\\s*(.+)\$').firstMatch(t);
+    final m = set ?? eq;
+    if (m != null) {
+      final code = _fxNames[m.group(1)!]!;
+      final v = valueOf(m.group(2)!);
+      if (v != null && v > 0 && code != main.code) {
+        return {
+          'intent': 'fx_rate',
+          'confidence': 0.93,
+          'code': code,
+          'perUnit': v,
+        };
+      }
+      return null;
+    }
+    // "kurs usd", "kurs dolar hari ini", "berapa kurs usd?", "usd rate"
+    final ask = RegExp(
+      '^(?:berapa\\s+|cek\\s+|lihat\\s+|check\\s+|what(?:\'s|\\s+is)\\s+(?:the\\s+)?)?(?:kurs|rate|exchange\\s+rate)\\s+(?:1\\s*)?($names)(?:\\s+(?:hari\\s+ini|sekarang|today|now|saat\\s+ini))?\\s*\\??\$',
+    ).firstMatch(t);
+    if (ask != null) {
+      final code = _fxNames[ask.group(1)!]!;
+      if (code == main.code) return null;
+      return {'intent': 'fx_rate', 'confidence': 0.9, 'code': code};
+    }
+    return null;
+  }
+
   Future<Map<String, dynamic>?> _parseBudgetSetCommand(
     String text,
     String lower,

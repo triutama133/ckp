@@ -29,6 +29,7 @@ import 'package:catatan_keuangan_pintar/services/cashflow_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_memory.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/feature_visibility.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/theme_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
@@ -189,6 +190,7 @@ Future<void> main() async {
         await ThemeService.instance.load();
         await LocaleService.instance.load();
         await CurrencyService.instance.load();
+        await FxService.instance.load();
         unawaited(
           QuickReplyNotificationService.instance
               .syncNotificationVisibilityIfEnabled()

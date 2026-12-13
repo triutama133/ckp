@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/chat_command_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 
@@ -273,6 +274,69 @@ void main() {
       final withSource = await parse('tarik tunai 500rb dari bri');
       expect(withSource['needsSource'], isNull);
       expect(withSource['fromAccount'], 'bri');
+    });
+  });
+
+  group('exchange rates by chat', () {
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      await FxService.instance.load();
+    });
+
+    test('"kurs usd 16500" and friends set a rate', () async {
+      for (final t in [
+        'kurs usd 16500',
+        'kurs 1 usd = 16.500',
+        'atur kurs dolar jadi 16500',
+        '1 usd = rp 16.500',
+        'set rate usd to 16500',
+      ]) {
+        final r = await parse(t);
+        expect(r['intent'], 'fx_rate', reason: t);
+        expect(r['code'], 'USD', reason: t);
+        expect(r['perUnit'], 16500, reason: t);
+      }
+    });
+
+    test('"kurs usd" only asks, and "perbarui kurs" refreshes', () async {
+      for (final t in ['kurs usd', 'berapa kurs dolar hari ini?', 'rate eur']) {
+        final r = await parse(t);
+        expect(r['intent'], 'fx_rate', reason: t);
+        expect(r['perUnit'], isNull, reason: t);
+      }
+      for (final t in ['perbarui kurs', 'update kurs', 'refresh rates']) {
+        expect((await parse(t))['intent'], 'fx_refresh', reason: t);
+      }
+    });
+
+    test('ordinary entries are not mistaken for rates', () async {
+      for (final t in ['kopi 5 usd', 'makan 35rb', 'beli dolar 100rb']) {
+        expect((await parse(t))['intent'], 'create', reason: t);
+      }
+      // The main currency has no rate against itself.
+      expect((await parse('kurs idr 16500'))['intent'], isNot('fx_rate'));
+    });
+
+    test('the chat saves the rate and says what it is', () async {
+      final set = await ChatCommandService.executeCommand(
+        await parse('kurs usd 16500'),
+        messageId: 'fx1',
+      );
+      expect(set.handled, isTrue);
+      expect(set.replyText, contains('1 USD = Rp 16.500'));
+      expect(FxService.instance.convert(1, 'USD', 'IDR')!.toAmount, 16500);
+
+      final ask = await ChatCommandService.executeCommand(
+        await parse('kurs usd'),
+        messageId: 'fx2',
+      );
+      expect(ask.replyText, contains('kamu yang atur'));
+    });
+
+    test('a foreign amount in an entry is detected as that currency', () async {
+      final t = (await txs('kopi 5 usd')).first;
+      expect(t.currency, 'USD');
+      expect(t.amount, 5);
     });
   });
 }

@@ -45,6 +45,7 @@ import 'package:catatan_keuangan_pintar/services/auto_sync_service.dart';
 import 'package:catatan_keuangan_pintar/services/transaction_recorder.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/screens/group_settings.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -327,12 +328,25 @@ class ChatScreen extends HookWidget {
       return selectedGroupId.value != null ? 'group' : 'personal';
     }
 
+    // A foreign amount ("kopi 5 usd") becomes the main currency here, so every
+    // balance, budget and report stays in one currency. What was written is
+    // kept in the note and shown in the reply.
+    ParsedTransaction convertForeign(ParsedTransaction p) {
+      final main = CurrencyService.instance.code;
+      final from = (p.currency ?? main).toUpperCase();
+      if (p.fx != null || from == main.toUpperCase()) return p;
+      final conv = FxService.instance.convert(p.amount, from, main, on: p.date);
+      if (conv == null) return p;
+      return p.copyWith(amount: conv.toAmount, currency: main, fx: conv);
+    }
+
     // Helper: save parsed transaction
     Future<List<TransactionModel>> saveParsed(
-      ParsedTransaction parsedPart,
+      ParsedTransaction rawPart,
       String messageId,
       DateTime timestamp,
     ) async {
+      final parsedPart = convertForeign(rawPart);
       final descLower = (parsedPart.description ?? '').toLowerCase();
       final isAssetType =
           parsedPart.type == 'saving' || parsedPart.type == 'investment';
@@ -402,7 +416,7 @@ class ChatScreen extends HookWidget {
           amount: parsedPart.amount,
           currency: txCurrency,
           category: parsedPart.category,
-          description: parsedPart.description,
+          description: withFxNote(parsedPart.description, parsedPart.fx),
           date: parsedPart.date ?? timestamp,
           createdAt: timestamp,
           isIncome: parsedPart.isIncome,
@@ -848,6 +862,7 @@ class ChatScreen extends HookWidget {
       String id,
       DateTime timestamp,
     ) async {
+      parsed = convertForeign(parsed);
       final txs = await saveParsed(parsed, id, timestamp);
       final main = txs.first;
 
@@ -1119,7 +1134,7 @@ class ChatScreen extends HookWidget {
       final pc = pendingConfirm.value;
       if (pc == null) return;
       autoConfirmTimer.value?.cancel();
-      final p = pc['parsed'] as ParsedTransaction;
+      final p = convertForeign(pc['parsed'] as ParsedTransaction);
       final messageId = (pc['messageId'] as String?) ?? uuid.v4();
       pendingConfirm.value = null;
       final now = DateTime.now();
@@ -2337,7 +2352,7 @@ class ChatScreen extends HookWidget {
           return;
         }
 
-        var parsed = await applyLearned(transactions[0], text);
+        var parsed = convertForeign(await applyLearned(transactions[0], text));
         final missingCategory =
             (parsed.type == 'expense' || parsed.type == 'income') &&
             (parsed.category == null || parsed.category!.trim().isEmpty);

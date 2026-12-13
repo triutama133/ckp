@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:catatan_keuangan_pintar/screens/chat_screen.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 
 import '../helpers/screen_harness.dart';
@@ -476,6 +477,26 @@ void main() {
     final b = await balances(tester);
     expect(b['BRI'], 500000);
     expect(b['Kas'], 500000);
+    await finishScreenTest(tester);
+  });
+
+  testWidgets('a foreign amount is saved in the main currency, with a note', (
+    tester,
+  ) async {
+    await openChat(tester);
+    await tester.runAsync(() async {
+      await FxService.instance.load();
+      await FxService.instance.setRate('USD', 16000, 'IDR');
+      await ParserService.instance.parseIntent('kopi 5 usd');
+    });
+    await send(tester, 'kopi 5 usd');
+    // The reply shows what was written and what it became.
+    expect(find.textContaining('1 USD = Rp 16.000'), findsOneWidget);
+    final txs = await saved(tester);
+    expect(txs, hasLength(1));
+    expect(txs.single.amount, 80000);
+    expect(txs.single.currency, 'IDR');
+    expect(txs.single.description, contains(r'$5'));
     await finishScreenTest(tester);
   });
 }

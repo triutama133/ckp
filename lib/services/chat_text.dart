@@ -1,4 +1,5 @@
 import 'package:catatan_keuangan_pintar/core/formatters.dart';
+import 'package:catatan_keuangan_pintar/services/fx_service.dart';
 import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 import 'package:catatan_keuangan_pintar/services/parser_service.dart';
 
@@ -28,6 +29,33 @@ String typeLabelOf(ParsedTransaction p) => p.type == 'saving'
     ? tr('Investasi', 'Investment')
     : (p.isIncome ? tr('Pemasukan', 'Income') : tr('Pengeluaran', 'Expense'));
 
+/// "1 USD = Rp 16.400": the rate, written the way that reads naturally (the
+/// bigger number on the right).
+String fxRateText(FxConversion c) {
+  if (c.rate >= 1) {
+    return '1 ${c.fromCurrency} = ${formatCurrency(c.rate, currencyCode: c.toCurrency)}';
+  }
+  return '1 ${c.toCurrency} = ${formatCurrency(1 / c.rate, currencyCode: c.fromCurrency)}';
+}
+
+/// "US$5 -> Rp 82.000 (1 USD = Rp 16.400)", with a hint while the rate is only
+/// the built-in guess.
+String fxLine(FxConversion c) {
+  final line =
+      '💱 ${formatCurrency(c.fromAmount, currencyCode: c.fromCurrency)} → ${formatCurrency(c.toAmount, currencyCode: c.toCurrency)} (${fxRateText(c)})';
+  if (!c.approximate) return line;
+  return '$line\n${tr('Kurs perkiraan. Ketik "kurs ${c.fromCurrency.toLowerCase()} 16500" untuk mengubahnya.', 'Estimated rate. Type "rate ${c.fromCurrency.toLowerCase()} 16500" to change it.')}';
+}
+
+/// The note kept on a converted entry, so the original amount stays visible
+/// everywhere (history, reports, other phones): "kopi · US$5".
+String? withFxNote(String? description, FxConversion? fx) {
+  if (fx == null) return description;
+  final original = formatCurrency(fx.fromAmount, currencyCode: fx.fromCurrency);
+  final d = description?.trim() ?? '';
+  return d.isEmpty ? original : '$d · $original';
+}
+
 String savedLine(ParsedTransaction p) {
   final cat = (p.category?.trim().isNotEmpty ?? false)
       ? ' · ${p.category}'
@@ -35,9 +63,10 @@ String savedLine(ParsedTransaction p) {
   final date = (p.date != null && !isSameDay(p.date!, DateTime.now()))
       ? ' · ${formatLocalizedDate(p.date!, 'd MMM')}'
       : '';
+  final fx = p.fx == null ? '' : '\n${fxLine(p.fx!)}';
   return tr(
-    '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
-    '✓ Saved: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date',
+    '✓ Tercatat: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date$fx',
+    '✓ Saved: ${typeLabelOf(p)} ${formatRupiah(p.amount)}$cat$date$fx',
   );
 }
 
