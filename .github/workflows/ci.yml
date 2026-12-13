@@ -1,9 +1,9 @@
 name: CI
 
+# Switched off on purpose: it no longer runs on its own (and sends no emails).
+# Run it by hand from the Actions tab (Run workflow) when you want a check.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   flutter:
