@@ -794,7 +794,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ctx,
                                 ).colorScheme.onError,
                               ),
-                              child: const Text('Logout'),
+                              child: Text(tr('Keluar', 'Log out')),
                             ),
                           ],
                         ),

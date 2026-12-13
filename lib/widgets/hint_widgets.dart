@@ -35,7 +35,7 @@ class HintIcon extends StatelessWidget {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Mengerti'),
+                child: Text(tr('Mengerti', 'Got it')),
               ),
             ],
           ),

@@ -586,7 +586,7 @@ Widget buildGoalProgressCard(BuildContext context, Goal goal) {
                       daysRemaining > 0
                           ? tr(
                               '$daysRemaining hari lagi',
-                              '$daysRemaining days left',
+                              '${enCount(daysRemaining, 'day')} left',
                             )
                           : tr('Target terlewat', 'Past target date'),
                       style: TextStyle(

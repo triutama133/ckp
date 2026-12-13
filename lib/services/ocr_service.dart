@@ -1,6 +1,7 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:catatan_keuangan_pintar/core/logging/app_logger.dart';
+import 'package:catatan_keuangan_pintar/services/locale_service.dart';
 
 class OCRService {
   OCRService._();
@@ -293,7 +294,7 @@ class ReceiptData {
 
   @override
   String toString() {
-    return 'Receipt from $merchantName: Rp ${totalAmount.toStringAsFixed(0)} (${items.length} items)';
+    return 'Receipt from $merchantName: Rp ${totalAmount.toStringAsFixed(0)} (${enCount(items.length, 'item')})';
   }
 }
 

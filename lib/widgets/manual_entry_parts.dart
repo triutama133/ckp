@@ -352,7 +352,7 @@ class ExpenseBatchEditor extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => onSingleItem(),
-              child: const Text('Satu item saja'),
+              child: Text(tr('Satu item saja', 'Single item only')),
             ),
           ],
         ),
@@ -361,8 +361,11 @@ class ExpenseBatchEditor extends StatelessWidget {
           controller: quickInputController,
           decoration: manualFieldDecoration(
             context,
-            label: 'Paste cepat',
-            hint: 'Contoh: telor 5rb, jajan 10rb, mie ayam 10rb',
+            label: tr('Paste cepat', 'Quick paste'),
+            hint: tr(
+              'Contoh: telor 5rb, jajan 10rb, mie ayam 10rb',
+              'Example: eggs 5k, snack 10k, noodles 10k',
+            ),
             prefix: const Icon(Icons.paste_outlined, size: 18),
           ),
           minLines: 1,
@@ -402,10 +405,13 @@ class ExpenseBatchEditor extends StatelessWidget {
                 size: 18,
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
-              label: const Text('Parse cepat'),
+              label: Text(tr('Parse cepat', 'Read the list')),
             ),
             Text(
-              'Tip: pisahkan item pakai koma.',
+              tr(
+                'Tip: pisahkan item pakai koma.',
+                'Tip: separate the items with commas.',
+              ),
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
           ],

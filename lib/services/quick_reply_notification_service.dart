@@ -412,7 +412,7 @@ class QuickReplyNotificationService {
       );
       final text = tr(
         '📄 Laporan ${format.toUpperCase()} ($label) siap! Buka Chat CoinVlo untuk bagikan PDF (${result.txCount} transaksi).',
-        '📄 ${format.toUpperCase()} report ($label) ready! Open CoinVlo Chat to share (${result.txCount} transactions).',
+        '📄 ${format.toUpperCase()} report ($label) ready! Open CoinVlo Chat to share (${enCount(result.txCount, 'transaction')}).',
       );
       await _saveSystemMessage(
         text,
@@ -565,7 +565,7 @@ class QuickReplyNotificationService {
 
         final reply = savedTxs.length == 1
             ? '${tr('✓ Tercatat', '✓ Saved')}: $kindLabel ${formatCurrency(first.amount, currencyCode: first.currency)}${first.category != null ? ' · ${first.category}' : ''}\n$footer'
-            : '${tr('✓ Tercatat ${savedTxs.length} transaksi', '✓ Saved ${savedTxs.length} transactions')}\n$footer';
+            : '${tr('✓ Tercatat ${savedTxs.length} transaksi', '✓ Saved ${enCount(savedTxs.length, 'transaction')}')}\n$footer';
 
         await _saveSystemMessage(
           reply,

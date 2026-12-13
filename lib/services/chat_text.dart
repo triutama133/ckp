@@ -75,7 +75,7 @@ String batchSummary(List<ParsedTransaction> list) {
   sb.writeln(
     tr(
       'Saya tangkap ${list.length} transaksi:',
-      'I detected ${list.length} transactions:',
+      'I detected ${enCount(list.length, 'transaction')}:',
     ),
   );
   var i = 1;

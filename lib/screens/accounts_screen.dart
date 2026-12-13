@@ -1272,7 +1272,7 @@ class _TotalBalanceCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            tr('$count akun', '$count accounts'),
+            tr('$count akun', enCount(count, 'account')),
             style: tt.bodySmall?.copyWith(color: on.withValues(alpha: 0.75)),
           ),
         ],

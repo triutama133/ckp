@@ -454,7 +454,7 @@ class CashflowService {
       buf.writeln(
         tr(
           '⚠️ Aman jajan hari ini: Rp 0 (sisa ${s.window.daysRemaining} hari menuju gajian tgl ${s.window.paydayDay}).',
-          '⚠️ Safe-to-spend today: Rp 0 (${s.window.daysRemaining} days left until payday day ${s.window.paydayDay}).',
+          '⚠️ Safe-to-spend today: Rp 0 (${enCount(s.window.daysRemaining, 'day')} left until payday day ${s.window.paydayDay}).',
         ),
       );
     } else {
@@ -467,7 +467,7 @@ class CashflowService {
       buf.writeln(
         tr(
           '   • Sisa ruang belanja: ${formatCurrency(s.spendableRemaining)} untuk ${s.window.daysRemaining} hari ke depan (gajian tgl ${s.window.paydayDay}).',
-          '   • Remaining spendable: ${formatCurrency(s.spendableRemaining)} over the next ${s.window.daysRemaining} days (payday day ${s.window.paydayDay}).',
+          '   • Remaining spendable: ${formatCurrency(s.spendableRemaining)} over the next ${enCount(s.window.daysRemaining, 'day')} (payday day ${s.window.paydayDay}).',
         ),
       );
     }
@@ -475,7 +475,7 @@ class CashflowService {
       buf.writeln(
         tr(
           '   • Tagihan rutin sebelum gajian: ${formatCurrency(s.upcomingBillsBeforePayday)} (${s.dueBeforePaydayRules.length} item).',
-          '   • Bills before payday: ${formatCurrency(s.upcomingBillsBeforePayday)} (${s.dueBeforePaydayRules.length} items).',
+          '   • Bills before payday: ${formatCurrency(s.upcomingBillsBeforePayday)} (${enCount(s.dueBeforePaydayRules.length, 'item')}).',
         ),
       );
     }

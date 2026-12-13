@@ -1205,7 +1205,7 @@ class ChatScreen extends HookWidget {
         ids.addAll(txs.map((t) => t.id));
       }
       await sendSystemReply(
-        '✓ ${tr('${batch.length} transaksi tersimpan.', '${batch.length} transactions saved.')}\n${await monthLine(now)}',
+        '✓ ${tr('${batch.length} transaksi tersimpan.', '${enCount(batch.length, 'transaction')} saved.')}\n${await monthLine(now)}',
         groupId: selectedGroupId.value,
       );
       setReplies([
@@ -1318,7 +1318,7 @@ class ChatScreen extends HookWidget {
         await refreshTx(id);
       }
       await sendSystemReply(
-        '✓ ${tr('${ids.length} transaksi dihapus.', '${ids.length} transactions deleted.')}\n${await monthLine(DateTime.now())}',
+        '✓ ${tr('${ids.length} transaksi dihapus.', '${enCount(ids.length, 'transaction')} deleted.')}\n${await monthLine(DateTime.now())}',
         groupId: selectedGroupId.value,
       );
     }
@@ -1974,7 +1974,7 @@ class ChatScreen extends HookWidget {
         sb.writeln(
           tr(
             '\nAnda akan menghapus ${txs.length} transaksi:',
-            '\nYou are about to delete ${txs.length} transactions:',
+            '\nYou are about to delete ${enCount(txs.length, 'transaction')}:',
           ),
         );
         sb.writeln('');
@@ -2048,7 +2048,7 @@ class ChatScreen extends HookWidget {
 
         final replyText = tr(
           '📄 Laporan ${format.toUpperCase()} ($periodLabel · ${result.spaceLabel}) siap! ${result.txCount} transaksi · masuk ${formatCurrency(result.income)} · keluar ${formatCurrency(result.expense)}.',
-          '📄 ${format.toUpperCase()} report ($periodLabel · ${result.spaceLabel}) ready! ${result.txCount} transactions · in ${formatCurrency(result.income)} · out ${formatCurrency(result.expense)}.',
+          '📄 ${format.toUpperCase()} report ($periodLabel · ${result.spaceLabel}) ready! ${enCount(result.txCount, 'transaction')} · in ${formatCurrency(result.income)} · out ${formatCurrency(result.expense)}.',
         );
         await sendSystemReply(
           replyText,
@@ -3081,7 +3081,7 @@ class ChatScreen extends HookWidget {
                   await sendSystemReply(
                     tr(
                       '✅ Berhasil mengimpor $count transaksi dari file mutasi CSV.',
-                      '✅ Imported $count transactions from CSV statement.',
+                      '✅ Imported ${enCount(count, 'transaction')} from CSV statement.',
                     ),
                     groupId: selectedGroupId.value,
                   );

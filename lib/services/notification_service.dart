@@ -120,7 +120,7 @@ class SmartNotificationService {
               title: tr('Target "${goal.name}"', 'Goal "${goal.name}"'),
               message: tr(
                 'Untuk mencapai target dalam $daysLeft hari, perlu menabung ${formatRupiah(monthlyNeeded)} per bulan.',
-                'Save ${formatRupiah(monthlyNeeded)}/month to hit your target in $daysLeft days.',
+                'Save ${formatRupiah(monthlyNeeded)}/month to hit your target in ${enCount(daysLeft, 'day')}.',
               ),
               priority: InsightPriority.medium,
               goalId: goal.id,
@@ -395,7 +395,7 @@ class SmartNotificationService {
                     )
                   : tr(
                       '$kindLabel ${formatRupiah(rule.amount)} jatuh tempo dalam $diffDays hari.',
-                      '$kindLabel ${formatRupiah(rule.amount)} is due in $diffDays days.',
+                      '$kindLabel ${formatRupiah(rule.amount)} is due in ${enCount(diffDays, 'day')}.',
                     ),
               priority: InsightPriority.high,
               source: tr(

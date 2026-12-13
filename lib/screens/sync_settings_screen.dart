@@ -145,7 +145,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tr('Force Full Sync', 'Force Full Sync')),
+        title: Text(tr('Sinkron Ulang Penuh', 'Force Full Sync')),
         content: Text(
           tr(
             'Ini akan reset timestamp sync dan mendownload ulang SEMUA data dari cloud.\n\n'
@@ -324,13 +324,13 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                   children: [
                     Showcase(
                       key: _autoSyncShowcaseKey,
-                      title: 'Auto Sync',
+                      title: tr('Sinkron Otomatis', 'Auto Sync'),
                       description: tr(
                         'Aktifkan sinkronisasi berkala sebagai fallback saat realtime tidak tersedia.',
                         'Enable periodic background sync as a fallback when realtime is unavailable.',
                       ),
                       child: SwitchListTile(
-                        title: const Text('Auto-sync'),
+                        title: Text(tr('Sinkron otomatis', 'Auto-sync')),
                         subtitle: Text(
                           tr(
                             'Sinkron berkala di latar belakang',
@@ -431,7 +431,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                   children: [
                     Showcase(
                       key: _forceSyncShowcaseKey,
-                      title: 'Force Full Sync',
+                      title: tr('Sinkron Ulang Penuh', 'Force Full Sync'),
                       description: tr(
                         'Gunakan jika data tidak muncul setelah sync normal; akan menarik ulang semua data cloud.',
                         'Use if data does not appear after normal sync; re-downloads everything from cloud.',

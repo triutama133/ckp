@@ -49,20 +49,22 @@ class OnboardingService {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Setup Kategori'),
-        content: const Column(
+        title: Text(tr('Setup Kategori', 'Set up categories')),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Kategori digunakan untuk mengelompokkan transaksi '
-              '(contoh: Makanan, Transport, Hiburan).',
-              style: TextStyle(fontSize: 14),
+              tr(
+                'Kategori digunakan untuk mengelompokkan transaksi (contoh: Makanan, Transport, Hiburan).',
+                'Categories group your entries (for example Food, Transport, Entertainment).',
+              ),
+              style: const TextStyle(fontSize: 14),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
             Text(
-              'Apakah Anda ingin:',
-              style: TextStyle(fontWeight: FontWeight.bold),
+              tr('Apakah Anda ingin:', 'Would you like to:'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -73,7 +75,7 @@ class OnboardingService {
               CoinVloIconKind.manualEdit,
               inheritColor: true,
             ),
-            label: const Text('Buat Manual'),
+            label: Text(tr('Buat Manual', 'Create manually')),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
@@ -81,7 +83,7 @@ class OnboardingService {
               CoinVloIconKind.sparkles,
               inheritColor: true,
             ),
-            label: const Text('Generate Otomatis'),
+            label: Text(tr('Generate Otomatis', 'Generate automatically')),
           ),
         ],
       ),
@@ -94,20 +96,22 @@ class OnboardingService {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Setup Akun & Sumber Dana'),
-        content: const Column(
+        title: Text(tr('Setup Akun & Sumber Dana', 'Set up accounts')),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Akun/Dompet adalah tempat Anda menyimpan uang '
-              '(contoh: Bank BCA, Gopay, Tunai).',
-              style: TextStyle(fontSize: 14),
+              tr(
+                'Akun/Dompet adalah tempat Anda menyimpan uang (contoh: Bank BCA, Gopay, Tunai).',
+                'Accounts are where your money sits (for example a bank, an e-wallet, cash).',
+              ),
+              style: const TextStyle(fontSize: 14),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
             Text(
-              'Apakah Anda ingin:',
-              style: TextStyle(fontWeight: FontWeight.bold),
+              tr('Apakah Anda ingin:', 'Would you like to:'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -118,7 +122,7 @@ class OnboardingService {
               CoinVloIconKind.manualEdit,
               inheritColor: true,
             ),
-            label: const Text('Buat Manual'),
+            label: Text(tr('Buat Manual', 'Create manually')),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
@@ -126,7 +130,7 @@ class OnboardingService {
               CoinVloIconKind.sparkles,
               inheritColor: true,
             ),
-            label: const Text('Generate Otomatis'),
+            label: Text(tr('Generate Otomatis', 'Generate automatically')),
           ),
         ],
       ),

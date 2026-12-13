@@ -571,7 +571,7 @@ class _RecurringRuleTile extends StatelessWidget {
                             ),
                           if (rule.autoCreate)
                             _MiniBadge(
-                              label: 'Otomatis',
+                              label: tr('Otomatis', 'Automatic'),
                               background: cs.primaryContainer,
                               foreground: cs.onPrimaryContainer,
                             ),

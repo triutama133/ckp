@@ -253,7 +253,7 @@ class _SummaryView extends StatelessWidget {
           Icons.insights_outlined,
           '${tr('Ringkasan', 'Summary')} ${d.periodLabel.isNotEmpty ? d.periodLabel : tr('periode', 'period')}',
           customIcon: CoinVloIconKind.budget,
-          trailing: tr('${d.count} transaksi', '${d.count} transactions'),
+          trailing: tr('${d.count} transaksi', enCount(d.count, 'transaction')),
         ),
         const SizedBox(height: 8),
         row(tr('Pemasukan', 'Income'), d.income, f.income),

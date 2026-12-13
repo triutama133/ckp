@@ -64,7 +64,7 @@ class _ListeningPanelState extends State<ListeningPanel>
                   Row(
                     children: [
                       Text(
-                        'Mendengarkan…',
+                        tr('Mendengarkan…', 'Listening…'),
                         style: tt.labelLarge?.copyWith(
                           color: cs.error,
                           fontWeight: FontWeight.w700,

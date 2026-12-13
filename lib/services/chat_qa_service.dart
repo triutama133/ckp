@@ -355,7 +355,7 @@ class ChatQaService {
     return ChatQueryAnswer(
       text: tr(
         '💸 Total "$target" ($periodLabel): ${formatCurrency(total)} dari ${matching.length} transaksi.',
-        '💸 Total for "$target" ($periodLabel): ${formatCurrency(total)} across ${matching.length} transactions.',
+        '💸 Total for "$target" ($periodLabel): ${formatCurrency(total)} across ${enCount(matching.length, 'transaction')}.',
       ),
       transactions: matching.take(10).toList(),
     );

@@ -60,6 +60,11 @@ class LocaleService {
   String tr(String idText, String enText) => isIndonesian ? idText : enText;
 }
 
+/// "1 day", "3 days": English wording for a count (Indonesian does not
+/// change with the number, so the Indonesian side never needs this).
+String enCount(num n, String one, [String? many]) =>
+    '$n ${n == 1 ? one : (many ?? '${one}s')}';
+
 /// Top-level convenience helper for concise bilingual copy.
 String tr(String idText, String enText) =>
     LocaleService.instance.tr(idText, enText);

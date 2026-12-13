@@ -875,7 +875,7 @@ class TransactionHistoryScreen extends HookWidget {
                 content: Text(
                   tr(
                     '$count transaksi berhasil diimpor dari CSV.',
-                    'Imported $count transactions from CSV.',
+                    'Imported ${enCount(count, 'transaction')} from CSV.',
                   ),
                 ),
               ),

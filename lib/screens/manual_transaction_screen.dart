@@ -418,7 +418,7 @@ class ManualTransactionScreen extends HookWidget {
           if (!context.mounted) return;
           final savedText = tr(
             '${validItems.length} transaksi disimpan (${formatCurrency(total)})',
-            '${validItems.length} transactions saved (${formatCurrency(total)})',
+            '${enCount(validItems.length, 'transaction')} saved (${formatCurrency(total)})',
           );
           final skippedNote = skippedCount > 0
               ? tr(
@@ -915,9 +915,11 @@ class ManualTransactionScreen extends HookWidget {
               ),
               child: Showcase(
                 key: saveButtonShowcaseKey,
-                title: 'Simpan Transaksi',
-                description:
-                    'Satu tombol untuk validasi form, simpan lokal, dan trigger sinkronisasi/realtime sesuai konteks.',
+                title: tr('Simpan Transaksi', 'Save transaction'),
+                description: tr(
+                  'Satu tombol untuk memeriksa isian, menyimpan di HP ini, dan menyinkronkan bila ruangnya grup.',
+                  'One button checks the form, saves on this phone and syncs when the space is a group.',
+                ),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -952,9 +954,11 @@ class ManualTransactionScreen extends HookWidget {
                     // 1. Where it is recorded (same choice on every tab)
                     Showcase(
                       key: walletFilterShowcaseKey,
-                      title: 'Dicatat ke',
-                      description:
-                          'Pilih Pribadi atau grup sebelum mencatat, supaya transaksi masuk ke tempat yang tepat. Pilihan ini sama di semua tab.',
+                      title: tr('Dicatat ke', 'Recorded in'),
+                      description: tr(
+                        'Pilih Pribadi atau grup sebelum mencatat, supaya transaksi masuk ke tempat yang tepat. Pilihan ini sama di semua tab.',
+                        'Pick Personal or a group before recording so the entry lands in the right place. The choice is the same on every tab.',
+                      ),
                       child: const SpaceSwitcher(showWhenAlone: true),
                     ),
                     if (habitTemplates.value.isNotEmpty) ...[
@@ -1027,9 +1031,11 @@ class ManualTransactionScreen extends HookWidget {
                     // 2. Pengeluaran or Pemasukan: the two things most entries are
                     Showcase(
                       key: typeShowcaseKey,
-                      title: 'Jenis Transaksi',
-                      description:
-                          'Pilih Pengeluaran atau Pemasukan. Tabungan, Investasi, dan Transfer ada di bawahnya.',
+                      title: tr('Jenis Transaksi', 'Transaction type'),
+                      description: tr(
+                        'Pilih Pengeluaran atau Pemasukan. Tabungan, Investasi, dan Transfer ada di bawahnya.',
+                        'Choose Expense or Income. Savings, Investment and Transfer are below.',
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1226,9 +1232,11 @@ class ManualTransactionScreen extends HookWidget {
                     if (transactionType.value != 'transfer' && !isExpenseBatch)
                       Showcase(
                         key: categoryShowcaseKey,
-                        title: 'Kategori',
-                        description:
-                            'Kategori yang paling sering kamu pakai muncul lebih dulu. Ketuk "Lainnya" untuk mencari yang lain.',
+                        title: tr('Kategori', 'Category'),
+                        description: tr(
+                          'Kategori yang paling sering kamu pakai muncul lebih dulu. Ketuk "Lainnya" untuk mencari yang lain.',
+                          'The categories you use most come first. Tap "Other" to find more.',
+                        ),
                         child: SectionCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1425,9 +1433,11 @@ class ManualTransactionScreen extends HookWidget {
                       const SizedBox(height: 6),
                       Showcase(
                         key: accountShowcaseKey,
-                        title: 'Detail',
-                        description:
-                            'Buka untuk memilih akun sumber dana, menambah catatan, atau mencatat banyak item sekaligus.',
+                        title: tr('Detail', 'Details'),
+                        description: tr(
+                          'Buka untuk memilih akun sumber dana, menambah catatan, atau mencatat banyak item sekaligus.',
+                          'Open to pick the account, add a note or record several items at once.',
+                        ),
                         child: TextButton.icon(
                           onPressed: () =>
                               showAdvanced.value = !showAdvanced.value,
