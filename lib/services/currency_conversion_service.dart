@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'currency_service.dart';
 import 'db_service.dart';
+import 'realtime_sync_service.dart';
 
 /// One table with money in it.
 class _MoneyTable {
@@ -254,6 +255,7 @@ class CurrencyConversionService {
     // Balances follow the rounded entries.
     await DBService.instance.recalculateAccountBalances();
     await CurrencyService.instance.setCurrency(to);
+    _announceChange();
     return changed;
   }
 
@@ -324,7 +326,24 @@ class CurrencyConversionService {
     await DBService.instance.recalculateAccountBalances();
     await CurrencyService.instance.setCurrency(from);
     await file.delete();
+    _announceChange();
     return true;
+  }
+
+  /// Every amount changed, so open screens must reload instead of showing
+  /// the old numbers next to the new symbol.
+  void _announceChange() {
+    for (final table in const [
+      'transactions',
+      'accounts',
+      'goals',
+      'budgets',
+    ]) {
+      RealtimeSyncService.instance.notifyLocalChange(
+        table: table,
+        id: 'currency-conversion',
+      );
+    }
   }
 
   /// Gives up the undo (the person is happy with the new currency).

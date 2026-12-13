@@ -213,7 +213,7 @@ class _ChangeCurrencyScreenState extends State<ChangeCurrencyScreen> {
                     Text(
                       tr(
                         '${p.transactions} catatan dan ${p.accounts} akun ikut dikonversi. Data grup tidak berubah.',
-                        '${p.transactions} entries and ${p.accounts} accounts are converted. Group data does not change.',
+                        '${p.transactions} ${p.transactions == 1 ? 'entry' : 'entries'} and ${p.accounts} ${p.accounts == 1 ? 'account' : 'accounts'} are converted. Group data does not change.',
                       ),
                     ),
                   ],

@@ -404,6 +404,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     };
     if (path == null) return;
     context.push<bool>(path).then((value) {
+      // Whatever was changed over there (a currency switch, an import...)
+      // must show on the dashboard when the person comes back.
+      if (mounted) setState(() => _dashboardRefreshKey++);
       if (id == 'settings' && value == true && mounted) {
         _interactiveTourPending = true;
         _interactiveTourStarted = false;

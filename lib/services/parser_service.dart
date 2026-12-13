@@ -3508,7 +3508,15 @@ class ParserService {
           ' ',
         )
         .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+        .trim()
+        // "tambah cicilan hp" is a command, not part of the name.
+        .replaceFirst(
+          RegExp(
+            r'^(?:tambah(?:in|kan)?|catat(?:kan)?|add|buat(?:kan)?|bikin|input|new|baru)\s+',
+            caseSensitive: false,
+          ),
+          '',
+        );
     if (title.isEmpty) {
       title = provider ?? tr('Cicilan', 'Installment');
     }

@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:catatan_keuangan_pintar/services/currency_conversion_service.dart';
 import 'package:catatan_keuangan_pintar/services/currency_service.dart';
 import 'package:catatan_keuangan_pintar/services/db_service.dart';
+import 'package:catatan_keuangan_pintar/services/realtime_sync_service.dart';
 
 class _Paths extends Fake
     with MockPlatformInterfaceMixin
@@ -181,6 +182,29 @@ void main() {
         opening + 80000 / 16400 - 82000 / 16400 - 140000 / 16400 - 5;
     expect(bal, closeTo(expected, 0.05));
   });
+
+  test(
+    'open screens are told to reload after a switch and after an undo',
+    () async {
+      await seed();
+      final events = <RealtimeChangeEvent>[];
+      final sub = RealtimeSyncService.instance.onChange.listen(events.add);
+      await svc.convert(from: 'IDR', to: 'USD', multiplier: 1 / 16400);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        events.map((e) => e.table),
+        containsAll(['transactions', 'accounts']),
+      );
+      events.clear();
+      await svc.undo();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        events.map((e) => e.table),
+        containsAll(['transactions', 'accounts']),
+      );
+      await sub.cancel();
+    },
+  );
 
   test('undo puts the exact old numbers back', () async {
     await seed();

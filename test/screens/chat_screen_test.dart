@@ -516,6 +516,7 @@ void main() {
     );
     expect(plans, hasLength(1));
     expect(plans!.single.monthlyAmount, 600000);
+    expect(plans.single.title, 'hp');
     await finishScreenTest(tester);
   });
 
