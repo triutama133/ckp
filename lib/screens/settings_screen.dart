@@ -1,5 +1,7 @@
 import 'package:catatan_keuangan_pintar/core/theme/finance_palette.dart';
 import 'package:catatan_keuangan_pintar/screens/app_lock_screen.dart';
+import 'package:catatan_keuangan_pintar/screens/change_currency_screen.dart';
+import 'package:catatan_keuangan_pintar/services/currency_conversion_service.dart';
 import 'package:catatan_keuangan_pintar/screens/exchange_rates_screen.dart';
 import 'package:catatan_keuangan_pintar/services/app_lock_service.dart';
 import 'package:catatan_keuangan_pintar/services/auth_errors.dart';
@@ -55,6 +57,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadLockSupport();
+    _loadUndo();
     _load();
   }
 
@@ -279,16 +282,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (selected == null || selected == CurrencyService.instance.code) return;
     if (!mounted) return;
-    // Changing the main currency only changes how numbers are shown: records
-    // are not converted. Say so before it happens.
+    // With nothing recorded yet there is nothing to convert: just switch.
+    final from = CurrencyService.instance.code;
+    final p = await CurrencyConversionService.instance.preview(1, selected);
+    if (p.isEmpty) {
+      await CurrencyService.instance.setCurrency(selected);
+      if (mounted) setState(() {});
+      return;
+    }
+    if (!mounted) return;
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => ChangeCurrencyScreen(to: selected)),
+    );
+    if (changed != true) return;
+    await _loadUndo();
+    if (!mounted) return;
+    setState(() {});
+    if (_undo != null && _undo!.from == from) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Semua nominal sudah dikonversi ke $selected.',
+              'Every amount is now converted to $selected.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: tr('Urungkan', 'Undo'),
+            onPressed: _undoConversion,
+          ),
+        ),
+      );
+    }
+  }
+
+  ConversionRecord? _undo;
+
+  Future<void> _loadUndo() async {
+    final u = await CurrencyConversionService.instance.pendingUndo();
+    if (mounted) setState(() => _undo = u);
+  }
+
+  Future<void> _undoConversion() async {
+    final u = _undo;
+    if (u == null) return;
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(tr('Ganti mata uang utama?', 'Change the main currency?')),
+        title: Text(tr('Urungkan konversi?', 'Undo the conversion?')),
         content: Text(
           tr(
-            'Angka yang sudah tercatat tidak dikonversi. Rp 50.000 akan tampil sebagai ${CurrencySpec.byCode(selected).symbol.trim()}50.000. Untuk mencatat uang dalam mata uang lain, biarkan mata uang utama dan tulis di Chat, mis. "kopi 5 usd".',
-            'Existing records are not converted. 50,000 stays 50,000, only the symbol changes. To record money in another currency, keep your main currency and write it in Chat, e.g. "coffee 5 usd".',
+            'Semua nominal kembali ke ${u.from} seperti sebelum dikonversi. Catatan yang dibuat sesudahnya ikut diubah kembali.',
+            'Every amount goes back to ${u.from} as it was before. Entries made since are converted back too.',
           ),
         ),
         actions: [
@@ -298,13 +343,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(tr('Ganti saja', 'Change anyway')),
+            child: Text(tr('Urungkan', 'Undo')),
           ),
         ],
       ),
     );
     if (go != true) return;
-    await CurrencyService.instance.setCurrency(selected);
+    await CurrencyConversionService.instance.undo();
+    await _loadUndo();
     if (mounted) setState(() {});
   }
 
@@ -923,6 +969,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: _voiceAutoSave,
                   onChanged: _toggleVoiceAutoSave,
                 ),
+                if (_undo != null)
+                  actionTile(
+                    icon: Icons.undo_rounded,
+                    color: f.expense,
+                    title: tr(
+                      'Urungkan konversi ke ${_undo!.to}',
+                      'Undo the conversion to ${_undo!.to}',
+                    ),
+                    subtitle: tr(
+                      'Kembali ke ${_undo!.from}, tersedia 7 hari',
+                      'Back to ${_undo!.from}, available for 7 days',
+                    ),
+                    onTap: _undoConversion,
+                  ),
                 actionTile(
                   icon: Icons.currency_exchange_rounded,
                   color: f.income,
