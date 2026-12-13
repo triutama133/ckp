@@ -47,31 +47,12 @@ class ChatCommandService {
           messageId: messageId,
         );
       case 'iou_create':
-        return _executeIouCreate(
-          intent,
-          groupId: groupId,
-          messageId: messageId,
-        );
       case 'compound_expense_iou':
-        return _executeCompoundExpenseIou(
-          intent,
-          groupId: groupId,
-          messageId: messageId,
-        );
       case 'iou_settle':
-        return _executeIouSettle(
-          intent,
-          groupId: groupId,
-          messageId: messageId,
-        );
       case 'installment_create':
-        return _executeInstallmentCreate(
-          intent,
-          groupId: groupId,
-          messageId: messageId,
-        );
       case 'installment_pay':
-        return _executeInstallmentPay(
+        return _executePersonalOnly(
+          name!,
           intent,
           groupId: groupId,
           messageId: messageId,
@@ -715,6 +696,73 @@ class ChatCommandService {
         '⚖️ ${acc.name} balance updated!\n'
             '  • ${formatCurrency(acc.balance, currencyCode: currency)} → ${formatCurrency(targetBalance, currencyCode: currency)} ($signedDiff · does not inflate income/expense).',
       ),
+    );
+  }
+
+  /// Installments and IOUs are not synced to groups (they live on this phone
+  /// only), so in a group space they are kept in the Personal space and the
+  /// reply says so, instead of being saved as group items nobody else sees.
+  static Future<ChatCommandResult> _executePersonalOnly(
+    String name,
+    Map<String, dynamic> intent, {
+    required String? groupId,
+    required String messageId,
+  }) async {
+    var scopeGroup = groupId;
+    if (groupId != null) {
+      // Older group-scoped rows (made before this rule) are still found.
+      if (name == 'iou_settle') {
+        final person = intent['person']?.toString().trim() ?? '';
+        final legacy = await DBService.instance.findOpenIousByPerson(
+          person,
+          groupId: groupId,
+        );
+        if (legacy.isEmpty) scopeGroup = null;
+      } else if (name == 'installment_pay') {
+        final target = intent['target']?.toString().trim() ?? '';
+        final legacy = await DBService.instance.findActiveInstallmentsByTitle(
+          target,
+          groupId: groupId,
+        );
+        if (legacy.isEmpty) scopeGroup = null;
+      } else {
+        scopeGroup = null;
+      }
+    }
+    final result = switch (name) {
+      'iou_create' => await _executeIouCreate(
+        intent,
+        groupId: scopeGroup,
+        messageId: messageId,
+      ),
+      'compound_expense_iou' => await _executeCompoundExpenseIou(
+        intent,
+        groupId: scopeGroup,
+        messageId: messageId,
+      ),
+      'iou_settle' => await _executeIouSettle(
+        intent,
+        groupId: scopeGroup,
+        messageId: messageId,
+      ),
+      'installment_create' => await _executeInstallmentCreate(
+        intent,
+        groupId: scopeGroup,
+        messageId: messageId,
+      ),
+      _ => await _executeInstallmentPay(
+        intent,
+        groupId: scopeGroup,
+        messageId: messageId,
+      ),
+    };
+    if (groupId == null || scopeGroup != null || !result.handled) return result;
+    return ChatCommandResult(
+      handled: result.handled,
+      transactions: result.transactions,
+      replyText:
+          '${result.replyText}\n'
+          '${tr('🔒 Dicatat di ruang Pribadi: cicilan & piutang tidak dibagikan ke grup.', '🔒 Saved in your Personal space: installments and IOUs are not shared with the group.')}',
     );
   }
 

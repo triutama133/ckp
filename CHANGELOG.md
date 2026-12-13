@@ -2,6 +2,17 @@
 
 ## [Unreleased] - 2026-11-01
 
+### 🧰 Polish pass and the last features (1.0.39 – 1.0.42 and after)
+- **Optional app lock:** a 6-digit PIN with fingerprint / Face ID, off by default. Five wrong tries make you wait (30 s, doubling to 15 min). Forgot it? Email accounts re-enter their password to turn the lock off.
+- **Several currencies:** write an amount in USD, EUR, SGD and more and it is converted to your main currency with a rate you control ("kurs usd 16500"); "perbarui kurs" refreshes rates on request only. The original amount stays in the note.
+- **Switching your main currency converts your money:** you type the rate, see a preview, get an automatic backup and a 7-day Undo. Group data is never touched.
+- **Chat:** "tambah parkir 5rb" adds to the last entry, "servis motor 450rb tapi 150rb ditalangin Andi" records the whole bill plus what you owe Andi, "why so much spending" explains your biggest categories. "budi pinjam 200rb" is now money Budi owes you, "bayar hutang 100rb ke budi" pays a debt back (it used to create a new one), "top up ovo" is E-Wallet, "shopeefood" is food, "tambah cicilan hp" is named "hp".
+- **Installments and IOUs stay on your phone:** typed in a group space they are saved in your Personal space and the chat says so (they are not synced to groups).
+- **PDF reports** use an embedded font, so €, accents, Greek and Cyrillic print instead of disappearing.
+- **Wording:** the manual-entry tour, quick paste, first-run setup and sync labels are translated, and English says "1 day" / "1 transaction" instead of "1 days".
+- **Home reloads** right after a currency switch or undo (it showed the old amounts next to the new symbol).
+- **Tests:** a 126-phrase parser corpus (`test/eval`) now guards the chat parser.
+
 ### 🔒 Group end-to-end encryption (in progress, branch feat/screens-and-e2ee)
 - **Owners can lock a Group with one tap** (Group settings → "Turn on encryption"). Transactions, notes, goals, budgets, chat and the rest of that Group's content are sealed on the phone; the server keeps only unreadable data. Personal data was never uploaded and still is not.
 - **New phone? Another member re-shares the key** the next time they open the app. Until then the new phone shows "Waiting for the key" and holds back uploads rather than sending anything readable.
